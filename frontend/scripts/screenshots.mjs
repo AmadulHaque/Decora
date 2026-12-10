@@ -280,8 +280,8 @@ function mockBackend({ theme }) {
     DeleteNote: async () => {},
 
     // Settings modal helpers used in later phases.
-    BackupNow: async () => ({ path: "/Users/me/Library/Application Support/daystack/backups/daystack-2026-12-10.db", size: 48210 }),
-    ListBackups: async () => [{ path: "daystack-2026-12-10.db", size: 48210, modTime: now }],
+    BackupNow: async () => ({ name: "daystack-2026-12-10-120000-000.db", path: "/Users/me/Library/Application Support/daystack/data/backups/daystack-2026-12-10-120000-000.db", size: 48210, modTime: new Date().toISOString() }),
+    ListBackups: async () => [{ name: "daystack-2026-12-10-090000-000.db", path: "/Users/me/Library/Application Support/daystack/data/backups/daystack-2026-12-10-090000-000.db", size: 48210, modTime: now }],
     DataFolder: async () => "/Users/me/Library/Application Support/daystack/data",
     RevealDataFolder: async () => {},
     SetOpenTabCount: async () => {},
@@ -409,6 +409,21 @@ async function run(theme) {
   await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();
   await page.waitForTimeout(250);
   await shot(page, `settings-general-${theme}`);
+
+  for (const [label, name] of [
+    ["Security", "settings-security"],
+    ["Updates", "settings-updates"],
+    ["Backup", "settings-backup"],
+  ]) {
+    await page.locator(".settings-nav").getByRole("button", { name: label }).click();
+    await page.waitForTimeout(250);
+    await shot(page, `${name}-${theme}`);
+    if (label === "Backup") {
+      await page.getByRole("button", { name: "Backup now" }).click();
+      await page.waitForTimeout(300);
+      await shot(page, `backup-created-${theme}`);
+    }
+  }
   await page.keyboard.press("Escape");
 
   if (errors.length) {

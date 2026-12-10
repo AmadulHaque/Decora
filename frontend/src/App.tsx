@@ -20,6 +20,8 @@ import {
 import TabBar, { type NewTabItem } from "./components/TabBar";
 import SettingsModal from "./components/SettingsModal";
 import TransactionForm from "./components/TransactionForm";
+import { Modal } from "./components/ui";
+import { applyBrand, onConfirmQuit } from "./lib/brand";
 import Home from "./pages/Home";
 import FinanceTab from "./pages/FinanceTab";
 import ServerTab from "./pages/ServerTab";
@@ -47,6 +49,7 @@ export default function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [txKind, setTxKind] = useState<TransactionKind | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [confirmQuitOpen, setConfirmQuitOpen] = useState(false);
 
   const [servers, setServers] = useState<ServerRecord[]>([]);
   const [databases, setDatabases] = useState<DatabaseRecord[]>([]);
@@ -135,8 +138,16 @@ export default function App() {
   }, [themeMode]);
 
   useEffect(() => {
-    document.title = brandName;
-  }, [brandName]);
+    applyBrand(brandName, brandIcon);
+  }, [brandName, brandIcon]);
+
+  const closableTabCount = tabs.filter((tab) => tab.kind !== "home").length;
+
+  useEffect(() => {
+    api.setOpenTabCount(closableTabCount).catch(() => undefined);
+  }, [closableTabCount]);
+
+  useEffect(() => onConfirmQuit(() => setConfirmQuitOpen(true)), []);
 
   const bump = useCallback(() => setRefreshKey((k) => k + 1), []);
 
@@ -325,6 +336,33 @@ export default function App() {
             bump();
           }}
         />
+      )}
+
+      {confirmQuitOpen && (
+        <Modal
+          title={`Quit ${brandName}?`}
+          onClose={() => setConfirmQuitOpen(false)}
+          footer={
+            <>
+              <button className="btn secondary" onClick={() => setConfirmQuitOpen(false)}>
+                Keep working
+              </button>
+              <button
+                className="btn primary"
+                onClick={() => {
+                  void api.quitApp();
+                }}
+              >
+                Quit anyway
+              </button>
+            </>
+          }
+        >
+          <p className="text-muted">
+            You have {closableTabCount} open {closableTabCount === 1 ? "tab" : "tabs"}. Quitting
+            now closes them; your saved data is unaffected.
+          </p>
+        </Modal>
       )}
     </div>
   );

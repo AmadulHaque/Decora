@@ -169,6 +169,13 @@ export interface Task {
   updatedAt: string;
 }
 
+export interface BackupInfo {
+  name: string;
+  path: string;
+  size: number;
+  modTime: string;
+}
+
 export type SettingsMap = Record<string, string>;
 
 /* ---------------- Shell tabs ---------------- */
