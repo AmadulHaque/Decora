@@ -126,4 +126,217 @@ export interface Dashboard {
   expenseByCategory: Record<string, number>;
 }
 
+export interface CashFlowPoint {
+  month: string;
+  label: string;
+  income: number;
+  expense: number;
+}
+
+export interface BudgetProgress {
+  id: string;
+  name: string;
+  categoryId?: string;
+  categoryName?: string;
+  period: string;
+  limit: number;
+  spent: number;
+  percent: number;
+  startDate: string;
+  endDate?: string;
+  isActive: boolean;
+}
+
+export interface LoanView {
+  id: string;
+  personName: string;
+  direction: "receivable" | "payable";
+  principal: number;
+  paid: number;
+  remaining: number;
+  status: string;
+  date: string;
+  dueDate?: string;
+  note?: string;
+}
+
 export type SettingsMap = Record<string, string>;
+
+/* ---------------- Shell tabs ---------------- */
+
+export type TabKind = "home" | "finance" | "server" | "database" | "notes";
+
+export interface ShellTab {
+  id: string;
+  kind: TabKind;
+  refId?: string;
+  title: string;
+}
+
+export type FinanceRoute =
+  | "dashboard"
+  | "transactions"
+  | "accounts"
+  | "loans"
+  | "budgets"
+  | "reports";
+
+/* ---------------- Servers ---------------- */
+
+export type ServerAuthType = "password" | "key";
+
+export interface ServerRecord {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  authType: ServerAuthType;
+  keyPath?: string;
+  groupName?: string;
+  sortOrder: number;
+  hasSecret: boolean;
+  hostKeyFingerprint?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ServerInput {
+  name: string;
+  host: string;
+  port?: number;
+  username: string;
+  authType: ServerAuthType;
+  password?: string;
+  keyPath?: string;
+  keyPassphrase?: string;
+  groupName?: string;
+}
+
+export interface DiskInfo {
+  filesystem: string;
+  mount: string;
+  size: string;
+  used: string;
+  available: string;
+  percent: string;
+}
+
+export interface NetInfo {
+  name: string;
+  address: string;
+}
+
+export interface ServiceInfo {
+  name: string;
+  active: boolean;
+}
+
+export interface ServerOverview {
+  hostname: string;
+  os: string;
+  kernel: string;
+  arch: string;
+  uptime: string;
+  load: string;
+  cores: string;
+  cpuModel: string;
+  memoryTotal: string;
+  memoryUsed: string;
+  memoryPercent: number;
+  swapTotal: string;
+  swapUsed: string;
+  swapPercent: number;
+  disks: DiskInfo[];
+  network: NetInfo[];
+  services: ServiceInfo[];
+}
+
+export interface TerminalResult {
+  output: string;
+  cwd: string;
+  exitCode: number;
+}
+
+export interface FileEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  size: number;
+  modTime: string;
+  mode: string;
+}
+
+/* ---------------- Databases ---------------- */
+
+export type DatabaseEngine = "postgresql" | "mysql" | "sqlite";
+
+export interface DatabaseRecord {
+  id: string;
+  name: string;
+  engine: DatabaseEngine;
+  host: string;
+  port: number;
+  username: string;
+  databaseName: string;
+  filePath?: string;
+  serverId?: string;
+  sortOrder: number;
+  hasSecret: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DatabaseInput {
+  name: string;
+  engine: DatabaseEngine;
+  host?: string;
+  port?: number;
+  username?: string;
+  password?: string;
+  databaseName?: string;
+  filePath?: string;
+  serverId?: string;
+}
+
+export interface TableInfo {
+  schema: string;
+  name: string;
+  rows: number;
+}
+
+export interface DatabaseInfo {
+  databases: string[];
+  schemas: string[];
+  tables: TableInfo[];
+}
+
+export interface QueryResult {
+  columns: string[];
+  rows: (string | null)[][];
+  rowsAffected: number;
+  message: string;
+  durationMs: number;
+}
+
+/* ---------------- Notes ---------------- */
+
+export interface NoteMeta {
+  id: string;
+  title: string;
+  icon?: string;
+  parentId?: string;
+  preview: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Note {
+  id: string;
+  title: string;
+  content: string;
+  icon?: string;
+  parentId?: string;
+  createdAt: string;
+  updatedAt: string;
+}

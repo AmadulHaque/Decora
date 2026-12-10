@@ -1,44 +1,124 @@
-:root {
-  --color-primary: #14532d;
-  --color-primary-hover: #166534;
-  --color-primary-soft: #dcfce7;
-  --color-income: #15803d;
-  --color-expense: #b91c1c;
-  --color-warning: #b45309;
-  --color-bg: #f8fafc;
-  --color-surface: #ffffff;
-  --color-border: #e2e8f0;
-  --color-text: #0f172a;
-  --color-text-muted: #64748b;
+/*
+ * daystack design tokens
+ * Soft charcoal dark / warm off-white light. Thin 1px borders, compact type,
+ * one blue accent for primary actions and active states.
+ */
 
-  --radius-card: 12px;
-  --radius-control: 8px;
-  --shadow-card: 0 4px 12px rgb(15 23 42 / 0.06);
+:root {
+  color-scheme: light;
+
+  --bg: #f4f2ed;
+  --bg-elevated: #fbfaf6;
+  --surface: #fbfaf6;
+  --surface-2: #f0ede6;
+  --surface-3: #e9e5dc;
+  --surface-raised: #ffffff;
+
+  --border: #e3ded4;
+  --border-strong: #d3ccbe;
+  --overlay: rgb(28 27 25 / 0.34);
+
+  --text: #1b1d21;
+  --text-muted: #686d75;
+  --text-faint: #8d9198;
+  --text-inverse: #f7f8fa;
+
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-strong: #1e40af;
+  --accent-soft: #e7edfd;
+  --accent-soft-hover: #dbe5fc;
+  --accent-text: #1d4ed8;
+  --accent-contrast: #ffffff;
+
+  --income: #3f7d5c;
+  --income-soft: #e7f0e9;
+  --expense: #ad5555;
+  --expense-soft: #f5e8e8;
+  --warning: #94662c;
+  --warning-soft: #f6eddd;
+  --neutral-soft: #ece9e2;
+
+  --focus: rgb(37 99 235 / 0.35);
+  --shadow-card: 0 1px 2px rgb(30 28 24 / 0.05);
+  --shadow-pop: 0 16px 48px rgb(30 28 24 / 0.16), 0 2px 8px rgb(30 28 24 / 0.06);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto,
+    "Helvetica Neue", Arial, "Noto Sans Bengali", "Hind Siliguri", sans-serif;
+  --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas,
+    "Liberation Mono", monospace;
+
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-base: 13px;
+  --fs-md: 14px;
+  --fs-lg: 17px;
+  --fs-xl: 21px;
+  --fs-2xl: 26px;
+  --lh-tight: 1.2;
+  --lh-body: 1.5;
+
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-pill: 999px;
+
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
   --space-6: 24px;
+  --space-8: 32px;
 
-  --font-bn: "Noto Sans Bengali", "Hind Siliguri", "Nirmala UI", "Segoe UI", sans-serif;
-  --text-money: 2rem;
-  --text-title: 1.5rem;
-  --text-body: 1rem;
-  --sidebar-width: 240px;
-  --sidebar-width-collapsed: 64px;
-  --header-height: 64px;
-  --bottom-bar-height: 56px;
+  --topbar-height: 42px;
+  --sidebar-width: 212px;
+  --sidebar-width-collapsed: 60px;
+  --control-height: 30px;
+  --row-height: 44px;
+
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="auto"] {
-    --color-bg: #0b1220;
-    --color-surface: #111a2b;
-    --color-border: #223049;
-    --color-text: #e6edf7;
-    --color-text-muted: #93a4bd;
-    --color-primary-soft: #14351f;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #16181d;
+  --bg-elevated: #1a1d23;
+  --surface: #1b1e24;
+  --surface-2: #20242b;
+  --surface-3: #272c34;
+  --surface-raised: #21252c;
+
+  --border: #2a2f38;
+  --border-strong: #39404b;
+  --overlay: rgb(4 5 7 / 0.62);
+
+  --text: #e6e8ec;
+  --text-muted: #9aa1ac;
+  --text-faint: #747c87;
+  --text-inverse: #16181d;
+
+  --accent: #3f82f7;
+  --accent-hover: #5b97ff;
+  --accent-strong: #2f6fe0;
+  --accent-soft: #1c2a43;
+  --accent-soft-hover: #213252;
+  --accent-text: #7ea9fb;
+  --accent-contrast: #ffffff;
+
+  --income: #6ea98a;
+  --income-soft: #1a2a22;
+  --expense: #cf8080;
+  --expense-soft: #2c1f21;
+  --warning: #c7a161;
+  --warning-soft: #2a2419;
+  --neutral-soft: #242931;
+
+  --focus: rgb(85 140 250 / 0.45);
+  --shadow-card: none;
+  --shadow-pop: 0 20px 56px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.4);
 }
 
 * {
@@ -53,11 +133,13 @@ body,
 
 body {
   margin: 0;
-  font-family: var(--font-bn);
-  font-size: var(--text-body);
-  color: var(--color-text);
-  background: var(--color-bg);
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
+  line-height: var(--lh-body);
+  color: var(--text);
+  background: var(--bg);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 button,
@@ -72,8 +154,41 @@ textarea {
 h1,
 h2,
 h3,
+h4,
 p {
   margin: 0;
+}
+
+a {
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
 }
 
 .icon {
