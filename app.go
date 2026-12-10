@@ -21,6 +21,7 @@ import (
 	"daystack/internal/ledger"
 	"daystack/internal/loans"
 	"daystack/internal/notes"
+	"daystack/internal/remote"
 	"daystack/internal/servers"
 	"daystack/internal/settings"
 	"daystack/internal/store"
@@ -39,6 +40,7 @@ type App struct {
 	budgets    *budgets.Service
 	loans      *loans.Service
 	tasks      *tasks.Service
+	remote     *remote.Service
 
 	ctx        context.Context
 	openTabs   int
@@ -46,18 +48,20 @@ type App struct {
 }
 
 func newApp(st *store.Store) *App {
+	serverSvc := servers.New(st.DB)
 	return &App{
 		store:      st,
 		accounts:   accounts.New(st.DB),
 		ledger:     ledger.New(st.DB),
 		categories: categories.New(st.DB),
 		settings:   settings.New(st.DB),
-		servers:    servers.New(st.DB),
+		servers:    serverSvc,
 		databases:  databases.New(st.DB),
 		notes:      notes.New(st.DB),
 		budgets:    budgets.New(st.DB),
 		loans:      loans.New(st.DB),
 		tasks:      tasks.New(st.DB),
+		remote:     remote.New(serverSvc),
 	}
 }
 
@@ -233,6 +237,57 @@ func (a *App) DeleteServer(id string) error {
 
 func (a *App) ReorderServers(ids []string) error {
 	return a.servers.Reorder(context.Background(), ids)
+}
+
+func (a *App) ResetHostKey(id string) error {
+	return a.servers.ClearHostKey(context.Background(), id)
+}
+
+func (a *App) ServerTest(id string) (string, error) {
+	result, err := a.remote.Exec(context.Background(), id, `echo connected; uname -a`)
+	if err != nil {
+		return "", err
+	}
+	if result.ExitCode != 0 {
+		return result.Output, fmt.Errorf("command exited with %d", result.ExitCode)
+	}
+	return strings.TrimSpace(result.Output), nil
+}
+
+func (a *App) ServerOverview(id string) (remote.Overview, error) {
+	return a.remote.Overview(context.Background(), id)
+}
+
+func (a *App) LocalOverview() (remote.Overview, error) {
+	return a.remote.LocalOverview()
+}
+
+func (a *App) ServerSection(id, section string) (string, error) {
+	return a.remote.Section(context.Background(), id, section)
+}
+
+func (a *App) ServerExec(id, command string) (remote.TerminalResult, error) {
+	return a.remote.Exec(context.Background(), id, command)
+}
+
+func (a *App) TerminalRun(serverID, termID, command string) (remote.TerminalResult, error) {
+	return a.remote.TerminalRun(context.Background(), serverID, termID, command)
+}
+
+func (a *App) LocalExec(termID, command string) (remote.TerminalResult, error) {
+	return a.remote.LocalExec(termID, command)
+}
+
+func (a *App) ServerFiles(id, dir string) ([]remote.FileEntry, error) {
+	return a.remote.Files(context.Background(), id, dir)
+}
+
+func (a *App) ServerReadFile(id, file string) (string, error) {
+	return a.remote.ReadFile(context.Background(), id, file)
+}
+
+func (a *App) ServerWriteFile(id, file, content string) error {
+	return a.remote.WriteFile(context.Background(), id, file, content)
 }
 
 // ---- Databases ----

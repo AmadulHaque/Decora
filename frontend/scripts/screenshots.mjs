@@ -241,8 +241,22 @@ function mockBackend({ theme }) {
     DeleteServer: async () => {},
     ReorderServers: async () => {},
     ServerOverview: async () => overview,
-    ServerTest: async () => "Connected as root@168.144.65.12",
-    ServerExec: async (id, command) => ({ output: `$ ${command}\n`, cwd: "/root", exitCode: 0 }),
+    ServerTest: async () => "connected\nLinux prod-01 6.8.0-45-generic x86_64 GNU/Linux",
+    ServerSection: async (id, section) => {
+      const outputs = {
+        docker: "NAMES        IMAGE                 STATUS         PORTS\nweb-1        ghcr.io/acme/web:2    Up 3 days      0.0.0.0:443->443/tcp\ndb-1         postgres:16           Up 3 days      5432/tcp\n\nREPOSITORY           TAG       SIZE\nghcr.io/acme/web     2         184MB\npostgres             16        432MB",
+        web: "● nginx.service - A high performance web server\n   Active: active (running) since Mon 2026-12-08\n\n--- server_name / listen ---\nlisten 443 ssl;\nserver_name daystack.app;\nlisten 80;\nserver_name daystack.app;",
+        databases: "postgresql     active\nmysql          inactive\nmariadb        inactive\nredis-server   active\n\npsql (PostgreSQL) 16.4",
+        runtimes: "node       v22.11.0\nnpm        10.9.0\ngo         go1.27.4\npython3    Python 3.12.3\nphp        not installed\nruby       not installed\njava       not installed\ndocker     Docker version 27.3.1",
+        cron: "--- user crontab ---\n0 3 * * * /usr/local/bin/backup.sh\n\n--- system timers ---\nNEXT  LEFT  UNIT\nTue   3h    certbot.timer",
+        processes: "USER  PID  %CPU %MEM COMMAND\nroot  812  12.4  4.1 nginx: worker process\napp   901  8.1   2.2 node server.js\nroot  1    0.3   0.1 /sbin/init",
+        users: "user:uid:shell\napp:1000:/bin/bash\nroot:0:/bin/bash\nwww-data:33:/usr/sbin/nologin",
+        firewall: "Status: active\nLogging: on (low)\nDefault: deny (incoming), allow (outgoing)\n\n22/tcp    ALLOW IN    Anywhere\n443/tcp   ALLOW IN    Anywhere\n80/tcp    ALLOW IN    Anywhere",
+        services: "UNIT              LOAD   ACTIVE\nnginx.service     loaded active\npostgresql.service loaded active\ndocker.service    loaded active",
+      };
+      return outputs[section] || `No ${section} data in the mock backend.`;
+    },
+    ServerExec: async (id, command) => ({ output: `$ ${command}\n(real output would appear here)\n`, cwd: "~", exitCode: 0 }),
     TerminalRun: async (id, termId, command) => ({ output: command === "pwd" ? "/root\n" : `ran: ${command}\n`, cwd: "/root", exitCode: 0 }),
     ServerFiles: async () => [
       { name: "etc", path: "/etc", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x" },
@@ -253,8 +267,27 @@ function mockBackend({ theme }) {
     ],
     ServerReadFile: async () => "# Production notes\n\nService is healthy.\n",
     ServerWriteFile: async () => {},
-    LocalOverview: async () => ({ ...overview, hostname: "amaduls-macbook", os: "macOS 15.2", kernel: "Darwin 24.2.0", arch: "arm64", uptime: "up 3 days", load: "1.2, 1.4, 1.6", cores: "10", cpuModel: "Apple M4 Pro", memoryTotal: "24 GiB", memoryUsed: "11 GiB", memoryPercent: 46, swapTotal: "0 B", swapUsed: "0 B", swapPercent: 0 }),
-    LocalExec: async (cwd, command) => ({ output: `$ ${command}\n`, cwd: cwd || "~", exitCode: 0 }),
+    LocalOverview: async () => ({
+      ...overview,
+      hostname: "amaduls-macbook",
+      os: "macOS 15.2",
+      kernel: "Darwin 24.2.0",
+      arch: "arm64",
+      uptime: "up 3 days",
+      load: "1.2, 1.4, 1.6",
+      cores: "10",
+      cpuModel: "Apple M4 Pro",
+      memoryTotal: "24.0 GiB",
+      memoryUsed: "11.0 GiB",
+      memoryPercent: 46,
+      swapTotal: "1.0 GiB",
+      swapUsed: "0 B",
+      swapPercent: 0,
+      disks: [{ filesystem: "/dev/disk3s1", mount: "/", size: "460Gi", used: "212Gi", available: "230Gi", percent: "48%" }],
+      network: [{ name: "en0", address: "192.168.0.18/24" }],
+      services: [],
+    }),
+    LocalExec: async (termId, command) => ({ output: command === "pwd" ? "~\n" : `ran: ${command}\n`, cwd: "~", exitCode: 0 }),
 
     GetDatabases: async () => databases,
     CreateDatabase: async (input) => ({ ...databases[0], ...input, id: "db-new", hasSecret: Boolean(input.password), createdAt: now, updatedAt: now }),
@@ -350,6 +383,55 @@ async function run(theme) {
     .click();
   await page.waitForTimeout(250);
   await shot(page, `server-tab-${theme}`);
+
+  const serverNav = page.locator(".service-sidebar");
+  await serverNav.getByRole("button", { name: "Terminal" }).click();
+  await page.waitForTimeout(200);
+  await page.locator(".terminal-input input").fill("ls -la");
+  await page.locator(".terminal-input input").press("Enter");
+  await page.waitForTimeout(250);
+  await shot(page, `server-terminal-${theme}`);
+
+  await serverNav.getByRole("button", { name: "Files" }).click();
+  await page.waitForTimeout(350);
+  await shot(page, `server-files-${theme}`);
+  await page.locator(".data-table tr").filter({ hasText: "README.md" }).click();
+  await page.waitForTimeout(250);
+  await shot(page, `server-file-editor-${theme}`);
+  await page.keyboard.press("Escape");
+
+  await serverNav.getByRole("button", { name: "Quick actions" }).click();
+  await page.waitForTimeout(200);
+  await page.locator(".action-card").filter({ hasText: "Disk usage" }).click();
+  await page.waitForTimeout(250);
+  await shot(page, `server-quick-actions-${theme}`);
+
+  for (const [label, slug] of [
+    ["Docker", "docker"],
+    ["Web server", "web"],
+    ["Databases", "databases"],
+    ["Runtimes", "runtimes"],
+    ["Cron jobs", "cron"],
+    ["Processes", "processes"],
+    ["Users", "users"],
+    ["Firewall", "firewall"],
+  ]) {
+    await serverNav.getByRole("button", { name: label, exact: true }).click();
+    await page.waitForTimeout(300);
+    await shot(page, `server-${slug}-${theme}`);
+  }
+
+  await homeTab();
+
+  await page.getByRole("button", { name: "Local terminal" }).click();
+  await page.waitForTimeout(400);
+  await shot(page, `local-terminal-overview-${theme}`);
+  await page.locator(".service-sidebar").getByRole("button", { name: "Terminal" }).click();
+  await page.waitForTimeout(200);
+  await page.locator(".terminal-input input").fill("pwd");
+  await page.locator(".terminal-input input").press("Enter");
+  await page.waitForTimeout(250);
+  await shot(page, `local-terminal-${theme}`);
   await homeTab();
 
   await page

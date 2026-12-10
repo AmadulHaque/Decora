@@ -9,14 +9,17 @@ import type {
   Dashboard,
   DatabaseInput,
   DatabaseRecord,
+  FileEntry,
   LoanView,
   Note,
   NoteMeta,
   ServerInput,
+  ServerOverview,
   ServerRecord,
   SettingsMap,
   Summary,
   Task,
+  TerminalResult,
   Transaction,
   TransactionFilter,
   TransactionInput,
@@ -97,6 +100,24 @@ export const api = {
     call<ServerRecord>("UpdateServer", id, input),
   deleteServer: (id: string) => call<void>("DeleteServer", id),
   reorderServers: (ids: string[]) => call<void>("ReorderServers", ids),
+  resetHostKey: (id: string) => call<void>("ResetHostKey", id),
+  serverTest: (id: string) => call<string>("ServerTest", id),
+  serverOverview: (id: string) => call<ServerOverview>("ServerOverview", id),
+  localOverview: () => call<ServerOverview>("LocalOverview"),
+  serverSection: (id: string, section: string) =>
+    call<string>("ServerSection", id, section),
+  serverExec: (id: string, command: string) =>
+    call<TerminalResult>("ServerExec", id, command),
+  terminalRun: (serverId: string, termId: string, command: string) =>
+    call<TerminalResult>("TerminalRun", serverId, termId, command),
+  localExec: (termId: string, command: string) =>
+    call<TerminalResult>("LocalExec", termId, command),
+  serverFiles: (id: string, dir: string) =>
+    call<FileEntry[]>("ServerFiles", id, dir),
+  serverReadFile: (id: string, file: string) =>
+    call<string>("ServerReadFile", id, file),
+  serverWriteFile: (id: string, file: string, content: string) =>
+    call<void>("ServerWriteFile", id, file, content),
 
   getDatabases: () => call<DatabaseRecord[]>("GetDatabases"),
   createDatabase: (input: DatabaseInput) =>
