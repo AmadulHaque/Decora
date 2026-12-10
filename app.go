@@ -18,6 +18,7 @@ import (
 	"daystack/internal/budgets"
 	"daystack/internal/categories"
 	"daystack/internal/databases"
+	"daystack/internal/dbstudio"
 	"daystack/internal/ledger"
 	"daystack/internal/loans"
 	"daystack/internal/notes"
@@ -41,6 +42,7 @@ type App struct {
 	loans      *loans.Service
 	tasks      *tasks.Service
 	remote     *remote.Service
+	studio     *dbstudio.Service
 
 	ctx        context.Context
 	openTabs   int
@@ -49,6 +51,8 @@ type App struct {
 
 func newApp(st *store.Store) *App {
 	serverSvc := servers.New(st.DB)
+	databaseSvc := databases.New(st.DB)
+	remoteSvc := remote.New(serverSvc)
 	return &App{
 		store:      st,
 		accounts:   accounts.New(st.DB),
@@ -56,12 +60,13 @@ func newApp(st *store.Store) *App {
 		categories: categories.New(st.DB),
 		settings:   settings.New(st.DB),
 		servers:    serverSvc,
-		databases:  databases.New(st.DB),
+		databases:  databaseSvc,
 		notes:      notes.New(st.DB),
 		budgets:    budgets.New(st.DB),
 		loans:      loans.New(st.DB),
 		tasks:      tasks.New(st.DB),
-		remote:     remote.New(serverSvc),
+		remote:     remoteSvc,
+		studio:     dbstudio.New(databaseSvc, remoteSvc),
 	}
 }
 
@@ -306,6 +311,42 @@ func (a *App) UpdateDatabase(id string, in databases.Input) (databases.Database,
 
 func (a *App) DeleteDatabase(id string) error {
 	return a.databases.Delete(context.Background(), id)
+}
+
+func (a *App) GetDatabaseInfo(id string) (dbstudio.Info, error) {
+	return a.studio.Info(context.Background(), id)
+}
+
+func (a *App) GetDatabaseSchemas(id, database string) ([]string, error) {
+	return a.studio.Schemas(context.Background(), id, database)
+}
+
+func (a *App) GetDatabaseTables(id, database, schema string) ([]dbstudio.TableInfo, error) {
+	return a.studio.Tables(context.Background(), id, database, schema)
+}
+
+func (a *App) RunDatabaseQuery(id, database, schema, statement string) (dbstudio.QueryResult, error) {
+	return a.studio.Query(context.Background(), id, database, schema, statement)
+}
+
+func (a *App) GetDatabaseTableData(id, database, schema, table string, limit int) (dbstudio.QueryResult, error) {
+	return a.studio.TableData(context.Background(), id, database, schema, table, limit)
+}
+
+func (a *App) ExportDatabaseCSV(id, database, schema, table string) (string, error) {
+	return a.studio.ExportCSV(context.Background(), id, database, schema, table)
+}
+
+func (a *App) ImportDatabaseCSV(id, database, schema, table, content string) (int, error) {
+	return a.studio.ImportCSV(context.Background(), id, database, schema, table, content)
+}
+
+func (a *App) CreateDatabaseTable(id, database, schema, name string, columns []dbstudio.ColumnInput) error {
+	return a.studio.CreateTable(context.Background(), id, database, schema, name, columns)
+}
+
+func (a *App) GetDatabaseRoles(id, database string) ([]string, error) {
+	return a.studio.Roles(context.Background(), id, database)
 }
 
 // ---- Notes ----

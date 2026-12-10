@@ -323,6 +323,9 @@ export interface TableInfo {
 }
 
 export interface DatabaseInfo {
+  engine: string;
+  database: string;
+  schema: string;
   databases: string[];
   schemas: string[];
   tables: TableInfo[];

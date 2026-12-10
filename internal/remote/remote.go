@@ -156,6 +156,12 @@ func (s *Service) runTrimmed(ctx context.Context, serverID, script string) strin
 	return out
 }
 
+// Dial opens an SSH connection for another service (for example the database
+// tunnel). The caller owns the returned client.
+func (s *Service) Dial(ctx context.Context, serverID string) (*ssh.Client, error) {
+	return s.dial(ctx, serverID)
+}
+
 // sftpClient returns an open SFTP client and a cleanup function.
 func (s *Service) sftpClient(ctx context.Context, serverID string) (*sftp.Client, func(), error) {
 	client, err := s.dial(ctx, serverID)
