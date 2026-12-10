@@ -8,7 +8,12 @@
 
 ---
 
-## ডকুমেন্টেশন সূচিপত্র
+## Documentation
+
+> **Note:** this document set predates the Serverias-style shell redesign. For the current
+> feature set, architecture and honest status see the root [README](../README.md) and
+> [IMPLEMENTATION.md](./IMPLEMENTATION.md). The chapters below remain as product/domain
+> background: accounting rules, data model and future finance work.
 
 ### প্রোডাক্ট ডকুমেন্ট (প্রতিটি অধ্যায় আলাদা ফাইল)
 

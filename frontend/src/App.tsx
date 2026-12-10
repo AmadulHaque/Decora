@@ -245,6 +245,26 @@ export default function App() {
     { key: "home", label: "Home", icon: "home", onSelect: newTabHome },
     { key: "finance", label: "Finance", icon: "wallet", onSelect: () => openFinance("dashboard") },
     { key: "notes", label: "Notes", icon: "notes", onSelect: () => openNotes() },
+    {
+      key: "local",
+      label: "Local terminal",
+      icon: "terminal",
+      onSelect: () => openServiceTab("server", "local", "Local terminal"),
+    },
+    ...servers.map((server) => ({
+      key: `server-${server.id}`,
+      label: server.name,
+      icon: "server",
+      hint: server.host,
+      onSelect: () => openServiceTab("server", server.id, server.name),
+    })),
+    ...databases.map((database) => ({
+      key: `database-${database.id}`,
+      label: database.name,
+      icon: "database",
+      hint: database.engine,
+      onSelect: () => openServiceTab("database", database.id, database.name),
+    })),
   ];
 
   const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0] ?? HOME_TAB;
