@@ -31,7 +31,19 @@ export function renderMarkdown(markdown: string): string {
 
   const flushList = (tag: "ul" | "ol", items: string[]) => {
     if (!items.length) return;
-    html.push(`<${tag}>${items.map((item) => `<li>${inline(item)}</li>`).join("")}</${tag}>`);
+    const rendered = items.map((item) => {
+      if (tag === "ul") {
+        const task = /^\[([ xX])\]\s+(.*)$/.exec(item);
+        if (task) {
+          const checked = task[1].toLowerCase() === "x";
+          return `<li class="md-task"><input type="checkbox" disabled${
+            checked ? " checked" : ""
+          } /> <span>${inline(task[2])}</span></li>`;
+        }
+      }
+      return `<li>${inline(item)}</li>`;
+    });
+    html.push(`<${tag}>${rendered.join("")}</${tag}>`);
   };
 
   while (i < lines.length) {
@@ -66,10 +78,10 @@ export function renderMarkdown(markdown: string): string {
       continue;
     }
 
-    if (/^\s*>\s?/.test(line)) {
+    if (/^\s*(?:>|&gt;)\s?/.test(line)) {
       const quote: string[] = [];
-      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
-        quote.push(lines[i].replace(/^\s*>\s?/, ""));
+      while (i < lines.length && /^\s*(?:>|&gt;)\s?/.test(lines[i])) {
+        quote.push(lines[i].replace(/^\s*(?:>|&gt;)\s?/, ""));
         i++;
       }
       html.push(`<blockquote>${inline(quote.join(" "))}</blockquote>`);
@@ -109,7 +121,7 @@ export function renderMarkdown(markdown: string): string {
       !/^(#{1,6})\s+/.test(lines[i]) &&
       !/^\s*([-*+]|\d+\.)\s+/.test(lines[i]) &&
       !lines[i].startsWith("```") &&
-      !/^\s*>\s?/.test(lines[i])
+      !/^\s*(?:>|&gt;)\s?/.test(lines[i])
     ) {
       paragraph.push(lines[i]);
       i++;

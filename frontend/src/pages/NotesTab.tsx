@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { I18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { renderMarkdown } from "../lib/markdown";
@@ -27,14 +27,15 @@ export default function NotesTab(props: {
   useEffect(() => {
     if (!props.selectedId) {
       setNote(null);
+      setDirty(false);
       return;
     }
     let cancelled = false;
     api
       .getNote(props.selectedId)
-      .then((n) => {
+      .then((next) => {
         if (cancelled) return;
-        setNote(n);
+        setNote(next);
         setDirty(false);
         setSaveState("idle");
         setError("");
@@ -47,24 +48,42 @@ export default function NotesTab(props: {
     };
   }, [props.selectedId]);
 
+  const saveNow = useCallback(async () => {
+    if (!note || !dirty) return;
+    setSaveState("saving");
+    setError("");
+    try {
+      const updated = await api.updateNote(note.id, note.title, note.content, note.icon ?? "");
+      setNote((current) => (current ? { ...current, ...updated } : updated));
+      setDirty(false);
+      setSaveState("saved");
+      props.onDataChanged();
+    } catch (e) {
+      setSaveState("error");
+      setError(errorMessage(e));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note, dirty]);
+
   useEffect(() => {
     if (!dirty || !note) return;
-    const timer = window.setTimeout(async () => {
-      setSaveState("saving");
-      try {
-        const updated = await api.updateNote(note.id, note.title, note.content, note.icon ?? "");
-        setNote((current) => (current ? { ...current, ...updated } : updated));
-        setDirty(false);
-        setSaveState("saved");
-        props.onDataChanged();
-      } catch (e) {
-        setSaveState("error");
-        setError(errorMessage(e));
-      }
+    const timer = window.setTimeout(() => {
+      void saveNow();
     }, 700);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note?.title, note?.content, dirty]);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void saveNow();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [saveNow]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -73,6 +92,11 @@ export default function NotesTab(props: {
       (n) => n.title.toLowerCase().includes(q) || n.preview.toLowerCase().includes(q),
     );
   }, [props.notes, search]);
+
+  const wordCount = useMemo(() => {
+    const text = note?.content.trim();
+    return text ? text.split(/\s+/).length : 0;
+  }, [note?.content]);
 
   async function newPage() {
     try {
@@ -97,10 +121,7 @@ export default function NotesTab(props: {
   }
 
   function update(patch: Partial<Pick<Note, "title" | "content">>) {
-    setNote((current) => {
-      if (!current) return current;
-      return { ...current, ...patch };
-    });
+    setNote((current) => (current ? { ...current, ...patch } : current));
     setDirty(true);
     setSaveState("idle");
   }
@@ -112,23 +133,15 @@ export default function NotesTab(props: {
     const end = el.selectionEnd;
     const value = note.content;
     let insertAt = start;
-    let prefix = before;
     if (lineStart) {
-      const lineStartIndex = value.lastIndexOf("\n", start - 1) + 1;
-      insertAt = lineStartIndex;
-      prefix = before;
+      insertAt = value.lastIndexOf("\n", start - 1) + 1;
     }
     const selected = value.slice(insertAt, end);
-    const next =
-      value.slice(0, insertAt) +
-      prefix +
-      selected +
-      after +
-      value.slice(end);
+    const next = value.slice(0, insertAt) + before + selected + after + value.slice(end);
     update({ content: next });
     requestAnimationFrame(() => {
       el.focus();
-      const cursor = insertAt + prefix.length + selected.length;
+      const cursor = insertAt + before.length + selected.length;
       el.setSelectionRange(cursor, cursor);
     });
   }
@@ -174,7 +187,8 @@ export default function NotesTab(props: {
               >
                 <div className="note-list-title">{n.title || "Untitled"}</div>
                 <div className="note-list-meta">
-                  {n.preview || "Empty page"} · {formatDate(n.updatedAt.slice(0, 10), i18n.bengaliNumerals)}
+                  {n.preview || "Empty page"} ·{" "}
+                  {formatDate(n.updatedAt.slice(0, 10), i18n.bengaliNumerals)}
                 </div>
               </button>
             ))
@@ -192,7 +206,7 @@ export default function NotesTab(props: {
           <div className="note-empty">
             <EmptyState
               title="Select a page or create a new one"
-              hint="Pages are stored locally with your notes, links and runbooks."
+              hint="Pages are stored locally with your notes, links and runbooks. Markdown is supported."
               mark={<Icon name="notes" size={20} />}
               action={
                 <button className="btn primary" onClick={newPage}>
@@ -209,10 +223,20 @@ export default function NotesTab(props: {
                 placeholder="Untitled"
                 value={note.title}
                 onChange={(e) => update({ title: e.target.value })}
+                onBlur={() => void saveNow()}
               />
               <span className="note-save-state">
                 {saveState === "saving" && <Spinner size={12} />} {saveLabel}
               </span>
+              <span className="note-save-state">{wordCount} words</span>
+              <button
+                className="icon-button"
+                title="Save now"
+                onClick={() => void saveNow()}
+                disabled={!dirty || saveState === "saving"}
+              >
+                <Icon name="save" size={15} />
+              </button>
               <div className="segmented">
                 <button className={!preview ? "active" : ""} onClick={() => setPreview(false)}>
                   Write
@@ -233,16 +257,34 @@ export default function NotesTab(props: {
               <button className="note-tool" title="Heading 2" onClick={() => wrap("## ", "", true)}>
                 H2
               </button>
+              <button className="note-tool" title="Heading 3" onClick={() => wrap("### ", "", true)}>
+                H3
+              </button>
               <button className="note-tool" title="Bold" onClick={() => wrap("**", "**")}>
                 <strong>B</strong>
               </button>
               <button className="note-tool" title="Italic" onClick={() => wrap("*", "*")}>
                 <em>I</em>
               </button>
-              <button className="note-tool" title="Bulleted list" onClick={() => wrap("- ", "", true)}>
+              <button
+                className="note-tool"
+                title="Bulleted list"
+                onClick={() => wrap("- ", "", true)}
+              >
                 • List
               </button>
-              <button className="note-tool" title="Numbered list" onClick={() => wrap("1. ", "", true)}>
+              <button
+                className="note-tool"
+                title="Checklist"
+                onClick={() => wrap("- [ ] ", "", true)}
+              >
+                ☐
+              </button>
+              <button
+                className="note-tool"
+                title="Numbered list"
+                onClick={() => wrap("1. ", "", true)}
+              >
                 1. List
               </button>
               <button className="note-tool" title="Inline code" onClick={() => wrap("`", "`")}>
@@ -266,9 +308,12 @@ export default function NotesTab(props: {
                 <textarea
                   ref={bodyRef}
                   className="note-textarea"
-                  placeholder={"Start writing…\n\nMarkdown is supported: # headings, **bold**, - lists, ``` code ```"}
+                  placeholder={
+                    "Start writing…\n\nMarkdown is supported: # headings, **bold**, - lists, - [ ] tasks, ``` code ```"
+                  }
                   value={note.content}
                   onChange={(e) => update({ content: e.target.value })}
+                  onBlur={() => void saveNow()}
                   spellCheck={false}
                 />
               )}

@@ -305,6 +305,7 @@
   justify-content: space-between;
   gap: var(--space-3);
   margin-bottom: var(--space-2);
+  flex-wrap: wrap;
 }
 
 .home-section-title {
@@ -325,6 +326,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  flex-wrap: wrap;
 }
 
 .filter-search {
@@ -783,6 +785,7 @@
   align-items: center;
   gap: var(--space-2);
   margin-bottom: var(--space-4);
+  flex-wrap: wrap;
 }
 
 .dashboard-search {
@@ -810,6 +813,12 @@
   color: var(--text);
   font-size: var(--fs-sm);
   cursor: text;
+}
+
+.dashboard-search > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .kbd {
@@ -2476,6 +2485,7 @@ textarea.text-input {
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
+  flex-wrap: wrap;
 }
 
 .note-title-input {
@@ -2585,6 +2595,19 @@ textarea.text-input {
 
 .note-preview li {
   margin: 2px 0;
+}
+
+.note-preview li.md-task {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-left: -18px;
+  list-style: none;
+}
+
+.note-preview li.md-task input {
+  margin-top: 5px;
+  accent-color: var(--accent);
 }
 
 .note-preview code {

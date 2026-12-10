@@ -14,6 +14,9 @@ const PHASE = process.argv[2] || "phase1";
 const ONLY = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7);
 const OUT = join(OUT_ROOT, PHASE);
 const PORT = 4173;
+const [VIEW_W, VIEW_H] = (process.env.VIEWPORT || "1440x900")
+  .split("x")
+  .map((n) => Number(n) || 0);
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -347,9 +350,13 @@ function mockBackend({ theme }) {
   };
 
   window.go = { main: { App: httpGo } };
+  window.__events = {};
   window.runtime = window.runtime || {};
   window.runtime.WindowSetTitle = () => {};
-  window.runtime.EventsOn = () => () => {};
+  window.runtime.EventsOn = (event, callback) => {
+    window.__events[event] = callback;
+    return () => {};
+  };
   try {
     localStorage.setItem("daystack.theme", theme);
   } catch {}
@@ -372,7 +379,7 @@ async function shot(page, name) {
 
 async function run(theme) {
   const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
+    viewport: { width: VIEW_W, height: VIEW_H },
     deviceScaleFactor: 1,
     colorScheme: theme,
   });
@@ -496,10 +503,19 @@ async function run(theme) {
     .click();
   await page.waitForTimeout(300);
   await shot(page, `notes-editor-${theme}`);
+  await page.locator(".note-editor-head").getByRole("button", { name: "Preview" }).click();
+  await page.waitForTimeout(200);
+  await shot(page, `notes-preview-${theme}`);
+  await page.locator(".tab.active .tab-close").click();
+  await page.waitForTimeout(150);
+  await page.locator(".topbar-actions").getByRole("button", { name: "New tab" }).click();
+  await page.getByRole("menuitem", { name: "Notes" }).click();
+  await page.waitForTimeout(250);
+  await shot(page, `notes-empty-${theme}`);
   await homeTab();
 
   // Open Finance through the "+" menu.
-  await page.getByRole("button", { name: "New tab" }).click();
+  await page.locator(".topbar-actions").getByRole("button", { name: "New tab" }).click();
   await page.getByRole("menuitem", { name: "Finance" }).click();
   await page.waitForTimeout(400);
   await shot(page, `finance-dashboard-${theme}`);
@@ -551,7 +567,25 @@ async function run(theme) {
       await shot(page, `backup-created-${theme}`);
     }
   }
+  await page.locator(".settings-nav").getByRole("button", { name: "General" }).click();
+  await page.waitForTimeout(200);
+  const brandInput = page.locator(".brand-row input").first();
+  await brandInput.fill("Muse Studio");
+  await brandInput.press("Enter");
+  await page.waitForTimeout(350);
+  await shot(page, `settings-branding-${theme}`);
   await page.keyboard.press("Escape");
+  await homeTab();
+  await page.waitForTimeout(250);
+  await shot(page, `home-branded-${theme}`);
+
+  await page.evaluate(() => {
+    const events = window.__events || {};
+    if (typeof events["confirm-quit"] === "function") events["confirm-quit"]();
+  });
+  await page.waitForTimeout(250);
+  await shot(page, `quit-confirm-${theme}`);
+  await page.getByRole("button", { name: "Keep working" }).click();
 
   if (errors.length) {
     console.log(`[${theme}] console errors:`, errors.slice(0, 8));
