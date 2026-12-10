@@ -7,7 +7,10 @@ import (
 
 	"daystack/internal/accounts"
 	"daystack/internal/categories"
+	"daystack/internal/databases"
 	"daystack/internal/ledger"
+	"daystack/internal/notes"
+	"daystack/internal/servers"
 	"daystack/internal/settings"
 	"daystack/internal/store"
 )
@@ -18,6 +21,9 @@ type App struct {
 	ledger     *ledger.Service
 	categories *categories.Service
 	settings   *settings.Service
+	servers    *servers.Service
+	databases  *databases.Service
+	notes      *notes.Service
 }
 
 func newApp(st *store.Store) *App {
@@ -27,6 +33,9 @@ func newApp(st *store.Store) *App {
 		ledger:     ledger.New(st.DB),
 		categories: categories.New(st.DB),
 		settings:   settings.New(st.DB),
+		servers:    servers.New(st.DB),
+		databases:  databases.New(st.DB),
+		notes:      notes.New(st.DB),
 	}
 }
 
@@ -54,15 +63,18 @@ func (a *App) ensureDefaults(ctx context.Context) error {
 	}
 
 	defaults := map[string]string{
-		"language":         "bn",
-		"numerals":         "bn",
-		"theme":            "light",
+		"language":         "en",
+		"numerals":         "latin",
+		"theme":            "system",
+		"brand_name":       "daystack",
+		"brand_icon":       "",
+		"confirm_quit":     "true",
 		"lock_timeout":     "15",
 		"backup_enabled":   "true",
 		"backup_keep":      "30",
 		"sync_enabled":     "false",
 		"enabled_services": `["finance"]`,
-		"onboarding_done":  "false",
+		"onboarding_done":  "true",
 	}
 	for k, v := range defaults {
 		if _, ok, err := a.settings.Get(ctx, k); err != nil {
@@ -172,6 +184,68 @@ func (a *App) GetSettings() (map[string]string, error) {
 
 func (a *App) SetSetting(key, value string) error {
 	return a.settings.Set(context.Background(), key, value)
+}
+
+// ---- Servers ----
+
+func (a *App) GetServers() ([]servers.Server, error) {
+	return a.servers.List(context.Background())
+}
+
+func (a *App) CreateServer(in servers.Input) (servers.Server, error) {
+	return a.servers.Create(context.Background(), in)
+}
+
+func (a *App) UpdateServer(id string, in servers.Input) (servers.Server, error) {
+	return a.servers.Update(context.Background(), id, in)
+}
+
+func (a *App) DeleteServer(id string) error {
+	return a.servers.Delete(context.Background(), id)
+}
+
+func (a *App) ReorderServers(ids []string) error {
+	return a.servers.Reorder(context.Background(), ids)
+}
+
+// ---- Databases ----
+
+func (a *App) GetDatabases() ([]databases.Database, error) {
+	return a.databases.List(context.Background())
+}
+
+func (a *App) CreateDatabase(in databases.Input) (databases.Database, error) {
+	return a.databases.Create(context.Background(), in)
+}
+
+func (a *App) UpdateDatabase(id string, in databases.Input) (databases.Database, error) {
+	return a.databases.Update(context.Background(), id, in)
+}
+
+func (a *App) DeleteDatabase(id string) error {
+	return a.databases.Delete(context.Background(), id)
+}
+
+// ---- Notes ----
+
+func (a *App) GetNotes() ([]notes.Meta, error) {
+	return a.notes.List(context.Background())
+}
+
+func (a *App) GetNote(id string) (notes.Note, error) {
+	return a.notes.Get(context.Background(), id)
+}
+
+func (a *App) CreateNote(title, content, icon string) (notes.Note, error) {
+	return a.notes.Create(context.Background(), title, content, icon)
+}
+
+func (a *App) UpdateNote(id, title, content, icon string) (notes.Note, error) {
+	return a.notes.Update(context.Background(), id, title, content, icon)
+}
+
+func (a *App) DeleteNote(id string) error {
+	return a.notes.Delete(context.Background(), id)
 }
 
 // GetEnabledServices returns the enabled service ids as stored in settings.

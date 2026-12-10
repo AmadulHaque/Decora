@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./lib/api";
 import { makeI18n } from "./i18n";
 import type {
+  DatabaseRecord,
   FinanceRoute,
+  NoteMeta,
+  ServerRecord,
   SettingsMap,
   ShellTab,
   TransactionKind,
@@ -19,6 +22,9 @@ import SettingsModal from "./components/SettingsModal";
 import TransactionForm from "./components/TransactionForm";
 import Home from "./pages/Home";
 import FinanceTab from "./pages/FinanceTab";
+import ServerTab from "./pages/ServerTab";
+import DatabaseTab from "./pages/DatabaseTab";
+import NotesTab from "./pages/NotesTab";
 
 const HOME_TAB: ShellTab = { id: "home", kind: "home", title: "Home" };
 
@@ -41,6 +47,11 @@ export default function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [txKind, setTxKind] = useState<TransactionKind | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const [servers, setServers] = useState<ServerRecord[]>([]);
+  const [databases, setDatabases] = useState<DatabaseRecord[]>([]);
+  const [notes, setNotes] = useState<NoteMeta[]>([]);
+  const [notesSelectedId, setNotesSelectedId] = useState<string | undefined>();
 
   const i18n = useMemo(() => makeI18n(settings), [settings]);
   const brandName = settings.brand_name || "daystack";
@@ -66,6 +77,56 @@ export default function App() {
       .catch(() => setSettings({}));
     api.getVersion().then(setVersion).catch(() => setVersion(""));
   }, []);
+
+  // Load service lists and prune tabs whose saved object was deleted.
+  useEffect(() => {
+    Promise.all([api.getServers(), api.getDatabases(), api.getNotes()])
+      .then(([serverList, databaseList, noteList]) => {
+        setServers(serverList);
+        setDatabases(databaseList);
+        setNotes(noteList);
+        setTabs((prev) =>
+          prev
+            .filter((tab) => {
+              if (tab.kind === "server") {
+                return tab.refId === "local" || serverList.some((s) => s.id === tab.refId);
+              }
+              if (tab.kind === "database") {
+                return databaseList.some((d) => d.id === tab.refId);
+              }
+              return true;
+            })
+            .map((tab) => {
+              if (tab.kind === "server" && tab.refId !== "local") {
+                const server = serverList.find((s) => s.id === tab.refId);
+                return server ? { ...tab, title: server.name } : tab;
+              }
+              if (tab.kind === "database") {
+                const db = databaseList.find((d) => d.id === tab.refId);
+                return db ? { ...tab, title: db.name } : tab;
+              }
+              return tab;
+            }),
+        );
+
+        const current = tabs.find((t) => t.id === activeId);
+        if (current) {
+          const missingServer =
+            current.kind === "server" &&
+            current.refId !== "local" &&
+            !serverList.some((s) => s.id === current.refId);
+          const missingDatabase =
+            current.kind === "database" && !databaseList.some((d) => d.id === current.refId);
+          if (missingServer || missingDatabase) setActiveId("home");
+        }
+      })
+      .catch(() => {
+        setServers([]);
+        setDatabases([]);
+        setNotes([]);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey]);
 
   useEffect(() => {
     if (themeMode !== "system") return;
@@ -94,14 +155,16 @@ export default function App() {
     [changeSetting],
   );
 
-  const focusOrOpen = useCallback(
-    (kind: ShellTab["kind"], make: () => ShellTab) => {
-      const existing = tabs.find((t) => t.kind === kind);
+  const openServiceTab = useCallback(
+    (kind: ShellTab["kind"], refId: string | undefined, title: string) => {
+      const existing = tabs.find(
+        (t) => t.kind === kind && (t.refId ?? "") === (refId ?? ""),
+      );
       if (existing) {
         setActiveId(existing.id);
         return;
       }
-      const tab = make();
+      const tab: ShellTab = { id: newId(kind), kind, refId, title };
       setTabs((prev) => [...prev, tab]);
       setActiveId(tab.id);
     },
@@ -111,9 +174,31 @@ export default function App() {
   const openFinance = useCallback(
     (route: FinanceRoute = "dashboard") => {
       setFinanceRoute(route);
-      focusOrOpen("finance", () => ({ id: newId("finance"), kind: "finance", title: "Finance" }));
+      const existing = tabs.find((t) => t.kind === "finance");
+      if (existing) {
+        setActiveId(existing.id);
+        return;
+      }
+      const tab: ShellTab = { id: newId("finance"), kind: "finance", title: "Finance" };
+      setTabs((prev) => [...prev, tab]);
+      setActiveId(tab.id);
     },
-    [focusOrOpen],
+    [tabs],
+  );
+
+  const openNotes = useCallback(
+    (noteId?: string) => {
+      if (noteId) setNotesSelectedId(noteId);
+      const existing = tabs.find((t) => t.kind === "notes");
+      if (existing) {
+        setActiveId(existing.id);
+        return;
+      }
+      const tab: ShellTab = { id: newId("notes"), kind: "notes", title: "Notes" };
+      setTabs((prev) => [...prev, tab]);
+      setActiveId(tab.id);
+    },
+    [tabs],
   );
 
   const closeTab = useCallback(
@@ -130,12 +215,13 @@ export default function App() {
     [tabs, activeId],
   );
 
-  const openAccount = useCallback((id: string) => {
-    setAccountFilter(id);
-    openFinance("transactions");
-  }, [openFinance]);
-
-  const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0] ?? HOME_TAB;
+  const openAccount = useCallback(
+    (id: string) => {
+      setAccountFilter(id);
+      openFinance("transactions");
+    },
+    [openFinance],
+  );
 
   const newTabHome = useCallback(() => {
     const tab: ShellTab = { ...HOME_TAB, id: newId("home") };
@@ -145,13 +231,17 @@ export default function App() {
 
   const newTabItems: NewTabItem[] = [
     { key: "home", label: "Home", icon: "home", onSelect: newTabHome },
-    {
-      key: "finance",
-      label: "Finance",
-      icon: "wallet",
-      onSelect: () => openFinance("dashboard"),
-    },
+    { key: "finance", label: "Finance", icon: "wallet", onSelect: () => openFinance("dashboard") },
+    { key: "notes", label: "Notes", icon: "notes", onSelect: () => openNotes() },
   ];
+
+  const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0] ?? HOME_TAB;
+  const activeServer =
+    activeTab.kind === "server" && activeTab.refId !== "local"
+      ? servers.find((s) => s.id === activeTab.refId)
+      : undefined;
+  const activeDatabase =
+    activeTab.kind === "database" ? databases.find((d) => d.id === activeTab.refId) : undefined;
 
   return (
     <div className="app-shell">
@@ -172,8 +262,16 @@ export default function App() {
             brandName={brandName}
             brandIcon={brandIcon}
             refreshKey={refreshKey}
+            servers={servers}
+            databases={databases}
+            notes={notes}
             onOpenFinance={openFinance}
             onNewTransaction={() => setTxKind("expense")}
+            onOpenServer={(server) => openServiceTab("server", server.id, server.name)}
+            onOpenLocal={() => openServiceTab("server", "local", "Local terminal")}
+            onOpenDatabase={(db) => openServiceTab("database", db.id, db.name)}
+            onOpenNotes={openNotes}
+            onDataChanged={bump}
           />
         )}
         {activeTab.kind === "finance" && (
@@ -190,12 +288,18 @@ export default function App() {
             onSettings={() => setSettingsOpen(true)}
           />
         )}
-        {activeTab.kind !== "home" && activeTab.kind !== "finance" && (
-          <div className="scroll-page page-pad">
-            <div className="empty-state">
-              <p className="empty-state-title">This tab type is not available yet.</p>
-            </div>
-          </div>
+        {activeTab.kind === "server" && <ServerTab server={activeServer} />}
+        {activeTab.kind === "database" && activeDatabase && (
+          <DatabaseTab database={activeDatabase} />
+        )}
+        {activeTab.kind === "notes" && (
+          <NotesTab
+            i18n={i18n}
+            notes={notes}
+            selectedId={notesSelectedId}
+            onSelect={setNotesSelectedId}
+            onDataChanged={bump}
+          />
         )}
       </div>
 
