@@ -187,6 +187,20 @@ func (s *Service) SaveHostKey(ctx context.Context, id, fingerprint string) error
 	return err
 }
 
+// ClearHostKey forgets the pinned fingerprint so the next connection trusts
+// the server again (use after a legitimate server re-key).
+func (s *Service) ClearHostKey(ctx context.Context, id string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE servers SET host_key_fingerprint = NULL, updated_at = ? WHERE id = ?`,
+		time.Now().UTC().Format(time.RFC3339), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return apperr.New("server_not_found", "server not found")
+	}
+	return nil
+}
+
 func validate(in Input) error {
 	if strings.TrimSpace(in.Name) == "" {
 		return apperr.New("server_name_required", "server name is required")

@@ -1,0 +1,196 @@
+package remote
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/pkg/sftp"
+	"golang.org/x/crypto/ssh"
+
+	"daystack/internal/servers"
+)
+
+type Service struct {
+	servers *servers.Service
+
+	mu  sync.Mutex
+	cwd map[string]string
+}
+
+func New(serverSvc *servers.Service) *Service {
+	return &Service{servers: serverSvc, cwd: map[string]string{}}
+}
+
+// dial opens an SSH connection using the saved credentials. Unknown host keys
+// are trusted on first use and stored on the server record; later mismatches
+// are rejected.
+func (s *Service) dial(ctx context.Context, serverID string) (*ssh.Client, error) {
+	creds, err := s.servers.Credentials(ctx, serverID)
+	if err != nil {
+		return nil, err
+	}
+	auth, err := authMethods(creds)
+	if err != nil {
+		return nil, err
+	}
+	addr := net.JoinHostPort(creds.Host, strconv.Itoa(creds.Port))
+	config := &ssh.ClientConfig{
+		User:            creds.Username,
+		Auth:            auth,
+		HostKeyCallback: s.hostKeyCallback(ctx, creds),
+		Timeout:         12 * time.Second,
+	}
+	client, err := ssh.Dial("tcp", addr, config)
+	if err != nil {
+		return nil, fmt.Errorf("connect %s: %w", addr, err)
+	}
+	return client, nil
+}
+
+func (s *Service) hostKeyCallback(ctx context.Context, creds servers.Credentials) ssh.HostKeyCallback {
+	return func(_ string, _ net.Addr, key ssh.PublicKey) error {
+		fingerprint := ssh.FingerprintSHA256(key)
+		if strings.TrimSpace(creds.HostKeyFingerprint) == "" {
+			return s.servers.SaveHostKey(ctx, creds.ID, fingerprint)
+		}
+		if fingerprint != creds.HostKeyFingerprint {
+			return fmt.Errorf(
+				"host key changed for %s (expected %s, got %s); refusing to connect",
+				creds.Host, creds.HostKeyFingerprint, fingerprint,
+			)
+		}
+		return nil
+	}
+}
+
+func authMethods(creds servers.Credentials) ([]ssh.AuthMethod, error) {
+	if creds.AuthType == "password" {
+		if creds.Password == "" {
+			return nil, errors.New("no password stored for this server")
+		}
+		return []ssh.AuthMethod{ssh.Password(creds.Password)}, nil
+	}
+
+	path, err := expandPath(creds.KeyPath)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read private key %s: %w", path, err)
+	}
+	var signer ssh.Signer
+	if creds.KeyPassphrase != "" {
+		signer, err = ssh.ParsePrivateKeyWithPassphrase(raw, []byte(creds.KeyPassphrase))
+	} else {
+		signer, err = ssh.ParsePrivateKey(raw)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("parse private key: %w", err)
+	}
+	return []ssh.AuthMethod{ssh.PublicKeys(signer)}, nil
+}
+
+func expandPath(path string) (string, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "", errors.New("private key path is empty")
+	}
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(home, strings.TrimPrefix(path, "~")), nil
+	}
+	return path, nil
+}
+
+// runScript executes a script over SSH and returns combined output and the
+// exit code. A non-zero exit is not treated as a transport error.
+func runScript(client *ssh.Client, script string) (string, int, error) {
+	session, err := client.NewSession()
+	if err != nil {
+		return "", -1, err
+	}
+	defer session.Close()
+	out, runErr := session.CombinedOutput(script)
+	code := 0
+	if runErr != nil {
+		var exitErr *ssh.ExitError
+		if errors.As(runErr, &exitErr) {
+			code = exitErr.ExitStatus()
+		} else {
+			return string(out), -1, runErr
+		}
+	}
+	return string(out), code, nil
+}
+
+func (s *Service) run(ctx context.Context, serverID, script string) (string, int, error) {
+	client, err := s.dial(ctx, serverID)
+	if err != nil {
+		return "", -1, err
+	}
+	defer client.Close()
+	return runScript(client, script)
+}
+
+func (s *Service) runTrimmed(ctx context.Context, serverID, script string) string {
+	out, _, err := s.run(ctx, serverID, script)
+	if err != nil {
+		return "—"
+	}
+	out = strings.TrimSpace(out)
+	if out == "" {
+		return "—"
+	}
+	return out
+}
+
+// sftpClient returns an open SFTP client and a cleanup function.
+func (s *Service) sftpClient(ctx context.Context, serverID string) (*sftp.Client, func(), error) {
+	client, err := s.dial(ctx, serverID)
+	if err != nil {
+		return nil, nil, err
+	}
+	sc, err := sftp.NewClient(client)
+	if err != nil {
+		client.Close()
+		return nil, nil, fmt.Errorf("open sftp: %w", err)
+	}
+	return sc, func() {
+		sc.Close()
+		client.Close()
+	}, nil
+}
+
+func quote(path string) string {
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+}
+
+func (s *Service) setCwd(key, cwd string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cwd[key] = cwd
+}
+
+func (s *Service) getCwd(key string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cwd[key]
+}
+
+func (s *Service) resetCwd(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.cwd, key)
+}
