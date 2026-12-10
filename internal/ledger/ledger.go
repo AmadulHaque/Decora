@@ -110,6 +110,13 @@ type Dashboard struct {
 	ExpenseByCategory map[string]int64 `json:"expenseByCategory"`
 }
 
+type CashFlowPoint struct {
+	Month   string `json:"month"`
+	Label   string `json:"label"`
+	Income  int64  `json:"income"`
+	Expense int64  `json:"expense"`
+}
+
 type Service struct {
 	db *sql.DB
 }
@@ -431,6 +438,34 @@ func (s *Service) Dashboard(ctx context.Context) (Dashboard, error) {
 		return out, err
 	}
 	out.Recent = recent
+	return out, nil
+}
+
+// CashFlow returns monthly income and expense totals for the last N months,
+// oldest first, including the current month.
+func (s *Service) CashFlow(ctx context.Context, months int) ([]CashFlowPoint, error) {
+	if months <= 0 {
+		months = 6
+	}
+	if months > 24 {
+		months = 24
+	}
+	now := time.Now()
+	out := make([]CashFlowPoint, 0, months)
+	for i := months - 1; i >= 0; i-- {
+		start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local).AddDate(0, -i, 0)
+		end := start.AddDate(0, 1, -1)
+		sum, err := s.summaryBetween(ctx, start.Format("2006-01-02"), end.Format("2006-01-02"))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, CashFlowPoint{
+			Month:   start.Format("2006-01"),
+			Label:   start.Format("Jan"),
+			Income:  sum.Income,
+			Expense: sum.Expense,
+		})
+	}
 	return out, nil
 }
 

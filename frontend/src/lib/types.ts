@@ -160,6 +160,15 @@ export interface LoanView {
   note?: string;
 }
 
+export interface Task {
+  id: string;
+  title: string;
+  done: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type SettingsMap = Record<string, string>;
 
 /* ---------------- Shell tabs ---------------- */
@@ -179,7 +188,8 @@ export type FinanceRoute =
   | "accounts"
   | "loans"
   | "budgets"
-  | "reports";
+  | "reports"
+  | "tasks";
 
 /* ---------------- Servers ---------------- */
 

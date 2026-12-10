@@ -6,13 +6,16 @@ import (
 	"time"
 
 	"daystack/internal/accounts"
+	"daystack/internal/budgets"
 	"daystack/internal/categories"
 	"daystack/internal/databases"
 	"daystack/internal/ledger"
+	"daystack/internal/loans"
 	"daystack/internal/notes"
 	"daystack/internal/servers"
 	"daystack/internal/settings"
 	"daystack/internal/store"
+	"daystack/internal/tasks"
 )
 
 type App struct {
@@ -24,6 +27,9 @@ type App struct {
 	servers    *servers.Service
 	databases  *databases.Service
 	notes      *notes.Service
+	budgets    *budgets.Service
+	loans      *loans.Service
+	tasks      *tasks.Service
 }
 
 func newApp(st *store.Store) *App {
@@ -36,6 +42,9 @@ func newApp(st *store.Store) *App {
 		servers:    servers.New(st.DB),
 		databases:  databases.New(st.DB),
 		notes:      notes.New(st.DB),
+		budgets:    budgets.New(st.DB),
+		loans:      loans.New(st.DB),
+		tasks:      tasks.New(st.DB),
 	}
 }
 
@@ -170,6 +179,10 @@ func (a *App) GetDashboard() (ledger.Dashboard, error) {
 	return a.ledger.Dashboard(context.Background())
 }
 
+func (a *App) GetCashFlow(months int) ([]ledger.CashFlowPoint, error) {
+	return a.ledger.CashFlow(context.Background(), months)
+}
+
 func (a *App) GetMonthlySummary(year, month int) (ledger.Summary, error) {
 	return a.ledger.MonthlySummary(context.Background(), year, time.Month(month))
 }
@@ -246,6 +259,44 @@ func (a *App) UpdateNote(id, title, content, icon string) (notes.Note, error) {
 
 func (a *App) DeleteNote(id string) error {
 	return a.notes.Delete(context.Background(), id)
+}
+
+// ---- Budgets ----
+
+func (a *App) GetBudgets() ([]budgets.Budget, error) {
+	return a.budgets.List(context.Background())
+}
+
+func (a *App) CreateBudget(in budgets.Input) (budgets.Budget, error) {
+	return a.budgets.Create(context.Background(), in)
+}
+
+func (a *App) DeleteBudget(id string) error {
+	return a.budgets.Delete(context.Background(), id)
+}
+
+// ---- Loans (read-only summary of the existing loan ledger) ----
+
+func (a *App) GetLoans() ([]loans.Loan, error) {
+	return a.loans.List(context.Background())
+}
+
+// ---- Tasks ----
+
+func (a *App) GetTasks() ([]tasks.Task, error) {
+	return a.tasks.List(context.Background())
+}
+
+func (a *App) CreateTask(title string) (tasks.Task, error) {
+	return a.tasks.Create(context.Background(), title)
+}
+
+func (a *App) SetTaskDone(id string, done bool) error {
+	return a.tasks.SetDone(context.Background(), id, done)
+}
+
+func (a *App) DeleteTask(id string) error {
+	return a.tasks.Delete(context.Background(), id)
 }
 
 // GetEnabledServices returns the enabled service ids as stored in settings.

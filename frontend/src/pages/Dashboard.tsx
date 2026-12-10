@@ -1,37 +1,73 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { I18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { formatDate } from "../lib/money";
-import type { Category, Dashboard as DashboardData, Transaction } from "../lib/types";
-import type { I18n } from "../i18n";
-import { Card, EmptyState, Icon, Money } from "../components/ui";
+import type {
+  BudgetProgress,
+  CashFlowPoint,
+  Category,
+  Dashboard as DashboardData,
+  FinanceRoute,
+  Transaction,
+} from "../lib/types";
+import { Icon, Money, Progress } from "../components/ui";
+import CommandPalette from "../components/CommandPalette";
 
 export default function Dashboard(props: {
   i18n: I18n;
-  onQuickAdd: (kind: "income" | "expense") => void;
-  onNavigate: (route: "transactions" | "reports") => void;
+  onNewTransaction: () => void;
+  onNavigate: (route: FinanceRoute) => void;
   onOpenAccount: (id: string) => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
   const [data, setData] = useState<DashboardData | null>(null);
+  const [cashflow, setCashflow] = useState<CashFlowPoint[]>([]);
+  const [budgets, setBudgets] = useState<BudgetProgress[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [error, setError] = useState("");
+  const [tick, setTick] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   useEffect(() => {
-    Promise.all([api.getDashboard(), api.getCategories("")])
-      .then(([d, c]) => {
-        setData(d);
-        setCategories(c);
+    setLoading(true);
+    Promise.all([
+      api.getDashboard(),
+      api.getCashFlow(6),
+      api.getBudgets(),
+      api.getCategories(""),
+    ])
+      .then(([dashboard, flow, budgetList, cats]) => {
+        setData(dashboard);
+        setCashflow(flow);
+        setBudgets(budgetList);
+        setCategories(cats);
+        setError("");
       })
-      .catch((e) => setError(errorMessage(e)));
+      .catch((e) => setError(errorMessage(e)))
+      .finally(() => setLoading(false));
+  }, [tick]);
+
+  const openPalette = useCallback(() => setPaletteOpen(true), []);
+
+  useEffect(() => {
+    function onKey(e: globalThis.KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const categoriesByID = useMemo(() => {
+  const categoriesById = useMemo(() => {
     const map: Record<string, Category> = {};
     for (const c of categories) map[c.id] = c;
     return map;
   }, [categories]);
 
-  const accountsByID = useMemo(() => {
+  const accountsById = useMemo(() => {
     const map: Record<string, string> = {};
     for (const a of data?.accounts ?? []) map[a.id] = a.name;
     return map;
@@ -44,179 +80,282 @@ export default function Dashboard(props: {
       </div>
     );
   }
-  if (!data) return <p className="text-muted">{t("common.loading")}</p>;
 
-  const spending = Object.entries(data.expenseByCategory)
-    .map(([id, amount]) => ({
-      id,
-      amount,
-      name: categoriesByID[id]?.name ?? "—",
-      color: categoriesByID[id]?.color ?? "#64748b",
-    }))
-    .sort((a, b) => b.amount - a.amount);
-  const maxSpend = spending[0]?.amount ?? 0;
+  const savingsRate =
+    data && data.monthIncome > 0 ? (data.monthSavings / data.monthIncome) * 100 : 0;
+  const savingsPct = Math.max(0, Math.min(100, savingsRate));
+  const maxFlow = Math.max(1, ...cashflow.flatMap((p) => [p.income, p.expense]));
+  const budgetsToShow = [...budgets].sort((a, b) => b.percent - a.percent).slice(0, 4);
 
   return (
     <>
       <header className="page-header">
         <div>
           <h1 className="page-title">{t("dashboard.title")}</h1>
-          <p className="page-subtitle">{t("app.tagline")}</p>
-        </div>
-        <div className="page-actions">
-          <button className="btn secondary" onClick={() => props.onQuickAdd("income")}>
-            <Icon name="plus" size={16} /> {t("transactions.income")}
-          </button>
-          <button className="btn primary" onClick={() => props.onQuickAdd("expense")}>
-            <Icon name="plus" size={16} /> {t("transactions.expense")}
-          </button>
+          <p className="page-subtitle">A calm overview of where your money is going.</p>
         </div>
       </header>
 
-      <div className="stat-grid">
-        <Card>
-          <div className="card-title">{t("dashboard.totalBalance")}</div>
-          <div className="stat-value">
-            <Money amount={data.totalBalance} bengali={bengaliNumerals} />
-          </div>
-          <div className="stat-hint">
-            {data.accounts.length} {t("dashboard.accounts")}
-          </div>
-        </Card>
-
-        <Card>
-          <div className="card-title">{t("dashboard.monthIncome")}</div>
-          <div className="stat-value income">
-            <Money amount={data.monthIncome} bengali={bengaliNumerals} />
-          </div>
-          <div className="stat-hint">
-            {t("dashboard.vsPrev")}:{" "}
-            <Money amount={data.prevIncome} bengali={bengaliNumerals} />
-          </div>
-        </Card>
-
-        <Card>
-          <div className="card-title">{t("dashboard.monthExpense")}</div>
-          <div className="stat-value expense">
-            <Money amount={data.monthExpense} bengali={bengaliNumerals} />
-          </div>
-          <div className="stat-hint">
-            {t("dashboard.savings")}:{" "}
-            <Money amount={data.monthSavings} bengali={bengaliNumerals} />
-          </div>
-        </Card>
-
-        <Card>
-          <div className="card-title">
-            {t("dashboard.receivable")} / {t("dashboard.payable")}
-          </div>
-          <div className="stat-value income">
-            <Money amount={data.receivable} bengali={bengaliNumerals} />
-          </div>
-          <div className="stat-hint">
-            {data.receivablePeople} {t("dashboard.people")} •{" "}
-            {t("dashboard.payable")}{" "}
-            <Money amount={data.payable} bengali={bengaliNumerals} /> (
-            {data.payablePeople})
-          </div>
-        </Card>
+      <div className="dashboard-toolbar">
+        <button
+          type="button"
+          className="dashboard-search"
+          onClick={openPalette}
+          aria-label="Search transactions and accounts"
+        >
+          <Icon name="search" size={14} />
+          <span style={{ flex: 1, textAlign: "left" }}>Search transactions, accounts…</span>
+          <span className="kbd">⌘K</span>
+        </button>
+        <div className="spacer" />
+        <button
+          className="btn secondary"
+          onClick={() => setTick((n) => n + 1)}
+          disabled={loading}
+        >
+          <Icon name="refresh" size={14} /> Refresh
+        </button>
+        <button className="btn primary" onClick={props.onNewTransaction}>
+          <Icon name="plus" size={14} /> Add transaction
+        </button>
       </div>
 
-      <div className="two-col">
-        <Card>
-          <div className="card-title">{t("dashboard.accounts")}</div>
-          <div className="tx-list">
-            {data.accounts.map((a) => (
-              <div
-                key={a.id}
-                className="tx-row"
-                style={{ cursor: "pointer" }}
-                onClick={() => props.onOpenAccount(a.id)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") props.onOpenAccount(a.id);
-                }}
-              >
-                <div className="tx-icon">৳</div>
-                <div className="tx-main">
-                  <div className="tx-title">{a.name}</div>
-                  <div className="tx-meta">{t(`accounts.type.${a.type}`)}</div>
-                </div>
-                <div className={`tx-amount ${a.balance < 0 ? "amount-negative" : ""}`}>
-                  <Money amount={a.balance} bengali={bengaliNumerals} />
-                </div>
+      {!data ? (
+        <p className="loading-line">{t("common.loading")}</p>
+      ) : (
+        <>
+          <div className="stat-grid">
+            <div className="card">
+              <div className="card-title">{t("dashboard.totalBalance")}</div>
+              <div className="stat-value">
+                <Money amount={data.totalBalance} bengali={bengaliNumerals} />
               </div>
-            ))}
-          </div>
-        </Card>
-
-        <Card>
-          <div className="card-title">{t("dashboard.spending")}</div>
-          {spending.length === 0 ? (
-            <p className="text-muted" style={{ padding: "12px 0" }}>
-              {t("dashboard.noSpending")}
-            </p>
-          ) : (
-            <div>
-              {spending.slice(0, 6).map((s) => (
-                <div className="category-row" key={s.id}>
-                  <div className="category-name">
-                    <span className="dot" style={{ background: s.color }} />
-                    {s.name}
-                  </div>
-                  <div>
-                    <Money amount={s.amount} bengali={bengaliNumerals} />
-                  </div>
-                  <div className="category-bar">
-                    <span
-                      style={{
-                        width: `${maxSpend ? (s.amount / maxSpend) * 100 : 0}%`,
-                        background: s.color,
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
+              <div className="stat-hint">
+                {data.accounts.length} {t("dashboard.accounts").toLowerCase()}
+              </div>
             </div>
-          )}
-        </Card>
-      </div>
 
-      <Card>
-        <div className="card-title" style={{ display: "flex", justifyContent: "space-between" }}>
-          <span>{t("dashboard.recent")}</span>
-          <button
-            className="btn secondary small"
-            onClick={() => props.onNavigate("transactions")}
-          >
-            {t("nav.transactions")}
-          </button>
-        </div>
-        {data.recent.length === 0 ? (
-          <EmptyState
-            title={t("dashboard.empty")}
-            action={
-              <button className="btn primary" onClick={() => props.onQuickAdd("expense")}>
-                {t("transactions.new")}
-              </button>
-            }
-          />
-        ) : (
-          <div className="tx-list">
-            {data.recent.map((tx) => (
-              <TxRow
-                key={tx.id}
-                tx={tx}
-                category={tx.categoryId ? categoriesByID[tx.categoryId] : undefined}
-                accountName={accountsByID[tx.accountId] ?? ""}
-                toAccountName={tx.toAccountId ? accountsByID[tx.toAccountId] : ""}
-                i18n={props.i18n}
-              />
-            ))}
+            <div className="card">
+              <div className="card-title">{t("dashboard.monthIncome")}</div>
+              <div className="stat-value income">
+                <Money amount={data.monthIncome} bengali={bengaliNumerals} />
+              </div>
+              <div className="stat-hint">
+                {t("dashboard.vsPrev")}:{" "}
+                <Money amount={data.prevIncome} bengali={bengaliNumerals} />
+              </div>
+            </div>
+
+            <div className="card">
+              <div className="card-title">{t("dashboard.monthExpense")}</div>
+              <div className="stat-value expense">
+                <Money amount={data.monthExpense} bengali={bengaliNumerals} />
+              </div>
+              <div className="stat-hint">
+                {t("dashboard.savings")}:{" "}
+                <Money amount={data.monthSavings} bengali={bengaliNumerals} />
+              </div>
+            </div>
+
+            <div className="card">
+              <div className="card-title">Savings rate</div>
+              <div className="stat-value">
+                {savingsRate.toFixed(1)}%
+              </div>
+              <div style={{ marginTop: 8 }}>
+                <Progress value={savingsPct} />
+              </div>
+              <div className="stat-hint">
+                {data.monthIncome > 0 ? "of this month's income" : "No income yet"}
+              </div>
+            </div>
           </div>
-        )}
-      </Card>
+
+          <div className="card section-gap">
+            <div className="card-head">
+              <div>
+                <div className="panel-title">Cash flow</div>
+                <div className="text-faint text-small">Income and expense, last 6 months</div>
+              </div>
+              <div className="chart-legend">
+                <span>
+                  <span className="legend-dot income" /> Income
+                </span>
+                <span>
+                  <span className="legend-dot expense" /> Expense
+                </span>
+              </div>
+            </div>
+            {cashflow.length === 0 ? (
+              <p className="text-muted text-small">No cash flow data yet.</p>
+            ) : (
+              <div className="bar-chart" role="img" aria-label="Six month income and expense chart">
+                {cashflow.map((point) => (
+                  <div className="bar-group" key={point.month}>
+                    <div className="bars">
+                      <div
+                        className="bar income"
+                        style={{ height: `${Math.max(1, (point.income / maxFlow) * 100)}%` }}
+                        title={`${point.label} income ${(point.income / 100).toFixed(0)}`}
+                      />
+                      <div
+                        className="bar expense"
+                        style={{ height: `${Math.max(1, (point.expense / maxFlow) * 100)}%` }}
+                        title={`${point.label} expense ${(point.expense / 100).toFixed(0)}`}
+                      />
+                    </div>
+                    <div className="bar-label">{point.label}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="card flush section-gap">
+            <div className="card-head" style={{ padding: "12px 14px 0", marginBottom: 8 }}>
+              <div className="panel-title" style={{ margin: 0 }}>
+                {t("dashboard.recent")}
+              </div>
+              <button className="btn ghost small" onClick={() => props.onNavigate("transactions")}>
+                View all <Icon name="chevronRight" size={12} />
+              </button>
+            </div>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Description</th>
+                    <th>Account</th>
+                    <th className="num">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.recent.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="table-empty">
+                        No transactions yet. Add your first entry.
+                      </td>
+                    </tr>
+                  ) : (
+                    data.recent.map((tx) => {
+                      const sign = txSign(tx);
+                      const category = tx.categoryId ? categoriesById[tx.categoryId] : undefined;
+                      return (
+                        <tr key={tx.id}>
+                          <td className="muted" style={{ whiteSpace: "nowrap" }}>
+                            {formatDate(tx.date, bengaliNumerals)}
+                          </td>
+                          <td>
+                            {category?.name ?? t(`transactions.${tx.kind}`)}
+                            {tx.note ? ` — ${tx.note}` : ""}
+                          </td>
+                          <td className="muted">{accountsById[tx.accountId] ?? ""}</td>
+                          <td
+                            className={`num ${
+                              sign > 0 ? "amount-positive" : sign < 0 ? "amount-negative" : ""
+                            }`}
+                          >
+                            {sign === 0 ? (
+                              <Money amount={tx.amount} bengali={bengaliNumerals} />
+                            ) : (
+                              <Money
+                                amount={sign * tx.amount}
+                                bengali={bengaliNumerals}
+                                showSign
+                              />
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="two-col-even section-gap">
+            <div className="card">
+              <div className="card-head">
+                <div className="panel-title" style={{ margin: 0 }}>
+                  {t("dashboard.accounts")}
+                </div>
+                <button className="btn ghost small" onClick={() => props.onNavigate("accounts")}>
+                  Manage
+                </button>
+              </div>
+              <div className="tx-list">
+                {data.accounts.length === 0 ? (
+                  <p className="text-muted text-small">No accounts yet.</p>
+                ) : (
+                  data.accounts.map((account) => (
+                    <button
+                      key={account.id}
+                      className="ledger-row"
+                      onClick={() => props.onOpenAccount(account.id)}
+                    >
+                      <span className="row-avatar">
+                        <Icon name="wallet" size={13} />
+                      </span>
+                      <span className="row-main">
+                        <span className="row-title">{account.name}</span>
+                        <span className="row-meta">{t(`accounts.type.${account.type}`)}</span>
+                      </span>
+                      <span className={`money ${account.balance < 0 ? "expense" : ""}`}>
+                        <Money amount={account.balance} bengali={bengaliNumerals} />
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="card">
+              <div className="card-head">
+                <div className="panel-title" style={{ margin: 0 }}>
+                  Budgets
+                </div>
+                <button className="btn ghost small" onClick={() => props.onNavigate("budgets")}>
+                  Manage
+                </button>
+              </div>
+              {budgetsToShow.length === 0 ? (
+                <p className="text-muted text-small">
+                  No budgets yet. Create one to track a monthly limit.
+                </p>
+              ) : (
+                <div className="budget-list">
+                  {budgetsToShow.map((budget) => (
+                    <div key={budget.id} className="budget-row">
+                      <div className="budget-row-head">
+                        <span className="row-title">{budget.name}</span>
+                        <span className="text-faint text-small">
+                          {Math.round(budget.percent)}%
+                        </span>
+                      </div>
+                      <Progress value={budget.percent} />
+                      <div className="row-meta">
+                        <Money amount={budget.spent} bengali={bengaliNumerals} /> of{" "}
+                        <Money amount={budget.limit} bengali={bengaliNumerals} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {paletteOpen && (
+        <CommandPalette
+          i18n={props.i18n}
+          onClose={() => setPaletteOpen(false)}
+          onNavigate={(route) => props.onNavigate(route)}
+          onOpenAccount={props.onOpenAccount}
+        />
+      )}
     </>
   );
 }
@@ -244,17 +383,11 @@ export function TxRow(props: {
   const { t, bengaliNumerals } = props.i18n;
   const { tx } = props;
   const sign = txSign(tx);
-  const label =
-    props.category?.name ??
-    t(`transactions.${tx.kind}`) ??
-    tx.kind;
+  const label = props.category?.name ?? t(`transactions.${tx.kind}`) ?? tx.kind;
 
   return (
     <div className="tx-row">
-      <div
-        className="tx-icon"
-        aria-hidden="true"
-      >
+      <div className="tx-icon" aria-hidden="true">
         {props.category?.name?.charAt(0) ?? "৳"}
       </div>
       <div className="tx-main">
@@ -277,12 +410,8 @@ export function TxRow(props: {
         )}
       </div>
       {props.onDelete && (
-        <button
-          className="icon-button"
-          aria-label={t("common.delete")}
-          onClick={props.onDelete}
-        >
-          <Icon name="close" size={16} />
+        <button className="icon-button" aria-label={t("common.delete")} onClick={props.onDelete}>
+          <Icon name="close" size={14} />
         </button>
       )}
     </div>

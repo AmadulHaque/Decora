@@ -4,12 +4,17 @@ import { Icon } from "../components/ui";
 import Dashboard from "./Dashboard";
 import Transactions from "./Transactions";
 import Accounts from "./Accounts";
+import Loans from "./Loans";
+import Budgets from "./Budgets";
 import Reports from "./Reports";
+import Tasks from "./Tasks";
 
 const ITEMS: { id: FinanceRoute; icon: string }[] = [
   { id: "dashboard", icon: "dashboard" },
   { id: "transactions", icon: "list" },
   { id: "accounts", icon: "wallet" },
+  { id: "loans", icon: "users" },
+  { id: "budgets", icon: "chart" },
   { id: "reports", icon: "chart" },
 ];
 
@@ -49,6 +54,14 @@ export default function FinanceTab(props: {
         </nav>
         <div className="sidebar-spacer" />
         <div className="sidebar-foot">
+          <button
+            type="button"
+            className={`nav-item ${props.route === "tasks" ? "active" : ""}`}
+            onClick={() => props.onRoute("tasks")}
+          >
+            <Icon name="check" size={15} />
+            <span>{t("nav.tasks")}</span>
+          </button>
           <button type="button" className="nav-item" onClick={props.onSettings}>
             <Icon name="gear" size={15} />
             <span>{t("nav.settings")}</span>
@@ -63,7 +76,7 @@ export default function FinanceTab(props: {
               <Dashboard
                 key={`d-${props.refreshKey}`}
                 i18n={props.i18n}
-                onQuickAdd={(kind) => props.onNewTransaction(kind)}
+                onNewTransaction={() => props.onNewTransaction("expense")}
                 onNavigate={(route) => props.onRoute(route)}
                 onOpenAccount={props.onOpenAccount}
               />
@@ -86,9 +99,14 @@ export default function FinanceTab(props: {
                 onOpenAccount={props.onOpenAccount}
               />
             )}
+            {props.route === "loans" && <Loans key={`l-${props.refreshKey}`} i18n={props.i18n} />}
+            {props.route === "budgets" && (
+              <Budgets key={`b-${props.refreshKey}`} i18n={props.i18n} />
+            )}
             {props.route === "reports" && (
               <Reports key={`r-${props.refreshKey}`} i18n={props.i18n} />
             )}
+            {props.route === "tasks" && <Tasks key={`k-${props.refreshKey}`} i18n={props.i18n} />}
           </div>
         </div>
       </div>

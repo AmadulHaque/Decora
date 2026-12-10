@@ -84,10 +84,19 @@ export function Modal(props: {
   );
 }
 
-export function Progress(props: { value: number; className?: string }) {
+export function Progress(props: {
+  value: number;
+  className?: string;
+  tone?: "accent" | "warning" | "expense";
+}) {
   const pct = Math.max(0, Math.min(100, props.value));
+  const tone = props.tone && props.tone !== "accent" ? ` tone-${props.tone}` : "";
   return (
-    <div className={`progress ${props.className ?? ""}`} role="progressbar" aria-valuenow={Math.round(pct)}>
+    <div
+      className={`progress${tone} ${props.className ?? ""}`}
+      role="progressbar"
+      aria-valuenow={Math.round(pct)}
+    >
       <span style={{ width: `${pct}%` }} />
     </div>
   );
