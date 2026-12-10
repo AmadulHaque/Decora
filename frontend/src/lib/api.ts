@@ -8,16 +8,19 @@ import type {
   Category,
   Dashboard,
   DatabaseInput,
+  DatabaseInfo,
   DatabaseRecord,
   FileEntry,
   LoanView,
   Note,
   NoteMeta,
+  QueryResult,
   ServerInput,
   ServerOverview,
   ServerRecord,
   SettingsMap,
   Summary,
+  TableInfo,
   Task,
   TerminalResult,
   Transaction,
@@ -125,6 +128,38 @@ export const api = {
   updateDatabase: (id: string, input: DatabaseInput) =>
     call<DatabaseRecord>("UpdateDatabase", id, input),
   deleteDatabase: (id: string) => call<void>("DeleteDatabase", id),
+  getDatabaseInfo: (id: string) => call<DatabaseInfo>("GetDatabaseInfo", id),
+  getDatabaseSchemas: (id: string, database: string) =>
+    call<string[]>("GetDatabaseSchemas", id, database),
+  getDatabaseTables: (id: string, database: string, schema: string) =>
+    call<TableInfo[]>("GetDatabaseTables", id, database, schema),
+  runDatabaseQuery: (id: string, database: string, schema: string, statement: string) =>
+    call<QueryResult>("RunDatabaseQuery", id, database, schema, statement),
+  getDatabaseTableData: (
+    id: string,
+    database: string,
+    schema: string,
+    table: string,
+    limit = 200,
+  ) => call<QueryResult>("GetDatabaseTableData", id, database, schema, table, limit),
+  exportDatabaseCSV: (id: string, database: string, schema: string, table: string) =>
+    call<string>("ExportDatabaseCSV", id, database, schema, table),
+  importDatabaseCSV: (
+    id: string,
+    database: string,
+    schema: string,
+    table: string,
+    content: string,
+  ) => call<number>("ImportDatabaseCSV", id, database, schema, table, content),
+  createDatabaseTable: (
+    id: string,
+    database: string,
+    schema: string,
+    name: string,
+    columns: { name: string; type: string }[],
+  ) => call<void>("CreateDatabaseTable", id, database, schema, name, columns),
+  getDatabaseRoles: (id: string, database: string) =>
+    call<string[]>("GetDatabaseRoles", id, database),
 
   getNotes: () => call<NoteMeta[]>("GetNotes"),
   getNote: (id: string) => call<Note>("GetNote", id),

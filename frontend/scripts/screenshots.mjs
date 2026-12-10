@@ -293,7 +293,32 @@ function mockBackend({ theme }) {
     CreateDatabase: async (input) => ({ ...databases[0], ...input, id: "db-new", hasSecret: Boolean(input.password), createdAt: now, updatedAt: now }),
     UpdateDatabase: async (id, input) => ({ ...databases[0], ...input, id }),
     DeleteDatabase: async () => {},
-    DatabaseConnect: async () => ({ databases: ["daystack", "postgres"], schemas: ["public", "audit"], tables }),
+    DatabaseConnect: async () => ({ engine: "postgresql", database: "daystack", schema: "public", databases: ["daystack", "postgres"], schemas: ["public", "audit"], tables }),
+    GetDatabaseInfo: async () => ({ engine: "postgresql", database: "daystack", schema: "public", databases: ["daystack", "postgres"], schemas: ["public", "audit"], tables }),
+    GetDatabaseSchemas: async (id, db) => (db === "postgres" ? ["public"] : ["public", "audit"]),
+    GetDatabaseTables: async (id, db, schema) => tables.filter((t) => t.schema === schema),
+    GetDatabaseTableData: async () => ({
+      columns: ["id", "name", "email", "created_at"],
+      rows: [
+        ["1", "Amadul", "amadul@example.com", "2026-12-01T09:12:00Z"],
+        ["2", "Rafiq", "rafiq@example.com", "2026-12-02T10:08:00Z"],
+        ["3", "Sumi", "sumi@example.com", null],
+      ],
+      rowsAffected: 0,
+      message: "3 rows",
+      durationMs: 7,
+    }),
+    RunDatabaseQuery: async (id, db, schema, sql) => ({
+      columns: ["id", "name", "balance"],
+      rows: [["1", "নগদ", "18500"], ["2", "Dutch-Bangla Bank", "84500"], ["3", "বিকাশ", "3200"]],
+      rowsAffected: 0,
+      message: "3 rows",
+      durationMs: 9,
+    }),
+    ExportDatabaseCSV: async () => "id,name\n1,Alpha\n2,Beta\n",
+    ImportDatabaseCSV: async () => 2,
+    CreateDatabaseTable: async () => {},
+    GetDatabaseRoles: async () => ["app", "postgres", "readonly", "reporting"],
     DatabaseTables: async () => tables,
     DatabaseQuery: async (id, db, sql) => {
       if (/count|select/i.test(sql)) {
@@ -441,6 +466,26 @@ async function run(theme) {
     .click();
   await page.waitForTimeout(250);
   await shot(page, `database-tab-${theme}`);
+
+  await page.locator(".db-table-item").first().click();
+  await page.waitForTimeout(350);
+  await shot(page, `database-table-${theme}`);
+
+  await page.getByRole("button", { name: "New SQL query" }).click();
+  await page.waitForTimeout(150);
+  await page.locator(".db-query textarea").fill("SELECT id, name, balance FROM accounts LIMIT 5;");
+  await page.getByRole("button", { name: "Run query" }).click();
+  await page.waitForTimeout(350);
+  await shot(page, `database-sql-${theme}`);
+
+  await page.locator(".toolbar").getByRole("button", { name: "Roles" }).click();
+  await page.waitForTimeout(250);
+  await shot(page, `database-roles-${theme}`);
+
+  await page.getByRole("button", { name: "New table" }).click();
+  await page.waitForTimeout(200);
+  await shot(page, `database-new-table-${theme}`);
+  await page.keyboard.press("Escape");
   await homeTab();
 
   await page
