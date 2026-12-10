@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "../lib/api";
-import { monthRange, toBengaliDigits } from "../lib/money";
+import { formatDate, monthRange } from "../lib/money";
 import type { Category, Summary } from "../lib/types";
 import type { I18n } from "../i18n";
 import { Card, Money } from "../components/ui";
@@ -37,7 +37,7 @@ export default function Reports(props: { i18n: I18n }) {
   }
 
   const { from } = monthRange(year, month);
-  const label = from.slice(0, 7);
+  const label = formatDate(from, bengaliNumerals).split(" ").slice(1).join(" ");
 
   if (error) {
     return (
@@ -63,7 +63,7 @@ export default function Reports(props: { i18n: I18n }) {
           <button className="icon-button" onClick={() => shift(-1)} aria-label="Previous month">
             ‹
           </button>
-          <span className="month-label">{bengaliNumerals ? toBengaliDigits(label) : label}</span>
+          <span className="month-label">{label}</span>
           <button className="icon-button" onClick={() => shift(1)} aria-label="Next month">
             ›
           </button>
@@ -93,7 +93,7 @@ export default function Reports(props: { i18n: I18n }) {
                 <Money amount={summary.savings} bengali={bengaliNumerals} />
               </div>
               <div className="stat-hint">
-                {bengaliNumerals ? toBengaliDigits(summary.savingsRate.toFixed(1)) : summary.savingsRate.toFixed(1)}%
+                {summary.savingsRate.toFixed(1)}%
               </div>
             </Card>
           </div>
@@ -111,7 +111,7 @@ export default function Reports(props: { i18n: I18n }) {
                   return (
                     <div className="category-row" key={id}>
                       <div className="category-name">
-                        <span className="dot" style={{ background: cat?.color ?? "#64748b" }} />
+                        <span className="dot" style={{ background: "var(--text-faint)" }} />
                         {cat?.name ?? "—"}
                       </div>
                       <div>
@@ -121,7 +121,7 @@ export default function Reports(props: { i18n: I18n }) {
                         <span
                           style={{
                             width: `${maxExpense ? (amount / maxExpense) * 100 : 0}%`,
-                            background: cat?.color ?? "#64748b",
+                            background: "var(--accent)",
                           }}
                         />
                       </div>
@@ -143,10 +143,7 @@ export default function Reports(props: { i18n: I18n }) {
                   .map(([id, amount]) => (
                     <div className="category-row" key={id}>
                       <div className="category-name">
-                        <span
-                          className="dot"
-                          style={{ background: byID[id]?.color ?? "#15803d" }}
-                        />
+                        <span className="dot" style={{ background: "var(--income)" }} />
                         {byID[id]?.name ?? "—"}
                       </div>
                       <div className="amount-positive">

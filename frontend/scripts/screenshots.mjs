@@ -127,6 +127,12 @@ function mockBackend({ theme }) {
     { id: "l2", personName: "সুমি", direction: "payable", principal: 210000, paid: 0, remaining: 210000, status: "active", date: "2026-12-01", note: "Borrowed for rent" },
   ];
 
+  const tasks = [
+    { id: "task-1", title: "Pay electricity bill", done: false, sortOrder: 1, createdAt: now, updatedAt: now },
+    { id: "task-2", title: "Move ৳5,000 to savings", done: false, sortOrder: 2, createdAt: now, updatedAt: now },
+    { id: "task-3", title: "Send rent receipt to landlord", done: true, sortOrder: 3, createdAt: now, updatedAt: now },
+  ];
+
   const servers = [
     { id: "srv-1", name: "Production VPS", host: "168.144.65.12", port: 22, username: "root", authType: "key", keyPath: "~/.ssh/id_ed25519", groupName: "Production", sortOrder: 1, hasSecret: true, createdAt: now, updatedAt: now },
     { id: "srv-2", name: "Staging", host: "10.0.0.24", port: 22, username: "deploy", authType: "password", groupName: "Production", sortOrder: 2, hasSecret: true, createdAt: now, updatedAt: now },
@@ -188,6 +194,19 @@ function mockBackend({ theme }) {
     GetCashFlow: async () => cashflow,
     GetBudgets: async () => budgets,
     GetLoans: async () => loans,
+    CreateBudget: async (input) => ({ ...budgets[0], ...input, id: "b-new", spent: 0, percent: 0 }),
+    DeleteBudget: async () => {},
+    GetTasks: async () => tasks,
+    CreateTask: async (title) => {
+      const t = { id: `task-${tasks.length + 1}`, title, done: false, sortOrder: tasks.length + 1, createdAt: now, updatedAt: now };
+      tasks.push(t);
+      return t;
+    },
+    SetTaskDone: async (id, done) => {
+      const found = tasks.find((t) => t.id === id);
+      if (found) found.done = done;
+    },
+    DeleteTask: async () => {},
     GetAccountViews: async () => accounts,
     GetAccounts: async () => accounts,
     GetCategories: async () => categories,
@@ -358,14 +377,31 @@ async function run(theme) {
   await page.waitForTimeout(400);
   await shot(page, `finance-dashboard-${theme}`);
 
+  await page.locator(".dashboard-search").click();
+  await page.waitForTimeout(200);
+  await page.locator(".palette input").fill("ban");
+  await page.waitForTimeout(400);
+  await shot(page, `command-palette-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+
   for (const [label, name] of [
     ["Transactions", "finance-transactions"],
     ["Accounts", "finance-accounts"],
+    ["Loans", "finance-loans"],
+    ["Budgets", "finance-budgets"],
     ["Reports", "finance-reports"],
+    ["Tasks", "finance-tasks"],
   ]) {
     await page.locator(".finance-sidebar").getByRole("button", { name: label }).click();
     await page.waitForTimeout(350);
     await shot(page, `${name}-${theme}`);
+    if (label === "Budgets") {
+      await page.getByRole("button", { name: "New budget" }).click();
+      await page.waitForTimeout(200);
+      await shot(page, `budget-form-${theme}`);
+      await page.keyboard.press("Escape");
+    }
   }
 
   await page.locator(".finance-sidebar").getByRole("button", { name: "Dashboard" }).click();

@@ -233,3 +233,37 @@ func TestFutureDatedTransactionIsExcluded(t *testing.T) {
 		t.Errorf("future transaction counted: %d", balances[cash])
 	}
 }
+
+func TestCashFlowIncludesCurrentMonth(t *testing.T) {
+	_, svc, cash, _ := setup(t)
+	ctx := context.Background()
+	today := time.Now().Format("2006-01-02")
+
+	if _, err := svc.Create(ctx, ledger.Input{
+		Kind: "income", Amount: 300000, Date: today,
+		AccountID: cash, CategoryID: "cat-inc-salary",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, ledger.Input{
+		Kind: "expense", Amount: 120000, Date: today,
+		AccountID: cash, CategoryID: "cat-exp-food",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	points, err := svc.CashFlow(ctx, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(points) != 6 {
+		t.Fatalf("points = %d, want 6", len(points))
+	}
+	last := points[len(points)-1]
+	if last.Income != 300000 || last.Expense != 120000 {
+		t.Errorf("current month = %+v", last)
+	}
+	if last.Month != time.Now().Format("2006-01") {
+		t.Errorf("month = %q", last.Month)
+	}
+}

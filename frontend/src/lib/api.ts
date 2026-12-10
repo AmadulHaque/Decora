@@ -2,16 +2,20 @@ import type {
   Account,
   AccountInput,
   AccountView,
+  BudgetProgress,
+  CashFlowPoint,
   Category,
   Dashboard,
   DatabaseInput,
   DatabaseRecord,
+  LoanView,
   Note,
   NoteMeta,
   ServerInput,
   ServerRecord,
   SettingsMap,
   Summary,
+  Task,
   Transaction,
   TransactionFilter,
   TransactionInput,
@@ -63,8 +67,24 @@ export const api = {
   restoreTransaction: (id: string) => call<void>("RestoreTransaction", id),
 
   getDashboard: () => call<Dashboard>("GetDashboard"),
+  getCashFlow: (months = 6) => call<CashFlowPoint[]>("GetCashFlow", months),
   getMonthlySummary: (year: number, month: number) =>
     call<Summary>("GetMonthlySummary", year, month),
+  getLoans: () => call<LoanView[]>("GetLoans"),
+  getBudgets: () => call<BudgetProgress[]>("GetBudgets"),
+  createBudget: (input: {
+    name: string;
+    categoryId?: string;
+    period: string;
+    limit: number;
+    startDate: string;
+    endDate?: string;
+  }) => call<BudgetProgress>("CreateBudget", input),
+  deleteBudget: (id: string) => call<void>("DeleteBudget", id),
+  getTasks: () => call<Task[]>("GetTasks"),
+  createTask: (title: string) => call<Task>("CreateTask", title),
+  setTaskDone: (id: string, done: boolean) => call<void>("SetTaskDone", id, done),
+  deleteTask: (id: string) => call<void>("DeleteTask", id),
 
   getSettings: () => call<SettingsMap>("GetSettings"),
   setSetting: (key: string, value: string) =>
