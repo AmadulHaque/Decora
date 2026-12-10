@@ -88,11 +88,7 @@ export default function Accounts(props: {
             <Card key={a.id} className="account-card">
               <div className="account-card-top">
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <div
-                    className="tx-icon"
-                    style={{ background: "#dcfce7", color: "#14532d" }}
-                    aria-hidden="true"
-                  >
+                  <div className="tx-icon" aria-hidden="true">
                     {TYPE_MARK[a.type]}
                   </div>
                   <div>

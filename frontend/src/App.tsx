@@ -1,145 +1,215 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./lib/api";
 import { makeI18n } from "./i18n";
-import type { SettingsMap, TransactionKind } from "./lib/types";
-import { Icon } from "./components/ui";
+import type {
+  FinanceRoute,
+  SettingsMap,
+  ShellTab,
+  TransactionKind,
+} from "./lib/types";
+import {
+  applyTheme,
+  cacheTheme,
+  readCachedTheme,
+  watchSystemTheme,
+  type ThemeMode,
+} from "./lib/theme";
+import TabBar, { type NewTabItem } from "./components/TabBar";
+import SettingsModal from "./components/SettingsModal";
 import TransactionForm from "./components/TransactionForm";
-import Dashboard from "./pages/Dashboard";
-import Accounts from "./pages/Accounts";
-import Transactions from "./pages/Transactions";
-import Reports from "./pages/Reports";
-import Settings from "./pages/Settings";
+import Home from "./pages/Home";
+import FinanceTab from "./pages/FinanceTab";
 
-type Route = "dashboard" | "transactions" | "accounts" | "reports" | "settings";
+const HOME_TAB: ShellTab = { id: "home", kind: "home", title: "Home" };
 
-const MENU: { id: Route; icon: string }[] = [
-  { id: "dashboard", icon: "dashboard" },
-  { id: "transactions", icon: "list" },
-  { id: "accounts", icon: "wallet" },
-  { id: "reports", icon: "chart" },
-  { id: "settings", icon: "gear" },
-];
+function newId(prefix: string): string {
+  const rand =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : Math.random().toString(36).slice(2);
+  return `${prefix}-${rand}`;
+}
 
 export default function App() {
   const [settings, setSettings] = useState<SettingsMap>({});
-  const [route, setRoute] = useState<Route>("dashboard");
+  const [version, setVersion] = useState("");
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => readCachedTheme());
+  const [tabs, setTabs] = useState<ShellTab[]>([HOME_TAB]);
+  const [activeId, setActiveId] = useState("home");
+  const [financeRoute, setFinanceRoute] = useState<FinanceRoute>("dashboard");
+  const [accountFilter, setAccountFilter] = useState<string | undefined>();
   const [refreshKey, setRefreshKey] = useState(0);
   const [txKind, setTxKind] = useState<TransactionKind | null>(null);
-  const [accountFilter, setAccountFilter] = useState<string | undefined>();
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const i18n = useMemo(() => makeI18n(settings), [settings]);
-  const t = i18n.t;
+  const brandName = settings.brand_name || "daystack";
+  const brandIcon = settings.brand_icon || undefined;
+
+  useEffect(() => {
+    applyTheme(readCachedTheme());
+  }, []);
 
   useEffect(() => {
     api
       .getSettings()
-      .then(setSettings)
+      .then((s) => {
+        setSettings(s);
+        const mode: ThemeMode =
+          s.theme === "light" || s.theme === "dark" || s.theme === "system"
+            ? s.theme
+            : "system";
+        setThemeMode(mode);
+        applyTheme(mode);
+        cacheTheme(mode);
+      })
       .catch(() => setSettings({}));
+    api.getVersion().then(setVersion).catch(() => setVersion(""));
   }, []);
+
+  useEffect(() => {
+    if (themeMode !== "system") return;
+    const stop = watchSystemTheme(() => applyTheme("system"));
+    return stop;
+  }, [themeMode]);
+
+  useEffect(() => {
+    document.title = brandName;
+  }, [brandName]);
 
   const bump = useCallback(() => setRefreshKey((k) => k + 1), []);
 
-  const changeSetting = useCallback(
-    async (key: string, value: string) => {
-      await api.setSetting(key, value);
-      setSettings((prev) => ({ ...prev, [key]: value }));
+  const changeSetting = useCallback(async (key: string, value: string) => {
+    await api.setSetting(key, value);
+    setSettings((prev) => ({ ...prev, [key]: value }));
+  }, []);
+
+  const changeTheme = useCallback(
+    (mode: ThemeMode) => {
+      setThemeMode(mode);
+      cacheTheme(mode);
+      applyTheme(mode);
+      changeSetting("theme", mode).catch(() => undefined);
     },
-    [],
+    [changeSetting],
+  );
+
+  const focusOrOpen = useCallback(
+    (kind: ShellTab["kind"], make: () => ShellTab) => {
+      const existing = tabs.find((t) => t.kind === kind);
+      if (existing) {
+        setActiveId(existing.id);
+        return;
+      }
+      const tab = make();
+      setTabs((prev) => [...prev, tab]);
+      setActiveId(tab.id);
+    },
+    [tabs],
+  );
+
+  const openFinance = useCallback(
+    (route: FinanceRoute = "dashboard") => {
+      setFinanceRoute(route);
+      focusOrOpen("finance", () => ({ id: newId("finance"), kind: "finance", title: "Finance" }));
+    },
+    [focusOrOpen],
+  );
+
+  const closeTab = useCallback(
+    (id: string) => {
+      const tab = tabs.find((t) => t.id === id);
+      if (!tab || tab.kind === "home") return;
+      const idx = tabs.findIndex((t) => t.id === id);
+      const next = tabs.filter((t) => t.id !== id);
+      setTabs(next);
+      if (activeId === id) {
+        setActiveId((next[idx] ?? next[idx - 1] ?? HOME_TAB).id);
+      }
+    },
+    [tabs, activeId],
   );
 
   const openAccount = useCallback((id: string) => {
     setAccountFilter(id);
-    setRoute("transactions");
+    openFinance("transactions");
+  }, [openFinance]);
+
+  const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0] ?? HOME_TAB;
+
+  const newTabHome = useCallback(() => {
+    const tab: ShellTab = { ...HOME_TAB, id: newId("home") };
+    setTabs((prev) => [...prev, tab]);
+    setActiveId(tab.id);
   }, []);
+
+  const newTabItems: NewTabItem[] = [
+    { key: "home", label: "Home", icon: "home", onSelect: newTabHome },
+    {
+      key: "finance",
+      label: "Finance",
+      icon: "wallet",
+      onSelect: () => openFinance("dashboard"),
+    },
+  ];
 
   return (
     <div className="app-shell">
-      <header className="app-header">
-        <div className="brand">
-          <div className="brand-mark">৳</div>
-          <div>
-            <div className="brand-name">{t("app.name")}</div>
-            <div className="brand-tagline">{t("app.tagline")}</div>
-          </div>
-        </div>
+      <TabBar
+        tabs={tabs}
+        activeId={activeTab.id}
+        brandIcon={brandIcon}
+        onSelect={setActiveId}
+        onClose={closeTab}
+        newTabItems={newTabItems}
+        onSettings={() => setSettingsOpen(true)}
+      />
 
-        <nav className="service-tabs" aria-label="Services">
-          <button className="service-tab active" type="button">
-            {t("service.finance")}
-          </button>
-        </nav>
-
-        <div className="header-actions">
-          <button
-            className="icon-button"
-            type="button"
-            aria-label={t("nav.settings")}
-            onClick={() => setRoute("settings")}
-          >
-            <Icon name="gear" />
-          </button>
-        </div>
-      </header>
-
-      <aside className="sidebar">
-        <div className="sidebar-label">{t("service.finance")}</div>
-        <nav aria-label={t("service.finance")}>
-          {MENU.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`nav-item ${route === item.id ? "active" : ""}`}
-              onClick={() => {
-                if (item.id === "transactions") setAccountFilter(undefined);
-                setRoute(item.id);
-              }}
-            >
-              <Icon name={item.icon} />
-              <span>{t(`nav.${item.id}`)}</span>
-            </button>
-          ))}
-        </nav>
-      </aside>
-
-      <main className="content">
-        {route === "dashboard" && (
-          <Dashboard
-            key={`d-${refreshKey}`}
+      <div className="shell-body">
+        {activeTab.kind === "home" && (
+          <Home
             i18n={i18n}
-            onQuickAdd={(kind) => setTxKind(kind)}
-            onNavigate={setRoute}
-            onOpenAccount={openAccount}
+            brandName={brandName}
+            brandIcon={brandIcon}
+            refreshKey={refreshKey}
+            onOpenFinance={openFinance}
+            onNewTransaction={() => setTxKind("expense")}
           />
         )}
-        {route === "transactions" && (
-          <Transactions
-            key={`t-${refreshKey}`}
+        {activeTab.kind === "finance" && (
+          <FinanceTab
             i18n={i18n}
+            route={financeRoute}
+            onRoute={setFinanceRoute}
+            refreshKey={refreshKey}
             accountId={accountFilter}
             onClearAccount={() => setAccountFilter(undefined)}
-            onNew={() => setTxKind("expense")}
-          />
-        )}
-        {route === "accounts" && (
-          <Accounts
-            key={`a-${refreshKey}`}
-            i18n={i18n}
-            onChanged={bump}
-            onTransfer={() => setTxKind("transfer")}
             onOpenAccount={openAccount}
+            onNewTransaction={(kind) => setTxKind(kind)}
+            onChanged={bump}
+            onSettings={() => setSettingsOpen(true)}
           />
         )}
-        {route === "reports" && <Reports key={`r-${refreshKey}`} i18n={i18n} />}
-        {route === "settings" && (
-          <Settings i18n={i18n} settings={settings} onChange={changeSetting} />
+        {activeTab.kind !== "home" && activeTab.kind !== "finance" && (
+          <div className="scroll-page page-pad">
+            <div className="empty-state">
+              <p className="empty-state-title">This tab type is not available yet.</p>
+            </div>
+          </div>
         )}
-      </main>
+      </div>
 
-      <footer className="bottom-bar">
-        <button className="service-tab active" type="button">
-          {t("service.finance")}
-        </button>
-      </footer>
+      {settingsOpen && (
+        <SettingsModal
+          i18n={i18n}
+          settings={settings}
+          themeMode={themeMode}
+          version={version}
+          onChange={changeSetting}
+          onThemeChange={changeTheme}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
 
       {txKind && (
         <TransactionForm

@@ -138,9 +138,7 @@ export default function Dashboard(props: {
                   if (e.key === "Enter") props.onOpenAccount(a.id);
                 }}
               >
-                <div className="tx-icon" style={{ background: "#dcfce7", color: "#14532d" }}>
-                  ৳
-                </div>
+                <div className="tx-icon">৳</div>
                 <div className="tx-main">
                   <div className="tx-title">{a.name}</div>
                   <div className="tx-meta">{t(`accounts.type.${a.type}`)}</div>
@@ -246,7 +244,6 @@ export function TxRow(props: {
   const { t, bengaliNumerals } = props.i18n;
   const { tx } = props;
   const sign = txSign(tx);
-  const color = props.category?.color ?? (sign >= 0 ? "#15803d" : "#b91c1c");
   const label =
     props.category?.name ??
     t(`transactions.${tx.kind}`) ??
@@ -256,7 +253,6 @@ export function TxRow(props: {
     <div className="tx-row">
       <div
         className="tx-icon"
-        style={{ background: `${color}18`, color }}
         aria-hidden="true"
       >
         {props.category?.name?.charAt(0) ?? "৳"}

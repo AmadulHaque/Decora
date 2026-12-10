@@ -1,0 +1,350 @@
+// Visual verification harness: serves the built frontend and drives it with
+// an injected in-memory backend, capturing every screen in light and dark.
+// Usage: node scripts/screenshots.mjs [phase] [--only=name]
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { extname, join, resolve } from "node:path";
+import { chromium } from "playwright";
+
+const ROOT = resolve(import.meta.dirname, "..");
+const DIST = join(ROOT, "dist");
+const OUT_ROOT = resolve(ROOT, "..", "docs", "screenshots");
+const PHASE = process.argv[2] || "phase1";
+const ONLY = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7);
+const OUT = join(OUT_ROOT, PHASE);
+const PORT = 4173;
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".json": "application/json",
+  ".woff2": "font/woff2",
+};
+
+if (!existsSync(join(DIST, "index.html"))) {
+  console.error("dist/index.html missing — run `npm run build` first.");
+  process.exit(1);
+}
+
+const server = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url || "/", `http://localhost:${PORT}`);
+    let file = join(DIST, decodeURIComponent(url.pathname));
+    if (url.pathname === "/" || !existsSync(file)) file = join(DIST, "index.html");
+    const body = await readFile(file);
+    res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream" });
+    res.end(body);
+  } catch {
+    res.writeHead(404);
+    res.end("not found");
+  }
+});
+
+await new Promise((ok) => server.listen(PORT, "127.0.0.1", ok));
+
+// ---------------------------------------------------------------------------
+// Injected fake backend. Mirrors Go method names and JSON shapes exactly.
+// ---------------------------------------------------------------------------
+function mockBackend({ theme }) {
+  const now = "2026-12-10";
+  const settings = {
+    theme,
+    numerals: "latin",
+    brand_name: "daystack",
+    brand_icon: "",
+    confirm_quit: "true",
+    language: "en",
+  };
+
+  const accounts = [
+    { id: "acc-cash", name: "নগদ", type: "cash", balance: 1850000, openingBalance: 1000000, currency: "BDT", isArchived: false, sortOrder: 1, createdAt: now, updatedAt: now },
+    { id: "acc-dbb", name: "Dutch-Bangla Bank", type: "bank", provider: "DBBL", identifier: "4821", balance: 8450000, openingBalance: 5000000, currency: "BDT", isArchived: false, sortOrder: 2, createdAt: now, updatedAt: now },
+    { id: "acc-bkash", name: "বিকাশ", type: "mobile", provider: "bKash", identifier: "0171", balance: 320000, openingBalance: 50000, currency: "BDT", isArchived: false, sortOrder: 3, createdAt: now, updatedAt: now },
+  ];
+
+  const categories = [
+    { id: "cat-food", name: "খাবার ও রেস্টুরেন্ট", kind: "expense", icon: "utensils", color: "#ea580c", isSystem: true, isArchived: false, sortOrder: 2 },
+    { id: "cat-grocery", name: "বাজার ও মুদি", kind: "expense", icon: "cart", color: "#16a34a", isSystem: true, isArchived: false, sortOrder: 3 },
+    { id: "cat-transport", name: "যাতায়াত", kind: "expense", icon: "bus", color: "#0284c7", isSystem: true, isArchived: false, sortOrder: 4 },
+    { id: "cat-rent", name: "বাসা ভাড়া", kind: "expense", icon: "home", color: "#7c3aed", isSystem: true, isArchived: false, sortOrder: 1 },
+    { id: "cat-salary", name: "বেতন", kind: "income", icon: "wallet", color: "#15803d", isSystem: true, isArchived: false, sortOrder: 1 },
+    { id: "cat-freelance", name: "ফ্রিল্যান্সিং", kind: "income", icon: "laptop", color: "#0284c7", isSystem: true, isArchived: false, sortOrder: 3 },
+    { id: "cat-tr", name: "নিজের অ্যাকাউন্টে স্থানান্তর", kind: "transfer", icon: "transfer", color: "#0f766e", isSystem: true, isArchived: false, sortOrder: 1 },
+  ];
+
+  const tx = (id, kind, amount, date, accountId, categoryId, note) => ({
+    id, kind, amount, date, accountId, categoryId, note,
+    createdAt: now + "T09:00:00Z", updatedAt: now + "T09:00:00Z",
+  });
+
+  const transactions = [
+    tx("tx-1", "expense", 45000, "2026-12-10", "acc-cash", "cat-grocery", "কাঁচাবাজার"),
+    tx("tx-2", "expense", 120000, "2026-12-09", "acc-bkash", "cat-transport", "রিকশা ও বাস ভাড়া"),
+    tx("tx-3", "income", 800000, "2026-12-08", "acc-dbb", "cat-freelance", "Client invoice — December"),
+    tx("tx-4", "expense", 250000, "2026-12-07", "acc-cash", "cat-food", "পরিবারের সাথে রাতের খাবার"),
+    tx("tx-5", "transfer", 300000, "2026-12-06", "acc-dbb", undefined, "ATM withdrawal"),
+    tx("tx-6", "expense", 1500000, "2026-12-02", "acc-dbb", "cat-rent", "বাসা ভাড়া"),
+    tx("tx-7", "income", 3400000, "2026-12-01", "acc-dbb", "cat-salary", "Monthly salary"),
+  ];
+
+  const dashboard = {
+    totalBalance: 10620000,
+    monthIncome: 4200000,
+    monthExpense: 2860000,
+    monthSavings: 1340000,
+    prevIncome: 3900000,
+    prevExpense: 3100000,
+    receivable: 500000,
+    payable: 210000,
+    receivablePeople: 2,
+    payablePeople: 1,
+    accounts,
+    recent: transactions.slice(0, 5),
+    expenseByCategory: { "cat-rent": 1500000, "cat-food": 250000, "cat-transport": 120000, "cat-grocery": 45000 },
+  };
+
+  const cashflow = [
+    { month: "2026-07", label: "Jul", income: 3600000, expense: 2900000 },
+    { month: "2026-08", label: "Aug", income: 4100000, expense: 3300000 },
+    { month: "2026-09", label: "Sep", income: 3800000, expense: 2700000 },
+    { month: "2026-10", label: "Oct", income: 4500000, expense: 3500000 },
+    { month: "2026-11", label: "Nov", income: 3900000, expense: 3100000 },
+    { month: "2026-12", label: "Dec", income: 4200000, expense: 2860000 },
+  ];
+
+  const budgets = [
+    { id: "b1", name: "Groceries", categoryId: "cat-grocery", categoryName: "বাজার ও মুদি", period: "monthly", limit: 800000, spent: 640000, percent: 80, startDate: "2026-12-01", isActive: true },
+    { id: "b2", name: "Transport", categoryId: "cat-transport", categoryName: "যাতায়াত", period: "monthly", limit: 300000, spent: 198000, percent: 66, startDate: "2026-12-01", isActive: true },
+    { id: "b3", name: "Dining", categoryId: "cat-food", categoryName: "খাবার ও রেস্টুরেন্ট", period: "monthly", limit: 400000, spent: 250000, percent: 63, startDate: "2026-12-01", isActive: true },
+  ];
+
+  const loans = [
+    { id: "l1", personName: "রফিক", direction: "receivable", principal: 500000, paid: 200000, remaining: 300000, status: "partial", date: "2026-11-05", dueDate: "2026-12-20", note: "Lent for hospital bill" },
+    { id: "l2", personName: "সুমি", direction: "payable", principal: 210000, paid: 0, remaining: 210000, status: "active", date: "2026-12-01", note: "Borrowed for rent" },
+  ];
+
+  const servers = [
+    { id: "srv-1", name: "Production VPS", host: "168.144.65.12", port: 22, username: "root", authType: "key", keyPath: "~/.ssh/id_ed25519", groupName: "Production", sortOrder: 1, hasSecret: true, createdAt: now, updatedAt: now },
+    { id: "srv-2", name: "Staging", host: "10.0.0.24", port: 22, username: "deploy", authType: "password", groupName: "Production", sortOrder: 2, hasSecret: true, createdAt: now, updatedAt: now },
+    { id: "srv-3", name: "Home NAS", host: "192.168.0.18", port: 22, username: "admin", authType: "key", groupName: "Home", sortOrder: 3, hasSecret: true, createdAt: now, updatedAt: now },
+  ];
+
+  const databases = [
+    { id: "db-1", name: "Prod PostgreSQL", engine: "postgresql", host: "127.0.0.1", port: 5432, username: "app", databaseName: "daystack", serverId: "srv-1", sortOrder: 1, hasSecret: true, createdAt: now, updatedAt: now },
+    { id: "db-2", name: "Local SQLite", engine: "sqlite", host: "", port: 0, username: "", databaseName: "", filePath: "~/Projects/daystack/data.db", sortOrder: 2, hasSecret: false, createdAt: now, updatedAt: now },
+    { id: "db-3", name: "MariaDB", engine: "mysql", host: "10.0.0.24", port: 3306, username: "root", databaseName: "analytics", serverId: "srv-2", sortOrder: 3, hasSecret: true, createdAt: now, updatedAt: now },
+  ];
+
+  const notes = [
+    { id: "note-1", title: "Runbook — production", icon: "server", preview: "Restart nginx, check certificates, tail the app log…", createdAt: now, updatedAt: now },
+    { id: "note-2", title: "December budget notes", icon: "wallet", preview: "Keep groceries under ৳8,000. Rent is paid on the 2nd.", createdAt: now, updatedAt: now },
+    { id: "note-3", title: "Reading list", icon: "notes", preview: "Designing Data-Intensive Applications — chapter 5", createdAt: now, updatedAt: now },
+  ];
+
+  const noteContent = {
+    "note-1": "# Runbook — production\n\n## Deploy\n1. Pull the latest build\n2. Restart the service\n3. Check health\n\n```bash\nsystemctl restart daystack\ncurl -s localhost:8080/health\n```\n\n> Keep a backup before every migration.\n",
+    "note-2": "# December budget notes\n\n- Groceries under ৳8,000\n- Rent paid on the 2nd\n- Move ৳5,000 to savings\n",
+    "note-3": "# Reading list\n\n- **Designing Data-Intensive Applications** — chapter 5\n- The Art of Doing Science and Engineering\n",
+  };
+
+  const overview = {
+    hostname: "prod-01", os: "Ubuntu 24.04.1 LTS", kernel: "6.8.0-45-generic", arch: "x86_64",
+    uptime: "up 42 days, 6 hours", load: "0.14, 0.22, 0.19", cores: "8", cpuModel: "AMD EPYC 7B12",
+    memoryTotal: "16.0 GiB", memoryUsed: "6.4 GiB", memoryPercent: 40,
+    swapTotal: "2.0 GiB", swapUsed: "128 MiB", swapPercent: 6,
+    disks: [
+      { filesystem: "/dev/vda1", mount: "/", size: "160G", used: "62G", available: "90G", percent: "41%" },
+      { filesystem: "/dev/vdb1", mount: "/data", size: "500G", used: "210G", available: "265G", percent: "44%" },
+    ],
+    network: [
+      { name: "eth0", address: "168.144.65.12/24" },
+      { name: "docker0", address: "172.17.0.1/16" },
+    ],
+    services: [
+      { name: "nginx", active: true },
+      { name: "postgresql", active: true },
+      { name: "docker", active: true },
+      { name: "redis", active: false },
+    ],
+  };
+
+  const tables = [
+    { schema: "public", name: "accounts", rows: 12 },
+    { schema: "public", name: "budgets", rows: 6 },
+    { schema: "public", name: "categories", rows: 24 },
+    { schema: "public", name: "transactions", rows: 1842 },
+    { schema: "public", name: "users", rows: 3 },
+  ];
+
+  const httpGo = {
+    GetVersion: async () => "0.2.0",
+    GetSettings: async () => settings,
+    SetSetting: async (k, v) => { settings[k] = v; },
+    GetDashboard: async () => dashboard,
+    GetCashFlow: async () => cashflow,
+    GetBudgets: async () => budgets,
+    GetLoans: async () => loans,
+    GetAccountViews: async () => accounts,
+    GetAccounts: async () => accounts,
+    GetCategories: async () => categories,
+    GetTransactions: async (filter) => {
+      let list = transactions;
+      if (filter?.search) {
+        const q = String(filter.search).toLowerCase();
+        list = list.filter((t) => (t.note || "").toLowerCase().includes(q));
+      }
+      if (filter?.accountId) list = list.filter((t) => t.accountId === filter.accountId || t.toAccountId === filter.accountId);
+      return list.slice(0, filter?.limit || 100);
+    },
+    GetMonthlySummary: async () => ({ start: "2026-12-01", end: "2026-12-31", income: 4200000, expense: 2860000, savings: 1340000, savingsRate: 31.9, expenseByCategory: dashboard.expenseByCategory, incomeByCategory: { "cat-salary": 3400000, "cat-freelance": 800000 } }),
+    CreateTransaction: async () => transactions[0],
+    UpdateTransaction: async () => transactions[0],
+    DeleteTransaction: async () => {},
+    RestoreTransaction: async () => {},
+    CreateAccount: async () => accounts[0],
+    UpdateAccount: async () => accounts[0],
+    SetAccountArchived: async () => {},
+    GetCategories_: async () => categories,
+    CreateCategory: async () => categories[0],
+    ArchiveCategory: async () => {},
+
+    GetServers: async () => servers,
+    CreateServer: async (input) => {
+      const s = { ...servers[0], ...input, id: "srv-new", hasSecret: Boolean(input.password), createdAt: now, updatedAt: now };
+      servers.push(s);
+      return s;
+    },
+    UpdateServer: async (id, input) => ({ ...servers[0], ...input, id }),
+    DeleteServer: async () => {},
+    ReorderServers: async () => {},
+    ServerOverview: async () => overview,
+    ServerTest: async () => "Connected as root@168.144.65.12",
+    ServerExec: async (id, command) => ({ output: `$ ${command}\n`, cwd: "/root", exitCode: 0 }),
+    TerminalRun: async (id, termId, command) => ({ output: command === "pwd" ? "/root\n" : `ran: ${command}\n`, cwd: "/root", exitCode: 0 }),
+    ServerFiles: async () => [
+      { name: "etc", path: "/etc", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x" },
+      { name: "var", path: "/var", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x" },
+      { name: "app", path: "/app", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x" },
+      { name: "README.md", path: "/README.md", isDir: false, size: 1240, modTime: now, mode: "-rw-r--r--" },
+      { name: "docker-compose.yml", path: "/docker-compose.yml", isDir: false, size: 892, modTime: now, mode: "-rw-r--r--" },
+    ],
+    ServerReadFile: async () => "# Production notes\n\nService is healthy.\n",
+    ServerWriteFile: async () => {},
+    LocalOverview: async () => ({ ...overview, hostname: "amaduls-macbook", os: "macOS 15.2", kernel: "Darwin 24.2.0", arch: "arm64", uptime: "up 3 days", load: "1.2, 1.4, 1.6", cores: "10", cpuModel: "Apple M4 Pro", memoryTotal: "24 GiB", memoryUsed: "11 GiB", memoryPercent: 46, swapTotal: "0 B", swapUsed: "0 B", swapPercent: 0 }),
+    LocalExec: async (cwd, command) => ({ output: `$ ${command}\n`, cwd: cwd || "~", exitCode: 0 }),
+
+    GetDatabases: async () => databases,
+    CreateDatabase: async (input) => ({ ...databases[0], ...input, id: "db-new", hasSecret: Boolean(input.password), createdAt: now, updatedAt: now }),
+    UpdateDatabase: async (id, input) => ({ ...databases[0], ...input, id }),
+    DeleteDatabase: async () => {},
+    DatabaseConnect: async () => ({ databases: ["daystack", "postgres"], schemas: ["public", "audit"], tables }),
+    DatabaseTables: async () => tables,
+    DatabaseQuery: async (id, db, sql) => {
+      if (/count|select/i.test(sql)) {
+        return { columns: ["id", "name", "rows"], rows: [["1", "accounts", "12"], ["2", "budgets", "6"], ["3", "transactions", "1842"]], rowsAffected: 0, message: "3 rows", durationMs: 8 };
+      }
+      return { columns: [], rows: [], rowsAffected: 1, message: "Query OK", durationMs: 4 };
+    },
+
+    GetNotes: async () => notes,
+    GetNote: async (id) => ({ id, title: notes.find((n) => n.id === id)?.title || "Untitled", content: noteContent[id] || "", createdAt: now, updatedAt: now }),
+    CreateNote: async (title) => {
+      const n = { id: "note-new", title: title || "Untitled", content: "", createdAt: now, updatedAt: now };
+      notes.unshift({ id: n.id, title: n.title, preview: "", createdAt: now, updatedAt: now });
+      return n;
+    },
+    UpdateNote: async (id, title, content) => ({ id, title, content, createdAt: now, updatedAt: now }),
+    DeleteNote: async () => {},
+
+    // Settings modal helpers used in later phases.
+    BackupNow: async () => ({ path: "/Users/me/Library/Application Support/daystack/backups/daystack-2026-12-10.db", size: 48210 }),
+    ListBackups: async () => [{ path: "daystack-2026-12-10.db", size: 48210, modTime: now }],
+    DataFolder: async () => "/Users/me/Library/Application Support/daystack/data",
+    RevealDataFolder: async () => {},
+    SetOpenTabCount: async () => {},
+    QuitApp: async () => {},
+  };
+
+  window.go = { main: { App: httpGo } };
+  window.runtime = window.runtime || {};
+  window.runtime.WindowSetTitle = () => {};
+  window.runtime.EventsOn = () => () => {};
+  try {
+    localStorage.setItem("daystack.theme", theme);
+  } catch {}
+}
+
+// ---------------------------------------------------------------------------
+// Capture
+// ---------------------------------------------------------------------------
+const browser = await chromium.launch();
+const shots = [];
+
+async function shot(page, name) {
+  if (ONLY && !name.includes(ONLY)) return;
+  await page.waitForTimeout(250);
+  const file = join(OUT, `${name}.png`);
+  await page.screenshot({ path: file, fullPage: false });
+  shots.push(file);
+  console.log("captured", file);
+}
+
+async function run(theme) {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1,
+    colorScheme: theme,
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
+  await page.addInitScript(mockBackend, { theme });
+  await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: "networkidle" });
+  await page.waitForSelector(".topbar", { timeout: 8000 });
+  await page.waitForTimeout(300);
+
+  await shot(page, `home-${theme}`);
+
+  // Open Finance through the "+" menu.
+  await page.getByRole("button", { name: "New tab" }).click();
+  await page.getByRole("menuitem", { name: "Finance" }).click();
+  await page.waitForTimeout(400);
+  await shot(page, `finance-dashboard-${theme}`);
+
+  for (const [label, name] of [
+    ["Transactions", "finance-transactions"],
+    ["Accounts", "finance-accounts"],
+    ["Reports", "finance-reports"],
+  ]) {
+    await page.locator(".finance-sidebar").getByRole("button", { name: label }).click();
+    await page.waitForTimeout(350);
+    await shot(page, `${name}-${theme}`);
+  }
+
+  await page.locator(".finance-sidebar").getByRole("button", { name: "Dashboard" }).click();
+  await page.waitForTimeout(250);
+  await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();
+  await page.waitForTimeout(250);
+  await shot(page, `settings-general-${theme}`);
+  await page.keyboard.press("Escape");
+
+  if (errors.length) {
+    console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+  }
+  await context.close();
+}
+
+for (const theme of ["light", "dark"]) {
+  await run(theme);
+}
+
+await browser.close();
+server.close();
+console.log(`\n${shots.length} screenshots in ${OUT}`);
