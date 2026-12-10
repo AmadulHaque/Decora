@@ -1,6 +1,6 @@
 WAILS ?= wails
 
-.PHONY: dev build test lint fmt release-macos
+.PHONY: dev build test lint fmt release-macos screenshots
 
 dev:
 	$(WAILS) dev
@@ -22,3 +22,6 @@ lint:
 
 fmt:
 	gofmt -w .
+
+screenshots:
+	cd frontend && npm run build && npm run screenshots

@@ -199,12 +199,13 @@ export default function App() {
 
   const openNotes = useCallback(
     (noteId?: string) => {
-      if (noteId) setNotesSelectedId(noteId);
       const existing = tabs.find((t) => t.kind === "notes");
       if (existing) {
+        if (noteId) setNotesSelectedId(noteId);
         setActiveId(existing.id);
         return;
       }
+      setNotesSelectedId(noteId);
       const tab: ShellTab = { id: newId("notes"), kind: "notes", title: "Notes" };
       setTabs((prev) => [...prev, tab]);
       setActiveId(tab.id);
