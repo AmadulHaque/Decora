@@ -2,6 +2,7 @@ import type {
   Account,
   AccountInput,
   AccountView,
+  BackupInfo,
   BudgetProgress,
   CashFlowPoint,
   Category,
@@ -111,6 +112,13 @@ export const api = {
   updateNote: (id: string, title: string, content: string, icon = "") =>
     call<Note>("UpdateNote", id, title, content, icon),
   deleteNote: (id: string) => call<void>("DeleteNote", id),
+
+  setOpenTabCount: (count: number) => call<void>("SetOpenTabCount", count),
+  quitApp: () => call<void>("QuitApp"),
+  backupNow: () => call<BackupInfo>("BackupNow"),
+  listBackups: () => call<BackupInfo[]>("ListBackups"),
+  dataFolder: () => call<string>("DataFolder"),
+  revealDataFolder: () => call<void>("RevealDataFolder"),
 };
 
 export function errorMessage(e: unknown): string {

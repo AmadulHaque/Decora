@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"log"
 	"os"
@@ -31,7 +32,7 @@ func main() {
 	app := newApp(st)
 
 	err = wails.Run(&options.App{
-		Title:            "আমার হিসাব",
+		Title:            "daystack",
 		Width:            1280,
 		Height:           800,
 		MinWidth:         960,
@@ -40,7 +41,14 @@ func main() {
 		AssetServer:      &assetserver.Options{Assets: assets},
 		OnStartup:        app.startup,
 		OnShutdown:       app.shutdown,
-		Bind:             []interface{}{app},
+		OnBeforeClose: func(context.Context) bool {
+			if app.confirmQuitOnClose() {
+				app.emitQuitPrompt()
+				return true
+			}
+			return false
+		},
+		Bind: []interface{}{app},
 	})
 	if err != nil {
 		log.Fatal(err)

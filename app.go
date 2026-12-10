@@ -3,7 +3,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	goruntime "runtime"
+	"sort"
+	"strings"
 	"time"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"daystack/internal/accounts"
 	"daystack/internal/budgets"
@@ -30,6 +39,10 @@ type App struct {
 	budgets    *budgets.Service
 	loans      *loans.Service
 	tasks      *tasks.Service
+
+	ctx        context.Context
+	openTabs   int
+	allowClose bool
 }
 
 func newApp(st *store.Store) *App {
@@ -49,6 +62,7 @@ func newApp(st *store.Store) *App {
 }
 
 func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
 	if err := a.ensureDefaults(ctx); err != nil {
 		println("startup defaults:", err.Error())
 	}
@@ -298,6 +312,130 @@ func (a *App) SetTaskDone(id string, done bool) error {
 func (a *App) DeleteTask(id string) error {
 	return a.tasks.Delete(context.Background(), id)
 }
+
+// ---- Window lifecycle ----
+
+// SetOpenTabCount lets the shell tell the backend how many closable tabs are
+// open so OnBeforeClose can honor the "ask before quitting" setting.
+func (a *App) SetOpenTabCount(n int) {
+	a.openTabs = n
+}
+
+// ConfirmQuitOnClose is called from main.OnBeforeClose.
+func (a *App) confirmQuitOnClose() bool {
+	if a.allowClose || a.openTabs <= 0 {
+		return false
+	}
+	value, ok, err := a.settings.Get(context.Background(), "confirm_quit")
+	if err != nil {
+		return false
+	}
+	return !ok || value == "true"
+}
+
+func (a *App) emitQuitPrompt() {
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "confirm-quit")
+	}
+}
+
+// QuitApp bypasses the close confirmation and exits immediately.
+func (a *App) QuitApp() {
+	a.allowClose = true
+	if a.ctx != nil {
+		runtime.Quit(a.ctx)
+	}
+}
+
+// ---- Backup ----
+
+type BackupInfo struct {
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Size    int64  `json:"size"`
+	ModTime string `json:"modTime"`
+}
+
+func (a *App) backupsDir() string {
+	return filepath.Join(filepath.Dir(a.store.Path), "backups")
+}
+
+// BackupNow writes a consistent snapshot with SQLite's VACUUM INTO.
+func (a *App) BackupNow() (BackupInfo, error) {
+	dir := a.backupsDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return BackupInfo{}, fmt.Errorf("create backup folder: %w", err)
+	}
+	now := time.Now()
+	name := "daystack-" + now.Format("20060102-150405") + fmt.Sprintf("-%03d", now.Nanosecond()/1e6) + ".db"
+	dest := filepath.Join(dir, name)
+	if _, err := a.store.DB.Exec(`VACUUM INTO ?`, dest); err != nil {
+		return BackupInfo{}, fmt.Errorf("backup database: %w", err)
+	}
+	info, err := os.Stat(dest)
+	if err != nil {
+		return BackupInfo{}, err
+	}
+	return BackupInfo{
+		Name:    name,
+		Path:    dest,
+		Size:    info.Size(),
+		ModTime: info.ModTime().UTC().Format(time.RFC3339),
+	}, nil
+}
+
+func (a *App) ListBackups() ([]BackupInfo, error) {
+	dir := a.backupsDir()
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return []BackupInfo{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	list := []BackupInfo{}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".db") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		list = append(list, BackupInfo{
+			Name:    entry.Name(),
+			Path:    filepath.Join(dir, entry.Name()),
+			Size:    info.Size(),
+			ModTime: info.ModTime().UTC().Format(time.RFC3339),
+		})
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].ModTime > list[j].ModTime })
+	return list, nil
+}
+
+func (a *App) DataFolder() string {
+	return filepath.Dir(a.store.Path)
+}
+
+func (a *App) RevealDataFolder() error {
+	dir := a.DataFolder()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	var cmd *exec.Cmd
+	switch {
+	case isDarwin():
+		cmd = exec.Command("open", dir)
+	case isWindows():
+		cmd = exec.Command("explorer", dir)
+	default:
+		cmd = exec.Command("xdg-open", dir)
+	}
+	return cmd.Start()
+}
+
+func isDarwin() bool  { return goruntime.GOOS == "darwin" }
+func isWindows() bool { return goruntime.GOOS == "windows" }
 
 // GetEnabledServices returns the enabled service ids as stored in settings.
 func (a *App) GetEnabledServices() ([]string, error) {
