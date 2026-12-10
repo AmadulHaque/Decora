@@ -1,20 +1,67 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { I18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
-import type { Dashboard as DashboardData, FinanceRoute } from "../lib/types";
+import { formatDate } from "../lib/money";
+import type {
+  Dashboard as DashboardData,
+  DatabaseRecord,
+  FinanceRoute,
+  NoteMeta,
+  ServerInput,
+  ServerRecord,
+} from "../lib/types";
 import { Icon, Money } from "../components/ui";
+import ServerForm from "../components/ServerForm";
+import DatabaseForm from "../components/DatabaseForm";
+
+const ENGINE_LABEL: Record<string, string> = {
+  postgresql: "PostgreSQL",
+  mysql: "MySQL / MariaDB",
+  sqlite: "SQLite",
+};
+
+function serverInput(server: ServerRecord, groupName?: string): ServerInput {
+  return {
+    name: server.name,
+    host: server.host,
+    port: server.port,
+    username: server.username,
+    authType: server.authType,
+    keyPath: server.keyPath || undefined,
+    groupName: groupName === undefined ? server.groupName : groupName,
+  };
+}
 
 export default function Home(props: {
   i18n: I18n;
   brandName: string;
   brandIcon?: string;
   refreshKey: number;
+  servers: ServerRecord[];
+  databases: DatabaseRecord[];
+  notes: NoteMeta[];
   onOpenFinance: (route: FinanceRoute) => void;
   onNewTransaction: () => void;
+  onOpenServer: (server: ServerRecord) => void;
+  onOpenLocal: () => void;
+  onOpenDatabase: (database: DatabaseRecord) => void;
+  onOpenNotes: (noteId?: string) => void;
+  onDataChanged: () => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState("");
+  const [serverFilter, setServerFilter] = useState("");
+
+  const [serverFormOpen, setServerFormOpen] = useState(false);
+  const [editingServer, setEditingServer] = useState<ServerRecord | undefined>();
+  const [databaseFormOpen, setDatabaseFormOpen] = useState(false);
+  const [editingDatabase, setEditingDatabase] = useState<DatabaseRecord | undefined>();
+
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dropRow, setDropRow] = useState<string | null>(null);
+  const [dropGroup, setDropGroup] = useState<string | null>(null);
+  const importRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     api
@@ -25,6 +72,143 @@ export default function Home(props: {
       })
       .catch((e) => setError(errorMessage(e)));
   }, [props.refreshKey]);
+
+  const groups = useMemo(() => {
+    const q = serverFilter.trim().toLowerCase();
+    const filtered = props.servers.filter((s) =>
+      !q
+        ? true
+        : s.name.toLowerCase().includes(q) ||
+          s.host.toLowerCase().includes(q) ||
+          s.username.toLowerCase().includes(q) ||
+          (s.groupName ?? "").toLowerCase().includes(q),
+    );
+    const map = new Map<string, ServerRecord[]>();
+    for (const s of filtered) {
+      const key = s.groupName || "";
+      const list = map.get(key) ?? [];
+      list.push(s);
+      map.set(key, list);
+    }
+    const entries = [...map.entries()];
+    entries.sort(([a], [b]) => {
+      if (a === "") return 1;
+      if (b === "") return -1;
+      return a.localeCompare(b);
+    });
+    return entries;
+  }, [props.servers, serverFilter]);
+
+  const groupNames = useMemo(
+    () => [...new Set(props.servers.map((s) => s.groupName).filter(Boolean))] as string[],
+    [props.servers],
+  );
+
+  const serversById = useMemo(() => {
+    const map: Record<string, ServerRecord> = {};
+    for (const s of props.servers) map[s.id] = s;
+    return map;
+  }, [props.servers]);
+
+  async function dropOnRow(target: ServerRecord) {
+    const dragged = draggingId ? serversById[draggingId] : undefined;
+    setDraggingId(null);
+    setDropRow(null);
+    setDropGroup(null);
+    if (!dragged || dragged.id === target.id) return;
+    try {
+      if ((dragged.groupName ?? "") !== (target.groupName ?? "")) {
+        await api.updateServer(dragged.id, serverInput(dragged, target.groupName ?? ""));
+      }
+      const order = props.servers.filter((s) => s.id !== dragged.id);
+      const index = order.findIndex((s) => s.id === target.id);
+      order.splice(Math.max(0, index), 0, dragged);
+      await api.reorderServers(order.map((s) => s.id));
+      props.onDataChanged();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  async function dropOnGroup(group: string) {
+    const dragged = draggingId ? serversById[draggingId] : undefined;
+    setDraggingId(null);
+    setDropGroup(null);
+    setDropRow(null);
+    if (!dragged || (dragged.groupName ?? "") === group) return;
+    try {
+      await api.updateServer(dragged.id, serverInput(dragged, group));
+      props.onDataChanged();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  async function removeServer(server: ServerRecord) {
+    if (!window.confirm(`Delete “${server.name}”?`)) return;
+    try {
+      await api.deleteServer(server.id);
+      props.onDataChanged();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  async function removeDatabase(db: DatabaseRecord) {
+    if (!window.confirm(`Delete “${db.name}”?`)) return;
+    try {
+      await api.deleteDatabase(db.id);
+      props.onDataChanged();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  async function newPage() {
+    try {
+      const note = await api.createNote("Untitled", "", "notes");
+      props.onDataChanged();
+      props.onOpenNotes(note.id);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  async function importServers(file: File) {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as unknown;
+      const list = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray((parsed as { servers?: unknown[] }).servers)
+          ? (parsed as { servers: unknown[] }).servers
+          : null;
+      if (!list) throw new Error("Expected a JSON array of servers or { servers: [] }.");
+      let added = 0;
+      for (const raw of list) {
+        const item = raw as Record<string, unknown>;
+        const authType = item.authType === "password" ? "password" : "key";
+        await api.createServer({
+          name: String(item.name ?? item.host ?? "Imported server"),
+          host: String(item.host ?? ""),
+          port: Number(item.port ?? 22),
+          username: String(item.username ?? "root"),
+          authType,
+          groupName: item.group ? String(item.group) : undefined,
+          keyPath: item.keyPath ? String(item.keyPath) : authType === "key" ? "~/.ssh/id_ed25519" : undefined,
+          password: item.password ? String(item.password) : undefined,
+          keyPassphrase: item.keyPassphrase ? String(item.keyPassphrase) : undefined,
+        });
+        added++;
+      }
+      props.onDataChanged();
+      if (added === 0) setError("No servers found in that file.");
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      if (importRef.current) importRef.current.value = "";
+    }
+  }
 
   return (
     <div className="scroll-page">
@@ -50,6 +234,228 @@ export default function Home(props: {
             </div>
           )}
 
+          {/* Servers */}
+          <section className="home-section">
+            <div className="home-section-head">
+              <div className="home-section-title">
+                <Icon name="server" size={15} />
+                Servers
+                <span className="home-section-count">{props.servers.length}</span>
+              </div>
+              <div className="home-section-actions">
+                <div className="filter-search">
+                  <Icon name="search" size={13} />
+                  <input
+                    placeholder="Filter servers"
+                    value={serverFilter}
+                    onChange={(e) => setServerFilter(e.target.value)}
+                  />
+                </div>
+                <button className="btn secondary small" onClick={props.onOpenLocal}>
+                  <Icon name="terminal" size={13} /> Local terminal
+                </button>
+                <button className="btn secondary small" onClick={() => importRef.current?.click()}>
+                  <Icon name="upload" size={13} /> Import
+                </button>
+                <input
+                  ref={importRef}
+                  type="file"
+                  accept="application/json,.json"
+                  hidden
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void importServers(file);
+                  }}
+                />
+                <button
+                  className="btn primary small"
+                  onClick={() => {
+                    setEditingServer(undefined);
+                    setServerFormOpen(true);
+                  }}
+                >
+                  <Icon name="plus" size={13} /> Add server
+                </button>
+              </div>
+            </div>
+
+            <div className="service-card">
+              {props.servers.length === 0 ? (
+                <div className="home-empty">
+                  No servers yet. Add one to open SSH terminals, files and service status.
+                </div>
+              ) : groups.length === 0 ? (
+                <div className="home-empty">No servers match “{serverFilter}”.</div>
+              ) : (
+                groups.map(([group, list]) => (
+                  <div key={group || "ungrouped"}>
+                    <div
+                      className="group-head"
+                      onDragOver={(e) => {
+                        if (!draggingId) return;
+                        e.preventDefault();
+                        setDropGroup(group);
+                      }}
+                      onDragLeave={() => setDropGroup((g) => (g === group ? null : g))}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        void dropOnGroup(group);
+                      }}
+                      style={
+                        dropGroup === group && draggingId
+                          ? { background: "var(--accent-soft)", color: "var(--accent-text)" }
+                          : undefined
+                      }
+                    >
+                      <Icon name="folder" size={12} />
+                      {group || "Ungrouped"}
+                      <span className="home-section-count">{list.length}</span>
+                    </div>
+                    {list.map((server) => (
+                      <div
+                        key={server.id}
+                        className={`service-row ${draggingId === server.id ? "dragging" : ""} ${
+                          dropRow === server.id ? "drop-before" : ""
+                        }`}
+                        draggable={!serverFilter}
+                        onDragStart={(e) => {
+                          setDraggingId(server.id);
+                          e.dataTransfer.effectAllowed = "move";
+                          e.dataTransfer.setData("text/plain", server.id);
+                        }}
+                        onDragEnd={() => {
+                          setDraggingId(null);
+                          setDropRow(null);
+                          setDropGroup(null);
+                        }}
+                        onDragOver={(e) => {
+                          if (!draggingId || draggingId === server.id) return;
+                          e.preventDefault();
+                          setDropRow(server.id);
+                        }}
+                        onDragLeave={() => setDropRow((r) => (r === server.id ? null : r))}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          void dropOnRow(server);
+                        }}
+                        onDoubleClick={() => props.onOpenServer(server)}
+                      >
+                        <span className="row-avatar">
+                          <Icon name="server" size={14} />
+                        </span>
+                        <div className="row-main">
+                          <div className="row-title">{server.name}</div>
+                          <div className="row-meta mono">
+                            {server.username}@{server.host}
+                            {server.port !== 22 ? `:${server.port}` : ""}
+                          </div>
+                        </div>
+                        <div className="row-actions">
+                          <button className="btn small" onClick={() => props.onOpenServer(server)}>
+                            Connect
+                          </button>
+                          <button
+                            className="icon-button small"
+                            title="Edit server"
+                            onClick={() => {
+                              setEditingServer(server);
+                              setServerFormOpen(true);
+                            }}
+                          >
+                            <Icon name="edit" size={14} />
+                          </button>
+                          <button
+                            className="icon-button small"
+                            title="Delete server"
+                            onClick={() => void removeServer(server)}
+                          >
+                            <Icon name="trash" size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+
+          {/* Databases */}
+          <section className="home-section">
+            <div className="home-section-head">
+              <div className="home-section-title">
+                <Icon name="database" size={15} />
+                Databases
+                <span className="home-section-count">{props.databases.length}</span>
+              </div>
+              <div className="home-section-actions">
+                <button
+                  className="btn primary small"
+                  onClick={() => {
+                    setEditingDatabase(undefined);
+                    setDatabaseFormOpen(true);
+                  }}
+                >
+                  <Icon name="plus" size={13} /> Add database
+                </button>
+              </div>
+            </div>
+
+            <div className="service-card">
+              {props.databases.length === 0 ? (
+                <div className="home-empty">
+                  No database connections yet. PostgreSQL, MySQL/MariaDB and SQLite are
+                  supported, direct or through a saved server.
+                </div>
+              ) : (
+                props.databases.map((db) => {
+                  const via = db.serverId ? serversById[db.serverId] : undefined;
+                  const meta =
+                    db.engine === "sqlite"
+                      ? `${ENGINE_LABEL[db.engine]} · ${db.filePath || "—"}`
+                      : `${ENGINE_LABEL[db.engine]} · ${db.username}@${db.host}:${db.port}/${db.databaseName}`;
+                  return (
+                    <div className="service-row" key={db.id} onDoubleClick={() => props.onOpenDatabase(db)}>
+                      <span className="row-avatar">
+                        <Icon name="database" size={14} />
+                      </span>
+                      <div className="row-main">
+                        <div className="row-title">{db.name}</div>
+                        <div className="row-meta">
+                          {meta}
+                          {via ? ` · via ${via.name}` : ""}
+                        </div>
+                      </div>
+                      <div className="row-actions">
+                        <button className="btn small" onClick={() => props.onOpenDatabase(db)}>
+                          Connect
+                        </button>
+                        <button
+                          className="icon-button small"
+                          title="Edit database"
+                          onClick={() => {
+                            setEditingDatabase(db);
+                            setDatabaseFormOpen(true);
+                          }}
+                        >
+                          <Icon name="edit" size={14} />
+                        </button>
+                        <button
+                          className="icon-button small"
+                          title="Delete database"
+                          onClick={() => void removeDatabase(db)}
+                        >
+                          <Icon name="trash" size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+
+          {/* Finance */}
           <section className="home-section">
             <div className="home-section-head">
               <div className="home-section-title">
@@ -57,10 +463,7 @@ export default function Home(props: {
                 Finance
               </div>
               <div className="home-section-actions">
-                <button
-                  className="btn primary small"
-                  onClick={props.onNewTransaction}
-                >
+                <button className="btn primary small" onClick={props.onNewTransaction}>
                   <Icon name="plus" size={13} /> Add transaction
                 </button>
               </div>
@@ -71,49 +474,37 @@ export default function Home(props: {
                 <div className="finance-mini-cell">
                   <div className="finance-mini-label">Balance</div>
                   <div className="finance-mini-value">
-                    {data ? (
-                      <Money amount={data.totalBalance} bengali={bengaliNumerals} />
-                    ) : (
-                      "—"
-                    )}
+                    {data ? <Money amount={data.totalBalance} bengali={bengaliNumerals} /> : "—"}
                   </div>
                 </div>
                 <div className="finance-mini-cell">
                   <div className="finance-mini-label">Income this month</div>
                   <div className="finance-mini-value">
-                    {data ? (
-                      <Money amount={data.monthIncome} bengali={bengaliNumerals} />
-                    ) : (
-                      "—"
-                    )}
+                    {data ? <Money amount={data.monthIncome} bengali={bengaliNumerals} /> : "—"}
                   </div>
                 </div>
                 <div className="finance-mini-cell">
                   <div className="finance-mini-label">Expenses this month</div>
                   <div className="finance-mini-value">
-                    {data ? (
-                      <Money amount={data.monthExpense} bengali={bengaliNumerals} />
-                    ) : (
-                      "—"
-                    )}
+                    {data ? <Money amount={data.monthExpense} bengali={bengaliNumerals} /> : "—"}
                   </div>
                 </div>
               </div>
 
-              {(["dashboard", "transactions", "accounts"] as FinanceRoute[]).map((route) => (
+              {(
+                [
+                  ["dashboard", "dashboard", "Summary, cash flow and recent entries"],
+                  ["transactions", "list", "Income and expense ledger"],
+                  ["accounts", "wallet", "Balances and account details"],
+                ] as [FinanceRoute, string, string][]
+              ).map(([route, icon, hint]) => (
                 <div className="service-row" key={route}>
                   <span className="row-avatar">
-                    <Icon name={route === "dashboard" ? "dashboard" : route === "transactions" ? "list" : "wallet"} size={14} />
+                    <Icon name={icon} size={14} />
                   </span>
                   <div className="row-main">
                     <div className="row-title">{t(`nav.${route}`)}</div>
-                    <div className="row-meta">
-                      {route === "dashboard"
-                        ? "Summary, cash flow and recent entries"
-                        : route === "transactions"
-                          ? "Income and expense ledger"
-                          : "Balances and account details"}
-                    </div>
+                    <div className="row-meta">{hint}</div>
                   </div>
                   <div className="row-actions">
                     <button className="btn small" onClick={() => props.onOpenFinance(route)}>
@@ -124,8 +515,76 @@ export default function Home(props: {
               ))}
             </div>
           </section>
+
+          {/* Notes */}
+          <section className="home-section">
+            <div className="home-section-head">
+              <div className="home-section-title">
+                <Icon name="notes" size={15} />
+                Notes
+                <span className="home-section-count">{props.notes.length}</span>
+              </div>
+              <div className="home-section-actions">
+                <button className="btn primary small" onClick={() => void newPage()}>
+                  <Icon name="plus" size={13} /> New page
+                </button>
+              </div>
+            </div>
+
+            <div className="service-card">
+              {props.notes.length === 0 ? (
+                <div className="home-empty">
+                  No pages yet. Notes are local, markdown-backed pages for runbooks and ideas.
+                </div>
+              ) : (
+                props.notes.map((note) => (
+                  <div className="service-row" key={note.id}>
+                    <span className="row-avatar">
+                      <Icon name="file" size={14} />
+                    </span>
+                    <div className="row-main">
+                      <div className="row-title">{note.title || "Untitled"}</div>
+                      <div className="row-meta">
+                        {note.preview || "Empty page"} ·{" "}
+                        {formatDate(note.updatedAt.slice(0, 10), bengaliNumerals)}
+                      </div>
+                    </div>
+                    <div className="row-actions">
+                      <button className="note-row-open" onClick={() => props.onOpenNotes(note.id)}>
+                        Open
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
         </div>
       </div>
+
+      {serverFormOpen && (
+        <ServerForm
+          editing={editingServer}
+          groups={groupNames}
+          onClose={() => setServerFormOpen(false)}
+          onSaved={() => {
+            setServerFormOpen(false);
+            props.onDataChanged();
+          }}
+        />
+      )}
+
+      {databaseFormOpen && (
+        <DatabaseForm
+          editing={editingDatabase}
+          servers={props.servers}
+          onClose={() => setDatabaseFormOpen(false)}
+          onSaved={() => {
+            setDatabaseFormOpen(false);
+            props.onDataChanged();
+          }}
+        />
+      )}
     </div>
   );
 }

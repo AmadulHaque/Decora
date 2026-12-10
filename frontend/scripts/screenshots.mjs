@@ -312,6 +312,46 @@ async function run(theme) {
 
   await shot(page, `home-${theme}`);
 
+  await page.getByRole("button", { name: "Add server" }).click();
+  await page.waitForTimeout(200);
+  await shot(page, `add-server-${theme}`);
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Add database" }).click();
+  await page.waitForTimeout(200);
+  await shot(page, `add-database-${theme}`);
+  await page.keyboard.press("Escape");
+
+  const homeTab = () => page.getByRole("tab", { name: "Home" }).first().click();
+
+  await page
+    .locator(".service-row")
+    .filter({ hasText: "root@168.144.65.12" })
+    .getByRole("button", { name: "Connect" })
+    .click();
+  await page.waitForTimeout(250);
+  await shot(page, `server-tab-${theme}`);
+  await homeTab();
+
+  await page
+    .locator(".service-row")
+    .filter({ hasText: "app@127.0.0.1:5432" })
+    .getByRole("button", { name: "Connect" })
+    .click();
+  await page.waitForTimeout(250);
+  await shot(page, `database-tab-${theme}`);
+  await homeTab();
+
+  await page
+    .locator(".home-section")
+    .filter({ hasText: "Notes" })
+    .getByRole("button", { name: "Open" })
+    .first()
+    .click();
+  await page.waitForTimeout(300);
+  await shot(page, `notes-editor-${theme}`);
+  await homeTab();
+
   // Open Finance through the "+" menu.
   await page.getByRole("button", { name: "New tab" }).click();
   await page.getByRole("menuitem", { name: "Finance" }).click();

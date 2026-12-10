@@ -4,6 +4,12 @@ import type {
   AccountView,
   Category,
   Dashboard,
+  DatabaseInput,
+  DatabaseRecord,
+  Note,
+  NoteMeta,
+  ServerInput,
+  ServerRecord,
   SettingsMap,
   Summary,
   Transaction,
@@ -63,6 +69,28 @@ export const api = {
   getSettings: () => call<SettingsMap>("GetSettings"),
   setSetting: (key: string, value: string) =>
     call<void>("SetSetting", key, value),
+
+  getServers: () => call<ServerRecord[]>("GetServers"),
+  createServer: (input: ServerInput) => call<ServerRecord>("CreateServer", input),
+  updateServer: (id: string, input: ServerInput) =>
+    call<ServerRecord>("UpdateServer", id, input),
+  deleteServer: (id: string) => call<void>("DeleteServer", id),
+  reorderServers: (ids: string[]) => call<void>("ReorderServers", ids),
+
+  getDatabases: () => call<DatabaseRecord[]>("GetDatabases"),
+  createDatabase: (input: DatabaseInput) =>
+    call<DatabaseRecord>("CreateDatabase", input),
+  updateDatabase: (id: string, input: DatabaseInput) =>
+    call<DatabaseRecord>("UpdateDatabase", id, input),
+  deleteDatabase: (id: string) => call<void>("DeleteDatabase", id),
+
+  getNotes: () => call<NoteMeta[]>("GetNotes"),
+  getNote: (id: string) => call<Note>("GetNote", id),
+  createNote: (title = "", content = "", icon = "") =>
+    call<Note>("CreateNote", title, content, icon),
+  updateNote: (id: string, title: string, content: string, icon = "") =>
+    call<Note>("UpdateNote", id, title, content, icon),
+  deleteNote: (id: string) => call<void>("DeleteNote", id),
 };
 
 export function errorMessage(e: unknown): string {
