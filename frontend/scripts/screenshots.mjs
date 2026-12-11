@@ -399,6 +399,12 @@ function mockBackend({ theme }) {
     GetCategories: async (kind) => categories.filter((c) => !kind || c.kind === kind),
     GetTransactions: async (filter = {}) => {
       let list = transactions.filter((t) => Boolean(t.deletedAt) === Boolean(filter.trash));
+      if (filter.from) list = list.filter((t) => t.date >= filter.from);
+      if (filter.to) list = list.filter((t) => t.date <= filter.to);
+      if (filter.categoryId) list = list.filter((t) => t.categoryId === filter.categoryId);
+      if (filter.kinds && filter.kinds.length) {
+        list = list.filter((t) => filter.kinds.includes(t.kind));
+      }
       if (filter.search) {
         const q = String(filter.search).toLowerCase();
         list = list.filter((t) => (t.note || "").toLowerCase().includes(q));
@@ -866,6 +872,12 @@ async function run(theme) {
     await shot(page, `${name}-${theme}`);
 
     if (label === "Transactions") {
+      await page.locator(".filter-search input").fill("বাজার");
+      await page.waitForTimeout(450);
+      await shot(page, `transactions-filtered-${theme}`);
+      await page.getByRole("button", { name: "Clear filters" }).click();
+      await page.waitForTimeout(350);
+
       await page.getByRole("button", { name: "New entry" }).click();
       await page.waitForTimeout(300);
       await shot(page, `entry-form-${theme}`);
