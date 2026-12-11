@@ -119,6 +119,14 @@ type CashFlowPoint struct {
 	Expense int64  `json:"expense"`
 }
 
+type AccountSummary struct {
+	AccountID string `json:"accountId"`
+	Name      string `json:"name"`
+	Income    int64  `json:"income"`
+	Expense   int64  `json:"expense"`
+	Net       int64  `json:"net"`
+}
+
 type Service struct {
 	db *sql.DB
 }
@@ -673,6 +681,40 @@ func (s *Service) CashFlow(ctx context.Context, months int) ([]CashFlowPoint, er
 		})
 	}
 	return out, nil
+}
+
+// AccountSummary returns income and expense for each active account in the
+// given month, useful for the Reports account-wise breakdown.
+func (s *Service) AccountSummary(ctx context.Context, year int, month time.Month) ([]AccountSummary, error) {
+	start := time.Date(year, month, 1, 0, 0, 0, 0, time.Local)
+	end := start.AddDate(0, 1, -1)
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id, a.name,
+		COALESCE(SUM(CASE WHEN t.kind = 'income' THEN t.amount ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN t.kind = 'expense' THEN t.amount ELSE 0 END), 0)
+		FROM accounts a
+		LEFT JOIN transactions t ON t.account_id = a.id
+			AND t.deleted_at IS NULL
+			AND t.kind IN ('income','expense')
+			AND t.date BETWEEN ? AND ?
+		WHERE a.is_archived = 0
+		GROUP BY a.id, a.name
+		ORDER BY a.sort_order, a.name`,
+		start.Format("2006-01-02"), end.Format("2006-01-02"))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []AccountSummary{}
+	for rows.Next() {
+		var item AccountSummary
+		if err := rows.Scan(&item.AccountID, &item.Name, &item.Income, &item.Expense); err != nil {
+			return nil, err
+		}
+		item.Net = item.Income - item.Expense
+		out = append(out, item)
+	}
+	return out, rows.Err()
 }
 
 func (s *Service) loanTotals(ctx context.Context, out *Dashboard) error {

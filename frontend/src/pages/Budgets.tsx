@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { I18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
-import { parseAmount } from "../lib/money";
+import { formatDate, parseAmount } from "../lib/money";
 import { toast } from "../lib/toast";
 import type { BudgetProgress, Category } from "../lib/types";
 import {
@@ -41,7 +41,18 @@ export default function Budgets(props: {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<BudgetProgress | undefined>();
   const [pendingDelete, setPendingDelete] = useState<BudgetProgress | null>(null);
+
+  function openCreate() {
+    setEditing(undefined);
+    setFormOpen(true);
+  }
+
+  function openEdit(budget: BudgetProgress) {
+    setEditing(budget);
+    setFormOpen(true);
+  }
 
   useEffect(() => {
     let alive = true;
@@ -91,7 +102,7 @@ export default function Budgets(props: {
           <p className="page-subtitle">{t("budgets.subtitle")}</p>
         </div>
         <div className="page-actions">
-          <button className="btn primary" onClick={() => setFormOpen(true)}>
+          <button className="btn primary" onClick={openCreate}>
             <Icon name="plus" size={14} /> {t("budgets.new")}
           </button>
         </div>
@@ -113,7 +124,7 @@ export default function Budgets(props: {
           hint={t("budgets.emptyHint")}
           mark={<Icon name="chart" size={20} />}
           action={
-            <button className="btn primary" onClick={() => setFormOpen(true)}>
+            <button className="btn primary" onClick={openCreate}>
               {t("budgets.new")}
             </button>
           }
@@ -126,15 +137,29 @@ export default function Budgets(props: {
                 <div>
                   <div style={{ fontWeight: 600 }}>{budget.name}</div>
                   <div className="row-meta">
-                    {budget.categoryName || t("budgets.allCategories")} · {budget.period} ·{" "}
-                    {Math.round(budget.percent)}%
+                    {budget.categoryName || t("budgets.allCategories")} · {budget.period}
+                    {budget.periodStart && budget.periodEnd
+                      ? ` · ${formatDate(budget.periodStart, bengaliNumerals)} – ${formatDate(
+                          budget.periodEnd,
+                          bengaliNumerals,
+                        )}`
+                      : ""}{" "}
+                    · {Math.round(budget.percent)}%
                   </div>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                   <span className="money">
                     <Money amount={budget.spent} bengali={bengaliNumerals} /> /{" "}
                     <Money amount={budget.limit} bengali={bengaliNumerals} />
                   </span>
+                  <button
+                    className="icon-button small"
+                    title={t("common.edit")}
+                    aria-label={`${t("common.edit")} ${budget.name}`}
+                    onClick={() => openEdit(budget)}
+                  >
+                    <Icon name="edit" size={15} />
+                  </button>
                   <button
                     className="icon-button small danger"
                     title={t("common.delete")}
@@ -157,11 +182,16 @@ export default function Budgets(props: {
       {formOpen && (
         <BudgetForm
           i18n={props.i18n}
+          initial={editing}
           categories={categories}
           bengaliNumerals={bengaliNumerals}
-          onClose={() => setFormOpen(false)}
+          onClose={() => {
+            setFormOpen(false);
+            setEditing(undefined);
+          }}
           onSaved={() => {
             setFormOpen(false);
+            setEditing(undefined);
             props.onChanged();
           }}
         />
@@ -183,19 +213,23 @@ export default function Budgets(props: {
 
 function BudgetForm(props: {
   i18n: I18n;
+  initial?: BudgetProgress;
   categories: Category[];
   bengaliNumerals: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const { t } = props.i18n;
+  const editing = Boolean(props.initial);
   const { closing, close } = useAnimatedClose(props.onClose);
-  const [name, setName] = useState("");
-  const [categoryId, setCategoryId] = useState("");
-  const [period, setPeriod] = useState("monthly");
-  const [limit, setLimit] = useState("");
-  const [startDate, setStartDate] = useState(firstOfMonth());
-  const [endDate, setEndDate] = useState("");
+  const [name, setName] = useState(props.initial?.name ?? "");
+  const [categoryId, setCategoryId] = useState(props.initial?.categoryId ?? "");
+  const [period, setPeriod] = useState(props.initial?.period ?? "monthly");
+  const [limit, setLimit] = useState(
+    props.initial ? String(props.initial.limit / 100).replace(/\.0+$/, "") : "",
+  );
+  const [startDate, setStartDate] = useState(props.initial?.startDate ?? firstOfMonth());
+  const [endDate, setEndDate] = useState(props.initial?.endDate ?? "");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -221,15 +255,17 @@ function BudgetForm(props: {
     }
     setSaving(true);
     try {
-      await api.createBudget({
+      const input = {
         name: name.trim(),
         categoryId: categoryId || undefined,
         period,
         limit: poisha,
         startDate,
         endDate: needsEnd && endDate ? endDate : undefined,
-      });
-      toast(t("budgets.created"));
+      };
+      if (props.initial) await api.updateBudget(props.initial.id, input);
+      else await api.createBudget(input);
+      toast(editing ? t("budgets.updated") : t("budgets.created"));
       close(props.onSaved);
     } catch (err) {
       setError(errorMessage(err));
@@ -239,7 +275,7 @@ function BudgetForm(props: {
 
   return (
     <Modal
-      title={t("budgets.new")}
+      title={editing ? t("budgets.editTitle") : t("budgets.new")}
       onClose={close}
       closing={closing}
       footer={
@@ -249,7 +285,7 @@ function BudgetForm(props: {
           </button>
           <button className="btn primary" type="submit" form="budget-form" disabled={saving}>
             {saving && <Spinner size={13} />}
-            {saving ? t("common.saving") : t("budgets.create")}
+            {saving ? t("common.saving") : editing ? t("common.save") : t("budgets.create")}
           </button>
         </>
       }

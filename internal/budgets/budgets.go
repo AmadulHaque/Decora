@@ -22,6 +22,8 @@ type Budget struct {
 	Percent      float64 `json:"percent"`
 	StartDate    string  `json:"startDate"`
 	EndDate      string  `json:"endDate,omitempty"`
+	PeriodStart  string  `json:"periodStart"`
+	PeriodEnd    string  `json:"periodEnd"`
 	IsActive     bool    `json:"isActive"`
 }
 
@@ -50,7 +52,6 @@ func (s *Service) List(ctx context.Context) ([]Budget, error) {
 	}
 	defer rows.Close()
 
-	today := time.Now().Format("2006-01-02")
 	out := []Budget{}
 	for rows.Next() {
 		var b Budget
@@ -68,22 +69,69 @@ func (s *Service) List(ctx context.Context) ([]Budget, error) {
 	rows.Close()
 
 	// Spend is computed after the cursor is closed: the store uses a single
-	// SQLite connection, so nested queries would deadlock.
+	// SQLite connection, so nested queries would deadlock. Monthly, weekly and
+	// yearly budgets measure the CURRENT period, not the original start date.
 	for i := range out {
 		b := &out[i]
-		end := periodEnd(b.StartDate, b.Period, b.EndDate)
-		if (b.Period == "custom" || b.Period == "event") && end == "" {
-			end = today
+		start, end := currentPeriod(b, time.Now())
+		b.PeriodStart = start
+		b.PeriodEnd = end
+		if start == "" || end == "" || start > end {
+			b.Spent = 0
+		} else {
+			b.Spent = s.spent(ctx, b.CategoryID, start, end)
 		}
-		if end > today && b.Period != "monthly" && b.Period != "weekly" && b.Period != "yearly" {
-			end = today
-		}
-		b.Spent = s.spent(ctx, b.CategoryID, b.StartDate, end)
 		if b.Limit > 0 {
 			b.Percent = float64(b.Spent) / float64(b.Limit) * 100
 		}
 	}
 	return out, nil
+}
+
+// currentPeriod returns the date range the budget should measure right now.
+func currentPeriod(b *Budget, now time.Time) (string, string) {
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+	var start, end time.Time
+	switch b.Period {
+	case "monthly":
+		start = time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.Local)
+		end = start.AddDate(0, 1, -1)
+	case "weekly":
+		offset := (int(today.Weekday()) + 6) % 7
+		start = today.AddDate(0, 0, -offset)
+		end = start.AddDate(0, 0, 6)
+	case "yearly":
+		start = time.Date(today.Year(), 1, 1, 0, 0, 0, 0, time.Local)
+		end = time.Date(today.Year(), 12, 31, 0, 0, 0, 0, time.Local)
+	default:
+		if b.EndDate == "" {
+			end = today
+		} else {
+			parsed, err := time.Parse("2006-01-02", b.EndDate)
+			if err != nil {
+				return b.StartDate, b.EndDate
+			}
+			end = parsed
+		}
+		if b.StartDate == "" {
+			return "", end.Format("2006-01-02")
+		}
+		return b.StartDate, end.Format("2006-01-02")
+	}
+
+	if b.StartDate != "" && b.StartDate > start.Format("2006-01-02") {
+		parsed, err := time.Parse("2006-01-02", b.StartDate)
+		if err == nil {
+			start = parsed
+		}
+	}
+	if b.EndDate != "" && b.EndDate < end.Format("2006-01-02") {
+		parsed, err := time.Parse("2006-01-02", b.EndDate)
+		if err == nil {
+			end = parsed
+		}
+	}
+	return start.Format("2006-01-02"), end.Format("2006-01-02")
 }
 
 func (s *Service) spent(ctx context.Context, categoryID, start, end string) int64 {
@@ -100,17 +148,8 @@ func (s *Service) spent(ctx context.Context, categoryID, start, end string) int6
 }
 
 func (s *Service) Create(ctx context.Context, in Input) (Budget, error) {
-	if strings.TrimSpace(in.Name) == "" {
-		return Budget{}, apperr.New("budget_name_required", "budget name is required")
-	}
-	if in.Limit <= 0 {
-		return Budget{}, apperr.New("budget_limit_invalid", "limit must be positive")
-	}
-	if !validPeriod(in.Period) {
-		return Budget{}, apperr.New("budget_period_invalid", "invalid budget period")
-	}
-	if _, err := time.Parse("2006-01-02", in.StartDate); err != nil {
-		return Budget{}, apperr.New("budget_date_invalid", "start date must be YYYY-MM-DD")
+	if err := validateInput(in); err != nil {
+		return Budget{}, err
 	}
 	id := uuid.NewString()
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -122,6 +161,29 @@ func (s *Service) Create(ctx context.Context, in Input) (Budget, error) {
 	if err != nil {
 		return Budget{}, err
 	}
+	return s.find(ctx, id)
+}
+
+func (s *Service) Update(ctx context.Context, id string, in Input) (Budget, error) {
+	if err := validateInput(in); err != nil {
+		return Budget{}, err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE budgets SET
+		name = ?, category_id = ?, period = ?, limit_amount = ?, start_date = ?,
+		end_date = ?, updated_at = ?
+		WHERE id = ? AND is_active = 1`,
+		strings.TrimSpace(in.Name), nullIfEmpty(in.CategoryID), in.Period, in.Limit,
+		in.StartDate, nullIfEmpty(in.EndDate), time.Now().UTC().Format(time.RFC3339), id)
+	if err != nil {
+		return Budget{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Budget{}, apperr.New("budget_not_found", "budget not found")
+	}
+	return s.find(ctx, id)
+}
+
+func (s *Service) find(ctx context.Context, id string) (Budget, error) {
 	list, err := s.List(ctx)
 	if err != nil {
 		return Budget{}, err
@@ -132,6 +194,27 @@ func (s *Service) Create(ctx context.Context, in Input) (Budget, error) {
 		}
 	}
 	return Budget{}, apperr.New("budget_not_found", "budget not found")
+}
+
+func validateInput(in Input) error {
+	if strings.TrimSpace(in.Name) == "" {
+		return apperr.New("budget_name_required", "budget name is required")
+	}
+	if in.Limit <= 0 {
+		return apperr.New("budget_limit_invalid", "limit must be positive")
+	}
+	if !validPeriod(in.Period) {
+		return apperr.New("budget_period_invalid", "invalid budget period")
+	}
+	if _, err := time.Parse("2006-01-02", in.StartDate); err != nil {
+		return apperr.New("budget_date_invalid", "start date must be YYYY-MM-DD")
+	}
+	if in.EndDate != "" {
+		if _, err := time.Parse("2006-01-02", in.EndDate); err != nil {
+			return apperr.New("budget_date_invalid", "end date must be YYYY-MM-DD")
+		}
+	}
+	return nil
 }
 
 // Delete archives a budget (soft delete) so it can be undone.
@@ -166,29 +249,6 @@ func validPeriod(p string) bool {
 		return true
 	}
 	return false
-}
-
-// periodEnd derives the inclusive end date for the budget's current period.
-func periodEnd(start, period, explicitEnd string) string {
-	d, err := time.Parse("2006-01-02", start)
-	if err != nil {
-		return explicitEnd
-	}
-	var end time.Time
-	switch period {
-	case "monthly":
-		end = d.AddDate(0, 1, -1)
-	case "weekly":
-		end = d.AddDate(0, 0, 6)
-	case "yearly":
-		end = d.AddDate(1, 0, -1)
-	default:
-		return explicitEnd
-	}
-	if explicitEnd != "" && explicitEnd < end.Format("2006-01-02") {
-		return explicitEnd
-	}
-	return end.Format("2006-01-02")
 }
 
 func nullIfEmpty(s string) any {

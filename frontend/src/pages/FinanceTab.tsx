@@ -7,17 +7,21 @@ import Trash from "./Trash";
 import Accounts from "./Accounts";
 import Loans from "./Loans";
 import Budgets from "./Budgets";
+import Bills from "./Bills";
+import Goals from "./Goals";
 import Reports from "./Reports";
 import Tasks from "./Tasks";
 
 const ITEMS: { id: FinanceRoute; icon: string }[] = [
   { id: "dashboard", icon: "dashboard" },
   { id: "transactions", icon: "list" },
-  { id: "trash", icon: "trash" },
   { id: "accounts", icon: "wallet" },
   { id: "loans", icon: "users" },
   { id: "budgets", icon: "chart" },
+  { id: "bills", icon: "receipt" },
+  { id: "goals", icon: "target" },
   { id: "reports", icon: "chart" },
+  { id: "trash", icon: "trash" },
 ];
 
 export default function FinanceTab(props: {
@@ -118,6 +122,12 @@ export default function FinanceTab(props: {
                 refreshKey={props.refreshKey}
                 onChanged={props.onChanged}
               />
+            )}
+            {props.route === "bills" && (
+              <Bills i18n={props.i18n} refreshKey={props.refreshKey} onChanged={props.onChanged} />
+            )}
+            {props.route === "goals" && (
+              <Goals i18n={props.i18n} refreshKey={props.refreshKey} onChanged={props.onChanged} />
             )}
             {props.route === "reports" && (
               <Reports i18n={props.i18n} refreshKey={props.refreshKey} />

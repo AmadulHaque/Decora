@@ -15,10 +15,12 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"daystack/internal/accounts"
+	"daystack/internal/bills"
 	"daystack/internal/budgets"
 	"daystack/internal/categories"
 	"daystack/internal/databases"
 	"daystack/internal/dbstudio"
+	"daystack/internal/goals"
 	"daystack/internal/ledger"
 	"daystack/internal/loans"
 	"daystack/internal/notes"
@@ -39,6 +41,8 @@ type App struct {
 	databases  *databases.Service
 	notes      *notes.Service
 	budgets    *budgets.Service
+	bills      *bills.Service
+	goals      *goals.Service
 	loans      *loans.Service
 	tasks      *tasks.Service
 	remote     *remote.Service
@@ -63,6 +67,8 @@ func newApp(st *store.Store) *App {
 		databases:  databaseSvc,
 		notes:      notes.New(st.DB),
 		budgets:    budgets.New(st.DB),
+		bills:      bills.New(st.DB),
+		goals:      goals.New(st.DB),
 		loans:      loans.New(st.DB),
 		tasks:      tasks.New(st.DB),
 		remote:     remoteSvc,
@@ -230,6 +236,10 @@ func (a *App) GetCashFlow(months int) ([]ledger.CashFlowPoint, error) {
 
 func (a *App) GetMonthlySummary(year, month int) (ledger.Summary, error) {
 	return a.ledger.MonthlySummary(context.Background(), year, time.Month(month))
+}
+
+func (a *App) GetAccountSummary(year, month int) ([]ledger.AccountSummary, error) {
+	return a.ledger.AccountSummary(context.Background(), year, time.Month(month))
 }
 
 func (a *App) GetSettings() (map[string]string, error) {
@@ -403,12 +413,68 @@ func (a *App) CreateBudget(in budgets.Input) (budgets.Budget, error) {
 	return a.budgets.Create(context.Background(), in)
 }
 
+func (a *App) UpdateBudget(id string, in budgets.Input) (budgets.Budget, error) {
+	return a.budgets.Update(context.Background(), id, in)
+}
+
 func (a *App) DeleteBudget(id string) error {
 	return a.budgets.Delete(context.Background(), id)
 }
 
 func (a *App) RestoreBudget(id string) error {
 	return a.budgets.Restore(context.Background(), id)
+}
+
+// ---- Bills & reminders ----
+
+func (a *App) GetBills() ([]bills.Bill, error) {
+	return a.bills.List(context.Background())
+}
+
+func (a *App) CreateBill(in bills.Input) (bills.Bill, error) {
+	return a.bills.Create(context.Background(), in)
+}
+
+func (a *App) UpdateBill(id string, in bills.Input) (bills.Bill, error) {
+	return a.bills.Update(context.Background(), id, in)
+}
+
+func (a *App) DeleteBill(id string) error {
+	return a.bills.Delete(context.Background(), id)
+}
+
+func (a *App) PayBill(id string) (bills.Bill, error) {
+	return a.bills.Pay(context.Background(), id)
+}
+
+// ---- Savings goals ----
+
+func (a *App) GetGoals() ([]goals.Goal, error) {
+	return a.goals.List(context.Background())
+}
+
+func (a *App) GetGoal(id string) (goals.Goal, error) {
+	return a.goals.Get(context.Background(), id)
+}
+
+func (a *App) CreateGoal(in goals.Input) (goals.Goal, error) {
+	return a.goals.Create(context.Background(), in)
+}
+
+func (a *App) UpdateGoal(id string, in goals.Input) (goals.Goal, error) {
+	return a.goals.Update(context.Background(), id, in)
+}
+
+func (a *App) DeleteGoal(id string) error {
+	return a.goals.Delete(context.Background(), id)
+}
+
+func (a *App) AddGoalContribution(in goals.ContributionInput) (goals.Goal, error) {
+	return a.goals.AddContribution(context.Background(), in)
+}
+
+func (a *App) WithdrawGoalContribution(id string) (goals.Goal, error) {
+	return a.goals.WithdrawContribution(context.Background(), id)
 }
 
 // ---- Loans ----

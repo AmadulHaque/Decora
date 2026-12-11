@@ -4,6 +4,7 @@ import { api, errorMessage } from "../lib/api";
 import { formatDate } from "../lib/money";
 import { toast } from "../lib/toast";
 import type {
+  Bill,
   BudgetProgress,
   CashFlowPoint,
   Category,
@@ -29,6 +30,7 @@ export default function Dashboard(props: {
   const [data, setData] = useState<DashboardData | null>(null);
   const [cashflow, setCashflow] = useState<CashFlowPoint[]>([]);
   const [budgets, setBudgets] = useState<BudgetProgress[]>([]);
+  const [bills, setBills] = useState<Bill[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
@@ -43,13 +45,15 @@ export default function Dashboard(props: {
       api.getCashFlow(6),
       api.getBudgets(),
       api.getCategories(""),
+      api.getBills(),
     ])
-      .then(([dashboard, flow, budgetList, cats]) => {
+      .then(([dashboard, flow, budgetList, cats, billList]) => {
         if (!alive) return;
         setData(dashboard);
         setCashflow(flow);
         setBudgets(budgetList);
         setCategories(cats);
+        setBills(billList);
         setError("");
       })
       .catch((e) => {
@@ -123,6 +127,11 @@ export default function Dashboard(props: {
   const savingsPct = Math.max(0, Math.min(100, savingsRate));
   const maxFlow = Math.max(1, ...cashflow.flatMap((p) => [p.income, p.expense]));
   const budgetsToShow = [...budgets].sort((a, b) => b.percent - a.percent).slice(0, 4);
+  const dueBills = bills.filter(
+    (bill) => bill.status === "overdue" || bill.status === "due_soon",
+  );
+  const overdueBills = dueBills.filter((bill) => bill.status === "overdue").length;
+  const dueSoonBills = dueBills.length - overdueBills;
 
   return (
     <>
@@ -163,6 +172,35 @@ export default function Dashboard(props: {
         </div>
       ) : (
         <>
+          {dueBills.length > 0 && (
+            <button
+              type="button"
+              className="card bill-reminder"
+              onClick={() => props.onNavigate("bills")}
+            >
+              <span className="bill-reminder-icon">
+                <Icon name="receipt" size={16} />
+              </span>
+              <span className="bill-reminder-main">
+                <span className="bill-reminder-title">
+                  {t("bills.reminderTitle").replace("{count}", String(dueBills.length))}
+                </span>
+                <span className="bill-reminder-hint">{t("bills.reminderHint")}</span>
+              </span>
+              {overdueBills > 0 && (
+                <span className="badge expense">
+                  {t("bills.count.overdue").replace("{count}", String(overdueBills))}
+                </span>
+              )}
+              {dueSoonBills > 0 && (
+                <span className="badge warning">
+                  {t("bills.count.dueSoon").replace("{count}", String(dueSoonBills))}
+                </span>
+              )}
+              <Icon name="chevronRight" size={14} />
+            </button>
+          )}
+
           <div className="stat-grid">
             <div className="card">
               <div className="card-title">{t("dashboard.totalBalance")}</div>
@@ -208,6 +246,51 @@ export default function Dashboard(props: {
                 {data.monthIncome > 0 ? "of this month's income" : "No income yet"}
               </div>
             </div>
+          </div>
+
+          <div className="loan-stat-pair">
+            <button
+              type="button"
+              className="card loan-stat-card"
+              onClick={() => props.onNavigate("loans")}
+            >
+              <span className="loan-stat-top">
+                <span className="card-title">{t("dashboard.owedToMe")}</span>
+                <span className="loan-stat-icon income">
+                  <Icon name="arrowUp" size={13} />
+                </span>
+              </span>
+              <span className="stat-value income">
+                <Money amount={data.receivable} bengali={bengaliNumerals} />
+              </span>
+              <span className="stat-hint">
+                {(data.receivablePeople === 1
+                  ? t("dashboard.personCount")
+                  : t("dashboard.peopleCount")
+                ).replace("{count}", String(data.receivablePeople))}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="card loan-stat-card"
+              onClick={() => props.onNavigate("loans")}
+            >
+              <span className="loan-stat-top">
+                <span className="card-title">{t("dashboard.iOwe")}</span>
+                <span className="loan-stat-icon expense">
+                  <Icon name="arrowDown" size={13} />
+                </span>
+              </span>
+              <span className="stat-value expense">
+                <Money amount={data.payable} bengali={bengaliNumerals} />
+              </span>
+              <span className="stat-hint">
+                {(data.payablePeople === 1
+                  ? t("dashboard.personCount")
+                  : t("dashboard.peopleCount")
+                ).replace("{count}", String(data.payablePeople))}
+              </span>
+            </button>
           </div>
 
           <div className="card section-gap">

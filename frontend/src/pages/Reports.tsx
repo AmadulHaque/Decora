@@ -1,9 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { formatDate, monthRange } from "../lib/money";
-import type { Category, Summary } from "../lib/types";
+import type {
+  AccountSummary,
+  CashFlowPoint,
+  Category,
+  LoanView,
+  Summary,
+} from "../lib/types";
 import type { I18n } from "../i18n";
-import { Card, Money, SkeletonRows } from "../components/ui";
+import { Card, Icon, Money, SkeletonRows } from "../components/ui";
+
+function fill(template: string, value: string | number): string {
+  return template
+    .replace("{count}", String(value))
+    .replace("{month}", String(value));
+}
 
 export default function Reports(props: { i18n: I18n; refreshKey: number }) {
   const { t, bengaliNumerals } = props.i18n;
@@ -11,16 +23,28 @@ export default function Reports(props: { i18n: I18n; refreshKey: number }) {
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [cashflow, setCashflow] = useState<CashFlowPoint[]>([]);
+  const [accounts, setAccounts] = useState<AccountSummary[]>([]);
+  const [loans, setLoans] = useState<LoanView[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [error, setError] = useState("");
 
   useEffect(() => {
     let alive = true;
-    Promise.all([api.getMonthlySummary(year, month), api.getCategories("")])
-      .then(([s, c]) => {
+    Promise.all([
+      api.getMonthlySummary(year, month),
+      api.getCashFlow(6),
+      api.getAccountSummary(year, month),
+      api.getLoans(),
+      api.getCategories(""),
+    ])
+      .then(([s, flow, accountRows, loanRows, cats]) => {
         if (!alive) return;
         setSummary(s);
-        setCategories(c);
+        setCashflow(flow);
+        setAccounts(accountRows);
+        setLoans(loanRows);
+        setCategories(cats);
         setError("");
       })
       .catch((e) => {
@@ -58,13 +82,26 @@ export default function Reports(props: { i18n: I18n; refreshKey: number }) {
     ? Object.entries(summary.expenseByCategory).sort((a, b) => b[1] - a[1])
     : [];
   const maxExpense = expenseRows[0]?.[1] ?? 0;
+  const maxFlow = Math.max(1, ...cashflow.flatMap((point) => [point.income, point.expense]));
+
+  const activeLoans = loans.filter(
+    (loan) => loan.status !== "written_off" && loan.remaining > 0,
+  );
+  const receivableLoans = activeLoans.filter(
+    (loan) => loan.direction === "receivable" && loan.remaining > 0,
+  );
+  const payableLoans = activeLoans.filter(
+    (loan) => loan.direction === "payable" && loan.remaining > 0,
+  );
+  const receivableTotal = receivableLoans.reduce((sum, loan) => sum + loan.remaining, 0);
+  const payableTotal = payableLoans.reduce((sum, loan) => sum + loan.remaining, 0);
 
   return (
     <>
       <header className="page-header">
         <div>
           <h1 className="page-title">{t("nav.reports")}</h1>
-          <p className="page-subtitle">{t("dashboard.title")}</p>
+          <p className="page-subtitle">{fill(t("reports.subtitle"), label)}</p>
         </div>
         <div className="month-nav">
           <button className="icon-button" onClick={() => shift(-1)} aria-label="Previous month">
@@ -101,9 +138,149 @@ export default function Reports(props: { i18n: I18n; refreshKey: number }) {
               <div className="stat-value">
                 <Money amount={summary.savings} bengali={bengaliNumerals} />
               </div>
-              <div className="stat-hint">
-                {summary.savingsRate.toFixed(1)}%
+              <div className="stat-hint">{summary.savingsRate.toFixed(1)}%</div>
+            </Card>
+          </div>
+
+          <div className="card section-gap">
+            <div className="card-head">
+              <div>
+                <div className="panel-title">{t("reports.trend")}</div>
+                <div className="text-faint text-small">{t("reports.trendHint")}</div>
               </div>
+              <div className="chart-legend">
+                <span>
+                  <span className="legend-dot income" /> {t("dashboard.monthIncome")}
+                </span>
+                <span>
+                  <span className="legend-dot expense" /> {t("dashboard.monthExpense")}
+                </span>
+              </div>
+            </div>
+            <div className="bar-chart" role="img" aria-label={t("reports.trend")}>
+              {cashflow.map((point) => (
+                <div className="bar-group" key={point.month}>
+                  <div className="bars">
+                    <div
+                      className="bar income"
+                      style={{ height: `${Math.max(1, (point.income / maxFlow) * 100)}%` }}
+                      title={`${point.label} ${t("dashboard.monthIncome")}`}
+                    />
+                    <div
+                      className="bar expense"
+                      style={{ height: `${Math.max(1, (point.expense / maxFlow) * 100)}%` }}
+                      title={`${point.label} ${t("dashboard.monthExpense")}`}
+                    />
+                  </div>
+                  <div className="bar-label">{point.label}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="two-col-even section-gap">
+            <Card>
+              <div className="card-title">{t("reports.byAccount")}</div>
+              {accounts.length === 0 ? (
+                <p className="text-muted" style={{ padding: "12px 0" }}>
+                  {t("reports.noAccounts")}
+                </p>
+              ) : (
+                <div className="table-wrap">
+                  <table className="data-table report-table">
+                    <thead>
+                      <tr>
+                        <th>{t("reports.account")}</th>
+                        <th className="num">{t("dashboard.monthIncome")}</th>
+                        <th className="num">{t("dashboard.monthExpense")}</th>
+                        <th className="num">{t("reports.net")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {accounts.map((account) => (
+                        <tr key={account.accountId}>
+                          <td>{account.name}</td>
+                          <td className="num amount-positive">
+                            <Money amount={account.income} bengali={bengaliNumerals} />
+                          </td>
+                          <td className="num amount-negative">
+                            <Money amount={account.expense} bengali={bengaliNumerals} />
+                          </td>
+                          <td className={`num ${account.net >= 0 ? "amount-positive" : "amount-negative"}`}>
+                            <Money amount={account.net} bengali={bengaliNumerals} showSign />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+
+            <Card>
+              <div className="card-title">{t("reports.loans")}</div>
+              {activeLoans.length === 0 ? (
+                <p className="text-muted" style={{ padding: "12px 0" }}>
+                  {t("reports.noLoans")}
+                </p>
+              ) : (
+                <div className="report-loans">
+                  <div className="report-loan-row">
+                    <span className="report-loan-icon income">
+                      <Icon name="arrowUp" size={14} />
+                    </span>
+                    <span className="report-loan-main">
+                      <span className="row-title">{t("reports.owedToMe")}</span>
+                      <span className="row-meta">
+                        {fill(
+                          receivableLoans.length === 1
+                            ? t("reports.person")
+                            : t("reports.people"),
+                          receivableLoans.length,
+                        )}
+                      </span>
+                    </span>
+                    <span className="money amount-positive">
+                      <Money amount={receivableTotal} bengali={bengaliNumerals} />
+                    </span>
+                  </div>
+                  <div className="report-loan-row">
+                    <span className="report-loan-icon expense">
+                      <Icon name="arrowDown" size={14} />
+                    </span>
+                    <span className="report-loan-main">
+                      <span className="row-title">{t("reports.iOwe")}</span>
+                      <span className="row-meta">
+                        {fill(
+                          payableLoans.length === 1
+                            ? t("reports.person")
+                            : t("reports.people"),
+                          payableLoans.length,
+                        )}
+                      </span>
+                    </span>
+                    <span className="money amount-negative">
+                      <Money amount={payableTotal} bengali={bengaliNumerals} />
+                    </span>
+                  </div>
+                  {activeLoans.slice(0, 3).map((loan) => (
+                    <div className="report-loan-row compact" key={loan.id}>
+                      <span className="report-loan-main">
+                        <span className="row-title">{loan.personName || "—"}</span>
+                        <span className="row-meta">
+                          {t(`loans.status.${loan.status}`)}
+                          {loan.dueDate
+                            ? ` · ${t("loans.dueDate")} ${formatDate(loan.dueDate, bengaliNumerals)}`
+                            : ""}
+                        </span>
+                      </span>
+                      <span className="money">
+                        <Money amount={loan.remaining} bengali={bengaliNumerals} />
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </Card>
           </div>
 

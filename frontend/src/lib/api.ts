@@ -1,8 +1,12 @@
 import type {
   Account,
   AccountInput,
+  AccountSummary,
   AccountView,
   BackupInfo,
+  Bill,
+  BillInput,
+  BudgetInput,
   BudgetProgress,
   CashFlowPoint,
   Category,
@@ -11,6 +15,9 @@ import type {
   DatabaseInfo,
   DatabaseRecord,
   FileEntry,
+  Goal,
+  GoalContributionInput,
+  GoalInput,
   LoanDetail,
   LoanInput,
   LoanPaymentInput,
@@ -86,6 +93,8 @@ export const api = {
   getCashFlow: (months = 6) => call<CashFlowPoint[]>("GetCashFlow", months),
   getMonthlySummary: (year: number, month: number) =>
     call<Summary>("GetMonthlySummary", year, month),
+  getAccountSummary: (year: number, month: number) =>
+    call<AccountSummary[]>("GetAccountSummary", year, month),
   getLoans: () => call<LoanView[]>("GetLoans"),
   getLoan: (id: string) => call<LoanDetail>("GetLoan", id),
   getPeople: (search = "") => call<Person[]>("GetPeople", search),
@@ -98,16 +107,29 @@ export const api = {
     call<void>("WriteOffLoan", id, reason),
   deleteLoan: (id: string) => call<void>("DeleteLoan", id),
   getBudgets: () => call<BudgetProgress[]>("GetBudgets"),
-  createBudget: (input: {
-    name: string;
-    categoryId?: string;
-    period: string;
-    limit: number;
-    startDate: string;
-    endDate?: string;
-  }) => call<BudgetProgress>("CreateBudget", input),
+  createBudget: (input: BudgetInput) => call<BudgetProgress>("CreateBudget", input),
+  updateBudget: (id: string, input: BudgetInput) =>
+    call<BudgetProgress>("UpdateBudget", id, input),
   deleteBudget: (id: string) => call<void>("DeleteBudget", id),
   restoreBudget: (id: string) => call<void>("RestoreBudget", id),
+
+  getBills: () => call<Bill[]>("GetBills"),
+  createBill: (input: BillInput) => call<Bill>("CreateBill", input),
+  updateBill: (id: string, input: BillInput) =>
+    call<Bill>("UpdateBill", id, input),
+  deleteBill: (id: string) => call<void>("DeleteBill", id),
+  payBill: (id: string) => call<Bill>("PayBill", id),
+
+  getGoals: () => call<Goal[]>("GetGoals"),
+  getGoal: (id: string) => call<Goal>("GetGoal", id),
+  createGoal: (input: GoalInput) => call<Goal>("CreateGoal", input),
+  updateGoal: (id: string, input: GoalInput) =>
+    call<Goal>("UpdateGoal", id, input),
+  deleteGoal: (id: string) => call<void>("DeleteGoal", id),
+  addGoalContribution: (input: GoalContributionInput) =>
+    call<Goal>("AddGoalContribution", input),
+  withdrawGoalContribution: (id: string) =>
+    call<Goal>("WithdrawGoalContribution", id),
   getTasks: () => call<Task[]>("GetTasks"),
   createTask: (title: string) => call<Task>("CreateTask", title),
   setTaskDone: (id: string, done: boolean) => call<void>("SetTaskDone", id, done),

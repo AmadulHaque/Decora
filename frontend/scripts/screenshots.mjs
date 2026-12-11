@@ -78,6 +78,7 @@ function mockBackend({ theme }) {
     { id: "cat-salary", name: "বেতন", kind: "income", icon: "wallet", color: "#15803d", isSystem: true, isArchived: false, sortOrder: 1 },
     { id: "cat-freelance", name: "ফ্রিল্যান্সিং", kind: "income", icon: "laptop", color: "#0284c7", isSystem: true, isArchived: false, sortOrder: 3 },
     { id: "cat-tr", name: "নিজের অ্যাকাউন্টে স্থানান্তর", kind: "transfer", icon: "transfer", color: "#0f766e", isSystem: true, isArchived: false, sortOrder: 1 },
+    { id: "cat-util", name: "বিদ্যুৎ / গ্যাস / পানি", kind: "expense", icon: "bolt", color: "#ca8a04", isSystem: true, isArchived: false, sortOrder: 5 },
   ];
 
   const tx = (id, kind, amount, date, accountId, categoryId, note) => ({
@@ -121,9 +122,42 @@ function mockBackend({ theme }) {
   ];
 
   const budgets = [
-    { id: "b1", name: "Groceries", categoryId: "cat-grocery", categoryName: "বাজার ও মুদি", period: "monthly", limit: 800000, spent: 640000, percent: 80, startDate: "2026-12-01", isActive: true },
-    { id: "b2", name: "Transport", categoryId: "cat-transport", categoryName: "যাতায়াত", period: "monthly", limit: 300000, spent: 198000, percent: 66, startDate: "2026-12-01", isActive: true },
-    { id: "b3", name: "Dining", categoryId: "cat-food", categoryName: "খাবার ও রেস্টুরেন্ট", period: "monthly", limit: 400000, spent: 250000, percent: 63, startDate: "2026-12-01", isActive: true },
+    { id: "b1", name: "Groceries", categoryId: "cat-grocery", categoryName: "বাজার ও মুদি", period: "monthly", limit: 800000, spent: 640000, percent: 80, startDate: "2026-01-01", endDate: undefined, periodStart: "2026-12-01", periodEnd: "2026-12-31", isActive: true },
+    { id: "b2", name: "Transport", categoryId: "cat-transport", categoryName: "যাতায়াত", period: "monthly", limit: 300000, spent: 198000, percent: 66, startDate: "2026-01-01", endDate: undefined, periodStart: "2026-12-01", periodEnd: "2026-12-31", isActive: true },
+    { id: "b3", name: "Dining", categoryId: "cat-food", categoryName: "খাবার ও রেস্টুরেন্ট", period: "monthly", limit: 400000, spent: 250000, percent: 63, startDate: "2026-01-01", endDate: undefined, periodStart: "2026-12-01", periodEnd: "2026-12-31", isActive: true },
+  ];
+
+  let bills = [
+    { id: "bill-1", name: "Electricity", amount: 240000, accountId: "acc-bkash", accountName: "বিকাশ", categoryId: "cat-util", categoryName: "বিদ্যুৎ / গ্যাস / পানি", recurrence: "monthly", dueDate: "2026-12-05", reminderDays: 3, isActive: true, lastPaidAt: "", nextDue: "2026-12-05", status: "overdue", createdAt: now, updatedAt: now },
+    { id: "bill-2", name: "Internet", amount: 120000, accountId: "acc-dbb", accountName: "Dutch-Bangla Bank", categoryId: "cat-util", categoryName: "বিদ্যুৎ / গ্যাস / পানি", recurrence: "monthly", dueDate: "2026-12-11", reminderDays: 3, isActive: true, lastPaidAt: "", nextDue: "2026-12-11", status: "due_soon", createdAt: now, updatedAt: now },
+    { id: "bill-3", name: "House rent", amount: 1500000, accountId: "acc-dbb", accountName: "Dutch-Bangla Bank", categoryId: "cat-rent", categoryName: "বাসা ভাড়া", recurrence: "monthly", dueDate: "2026-12-02", reminderDays: 3, isActive: true, lastPaidAt: "2026-12-02", nextDue: "2027-01-02", status: "upcoming", createdAt: now, updatedAt: now },
+  ];
+
+  const goalContrib = (id, goalId, amount, date, note) => ({
+    id, goalId, amount, date, accountId: "acc-dbb", accountName: "Dutch-Bangla Bank", note, createdAt: now,
+  });
+
+  let goals = [
+    {
+      id: "goal-1", name: "Emergency fund", targetAmount: 1000000, targetDate: "2027-06-30",
+      accountId: "acc-dbb", accountName: "Dutch-Bangla Bank", monthlyContribution: 50000,
+      isArchived: false, saved: 450000, progress: 45,
+      contributions: [
+        goalContrib("gc-1", "goal-1", 300000, "2026-11-10", "November saving"),
+        goalContrib("gc-2", "goal-1", 150000, "2026-12-05", "Bonus top-up"),
+      ],
+      createdAt: now, updatedAt: now,
+    },
+    {
+      id: "goal-2", name: "Cox's Bazar trip", targetAmount: 600000, targetDate: "2027-01-15",
+      accountId: "acc-bkash", accountName: "বিকাশ", monthlyContribution: 20000,
+      isArchived: false, saved: 300000, progress: 50,
+      contributions: [
+        goalContrib("gc-3", "goal-2", 200000, "2026-10-20", "Started the trip fund"),
+        goalContrib("gc-4", "goal-2", 100000, "2026-12-01", ""),
+      ],
+      createdAt: now, updatedAt: now,
+    },
   ];
 
   const people = [
@@ -219,7 +253,21 @@ function mockBackend({ theme }) {
     },
     GetCashFlow: async () => cashflow,
     GetBudgets: async () => budgets.filter((b) => b.isActive !== false),
-    CreateBudget: async (input) => ({ ...budgets[0], ...input, id: "b-new", spent: 0, percent: 0 }),
+    CreateBudget: async (input) => ({
+      ...budgets[0],
+      ...input,
+      id: "b-new",
+      spent: 0,
+      percent: 0,
+      periodStart: "2026-12-01",
+      periodEnd: "2026-12-31",
+      isActive: true,
+    }),
+    UpdateBudget: async (id, input) => {
+      const found = budgets.find((b) => b.id === id);
+      if (found) Object.assign(found, input);
+      return found;
+    },
     DeleteBudget: async (id) => {
       const found = budgets.find((b) => b.id === id);
       if (found) found.isActive = false;
@@ -227,6 +275,111 @@ function mockBackend({ theme }) {
     RestoreBudget: async (id) => {
       const found = budgets.find((b) => b.id === id);
       if (found) found.isActive = true;
+    },
+
+    GetBills: async () => bills.map((bill) => ({ ...bill })),
+    CreateBill: async (input) => {
+      const created = {
+        id: `bill-${bills.length + 1}`,
+        ...input,
+        accountName: accounts.find((a) => a.id === input.accountId)?.name || "",
+        categoryName: categories.find((c) => c.id === input.categoryId)?.name || "",
+        isActive: true,
+        lastPaidAt: "",
+        nextDue: input.dueDate,
+        status: "upcoming",
+        createdAt: now,
+        updatedAt: now,
+      };
+      bills.push(created);
+      return created;
+    },
+    UpdateBill: async (id, input) => {
+      const found = bills.find((b) => b.id === id);
+      if (found) Object.assign(found, input, { updatedAt: now });
+      return found;
+    },
+    DeleteBill: async (id) => {
+      bills = bills.filter((b) => b.id !== id);
+    },
+    PayBill: async (id) => {
+      const bill = bills.find((b) => b.id === id);
+      if (!bill) throw new Error("bill not found");
+      if (bill.status === "paid") throw new Error("this bill is already paid for the current period");
+      transactions.unshift({
+        id: `tx-bill-${bill.id}`,
+        kind: "expense",
+        amount: bill.amount,
+        date: now,
+        accountId: bill.accountId,
+        categoryId: bill.categoryId,
+        billId: bill.id,
+        note: `Bill: ${bill.name}`,
+        createdAt: now,
+        updatedAt: now,
+      });
+      bill.lastPaidAt = now;
+      bill.status = bill.recurrence === "once" ? "paid" : "upcoming";
+      bill.nextDue = bill.recurrence === "once" ? "" : "2027-01-05";
+      return bill;
+    },
+
+    GetGoals: async () =>
+      goals
+        .filter((goal) => !goal.isArchived)
+        .map((goal) => ({ ...goal, contributions: goal.contributions.map((c) => ({ ...c })) })),
+    GetGoal: async (id) => {
+      const goal = goals.find((g) => g.id === id);
+      return { ...goal, contributions: goal.contributions.map((c) => ({ ...c })) };
+    },
+    CreateGoal: async (input) => {
+      const account = accounts.find((a) => a.id === input.accountId);
+      const created = {
+        id: `goal-${goals.length + 1}`,
+        ...input,
+        accountName: account?.name || "",
+        isArchived: false,
+        saved: 0,
+        progress: 0,
+        contributions: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      goals.push(created);
+      return { ...created, contributions: [] };
+    },
+    UpdateGoal: async (id, input) => {
+      const goal = goals.find((g) => g.id === id);
+      const account = accounts.find((a) => a.id === input.accountId);
+      Object.assign(goal, input, { accountName: account?.name || "", updatedAt: now });
+      return { ...goal, contributions: goal.contributions.map((c) => ({ ...c })) };
+    },
+    DeleteGoal: async (id) => {
+      goals = goals.filter((g) => g.id !== id);
+    },
+    AddGoalContribution: async (input) => {
+      const goal = goals.find((g) => g.id === input.goalId);
+      const account = accounts.find((a) => a.id === input.accountId);
+      goal.contributions.unshift({
+        id: `gc-${Date.now()}`,
+        goalId: goal.id,
+        amount: input.amount,
+        date: input.date,
+        accountId: input.accountId,
+        accountName: account?.name || "",
+        note: input.note || "",
+        createdAt: now,
+      });
+      goal.saved = goal.contributions.reduce((sum, c) => sum + c.amount, 0);
+      goal.progress = goal.targetAmount > 0 ? (goal.saved / goal.targetAmount) * 100 : 0;
+      return { ...goal, contributions: goal.contributions.map((c) => ({ ...c })) };
+    },
+    WithdrawGoalContribution: async (id) => {
+      const goal = goals.find((g) => g.contributions.some((c) => c.id === id));
+      goal.contributions = goal.contributions.filter((c) => c.id !== id);
+      goal.saved = goal.contributions.reduce((sum, c) => sum + c.amount, 0);
+      goal.progress = goal.targetAmount > 0 ? (goal.saved / goal.targetAmount) * 100 : 0;
+      return { ...goal, contributions: goal.contributions.map((c) => ({ ...c })) };
     },
     GetTasks: async () => tasks,
     CreateTask: async (title) => {
@@ -246,6 +399,12 @@ function mockBackend({ theme }) {
     GetCategories: async (kind) => categories.filter((c) => !kind || c.kind === kind),
     GetTransactions: async (filter = {}) => {
       let list = transactions.filter((t) => Boolean(t.deletedAt) === Boolean(filter.trash));
+      if (filter.from) list = list.filter((t) => t.date >= filter.from);
+      if (filter.to) list = list.filter((t) => t.date <= filter.to);
+      if (filter.categoryId) list = list.filter((t) => t.categoryId === filter.categoryId);
+      if (filter.kinds && filter.kinds.length) {
+        list = list.filter((t) => filter.kinds.includes(t.kind));
+      }
       if (filter.search) {
         const q = String(filter.search).toLowerCase();
         list = list.filter((t) => (t.note || "").toLowerCase().includes(q));
@@ -254,6 +413,11 @@ function mockBackend({ theme }) {
       return list.slice(0, filter.limit || 100);
     },
     GetMonthlySummary: async () => ({ start: "2026-12-01", end: "2026-12-31", income: 4200000, expense: 2860000, savings: 1340000, savingsRate: 31.9, expenseByCategory: dashboard.expenseByCategory, incomeByCategory: { "cat-salary": 3400000, "cat-freelance": 800000 } }),
+    GetAccountSummary: async () => [
+      { accountId: "acc-cash", name: "নগদ", income: 0, expense: 295000, net: -295000 },
+      { accountId: "acc-dbb", name: "Dutch-Bangla Bank", income: 4200000, expense: 1500000, net: 2700000 },
+      { accountId: "acc-bkash", name: "বিকাশ", income: 0, expense: 120000, net: -120000 },
+    ],
     CreateTransaction: async (input) => {
       const t = { id: `tx-${transactions.length + 1}`, ...input, createdAt: now, updatedAt: now };
       transactions.unshift(t);
@@ -698,6 +862,8 @@ async function run(theme) {
     ["Accounts", "finance-accounts"],
     ["Loans", "finance-loans"],
     ["Budgets", "finance-budgets"],
+    ["Bills", "finance-bills"],
+    ["Goals", "finance-goals"],
     ["Reports", "finance-reports"],
     ["Tasks", "finance-tasks"],
   ]) {
@@ -706,6 +872,12 @@ async function run(theme) {
     await shot(page, `${name}-${theme}`);
 
     if (label === "Transactions") {
+      await page.locator(".filter-search input").fill("বাজার");
+      await page.waitForTimeout(450);
+      await shot(page, `transactions-filtered-${theme}`);
+      await page.getByRole("button", { name: "Clear filters" }).click();
+      await page.waitForTimeout(350);
+
       await page.getByRole("button", { name: "New entry" }).click();
       await page.waitForTimeout(300);
       await shot(page, `entry-form-${theme}`);
@@ -778,8 +950,75 @@ async function run(theme) {
       await shot(page, `budget-form-${theme}`);
       await page.keyboard.press("Escape");
       await page.waitForTimeout(300);
+      await page
+        .locator(".budget-list .card")
+        .first()
+        .getByRole("button", { name: /Edit/ })
+        .click();
+      await page.waitForTimeout(300);
+      await shot(page, `budget-edit-${theme}`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+    }
+
+    if (label === "Bills") {
+      await page.getByRole("button", { name: "New bill" }).click();
+      await page.waitForTimeout(300);
+      await shot(page, `bill-form-${theme}`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+      await page
+        .locator(".bill-card")
+        .filter({ hasText: "Electricity" })
+        .getByRole("button", { name: "Mark paid" })
+        .click();
+      await page.waitForTimeout(500);
+      await shot(page, `bill-paid-${theme}`);
+      const toastClose = page.locator(".toast-close").first();
+      if (await toastClose.count()) {
+        await toastClose.click();
+        await page.waitForTimeout(250);
+      }
+    }
+
+    if (label === "Goals") {
+      await page.getByRole("button", { name: "New goal" }).click();
+      await page.waitForTimeout(300);
+      await shot(page, `goal-form-${theme}`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+      const firstGoal = page.locator(".goal-card").first();
+      await firstGoal.getByRole("button", { name: "Add money" }).click();
+      await page.waitForTimeout(300);
+      await shot(page, `goal-money-${theme}`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+      await firstGoal
+        .locator(".goal-history-row")
+        .first()
+        .getByRole("button", { name: "Withdraw" })
+        .click();
+      await page.waitForTimeout(300);
+      await shot(page, `goal-withdraw-confirm-${theme}`);
+      await page.locator(".modal-footer").getByRole("button", { name: "Cancel" }).click();
+      await page.waitForTimeout(300);
     }
   }
+
+  // Home is a singleton: clicking the Home menu item focuses the existing tab.
+  for (let i = 0; i < 3; i += 1) {
+    await page.locator(".topbar-actions").getByRole("button", { name: "New tab" }).click();
+    await page.getByRole("menuitem", { name: "Home", exact: true }).click();
+    await page.waitForTimeout(150);
+  }
+  await page.waitForTimeout(250);
+  const homeTabCount = await page.getByRole("tab", { name: "Home", exact: true }).count();
+  if (homeTabCount !== 1) {
+    throw new Error(`Home singleton failed: found ${homeTabCount} Home tabs`);
+  }
+  await shot(page, `home-singleton-${theme}`);
+  await page.getByRole("tab", { name: "Finance" }).click();
+  await page.waitForTimeout(300);
 
   await page.locator(".finance-sidebar").getByRole("button", { name: "Dashboard" }).click();
   await page.waitForTimeout(250);

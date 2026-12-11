@@ -234,6 +234,100 @@ func TestFutureDatedTransactionIsExcluded(t *testing.T) {
 	}
 }
 
+func TestTransactionFilters(t *testing.T) {
+	_, svc, cash, bank := setup(t)
+	ctx := context.Background()
+
+	if _, err := svc.Create(ctx, ledger.Input{
+		Kind: "expense", Amount: 45000, Date: "2026-12-05",
+		AccountID: cash, CategoryID: "cat-exp-grocery", Note: "বাজারের মাছ",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, ledger.Input{
+		Kind: "income", Amount: 6500000, Date: "2026-12-06",
+		AccountID: bank, CategoryID: "cat-inc-salary", Note: "Salary",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, ledger.Input{
+		Kind: "transfer", Amount: 100000, Date: "2026-12-07",
+		AccountID: bank, ToAccountID: cash, CategoryID: "cat-tr-own", Note: "ATM",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name   string
+		filter ledger.Filter
+		want   int
+	}{
+		{"search note", ledger.Filter{Search: "মাছ"}, 1},
+		{"search category", ledger.Filter{Search: "বাজার"}, 1},
+		{"search account", ledger.Filter{Search: "ব্যাংক"}, 2},
+		{"kind", ledger.Filter{Kinds: []string{"income"}}, 1},
+		{"category", ledger.Filter{CategoryID: "cat-exp-grocery"}, 1},
+		{"from", ledger.Filter{From: "2026-12-06"}, 2},
+		{"to", ledger.Filter{To: "2026-12-05"}, 1},
+		{"account source", ledger.Filter{AccountID: bank}, 2},
+		{"account transfer destination", ledger.Filter{AccountID: cash}, 2},
+		{"combined", ledger.Filter{AccountID: cash, Kinds: []string{"expense"}, From: "2026-12-01"}, 1},
+	}
+	for _, c := range cases {
+		got, err := svc.List(ctx, c.filter)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if len(got) != c.want {
+			t.Errorf("%s: got %d, want %d", c.name, len(got), c.want)
+		}
+	}
+}
+
+func TestAccountSummaryByMonth(t *testing.T) {
+	_, svc, cash, bank := setup(t)
+	ctx := context.Background()
+	now := time.Now()
+	today := now.Format("2006-01-02")
+
+	if _, err := svc.Create(ctx, ledger.Input{
+		Kind: "income", Amount: 300000, Date: today,
+		AccountID: cash, CategoryID: "cat-inc-salary",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, ledger.Input{
+		Kind: "expense", Amount: 120000, Date: today,
+		AccountID: cash, CategoryID: "cat-exp-food",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, ledger.Input{
+		Kind: "expense", Amount: 50000, Date: today,
+		AccountID: bank, CategoryID: "cat-exp-other",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	summary, err := svc.AccountSummary(ctx, now.Year(), now.Month())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(summary) != 2 {
+		t.Fatalf("accounts = %d, want 2", len(summary))
+	}
+	byID := map[string]ledger.AccountSummary{}
+	for _, item := range summary {
+		byID[item.AccountID] = item
+	}
+	if byID[cash].Income != 300000 || byID[cash].Expense != 120000 || byID[cash].Net != 180000 {
+		t.Errorf("cash summary = %+v", byID[cash])
+	}
+	if byID[bank].Income != 0 || byID[bank].Expense != 50000 || byID[bank].Net != -50000 {
+		t.Errorf("bank summary = %+v", byID[bank])
+	}
+}
+
 func TestCashFlowIncludesCurrentMonth(t *testing.T) {
 	_, svc, cash, _ := setup(t)
 	ctx := context.Background()

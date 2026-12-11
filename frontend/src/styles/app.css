@@ -3567,3 +3567,399 @@ textarea.text-input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---------------- Bills & reminders ---------------- */
+
+.badge.warning {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.bill-reminder {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-bottom: var(--space-3);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+.bill-reminder:hover {
+  border-color: var(--border-strong);
+}
+
+.bill-reminder:active {
+  transform: scale(0.995);
+}
+
+.bill-reminder-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: var(--radius);
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.bill-reminder-main {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+
+.bill-reminder-title {
+  font-size: var(--fs-base);
+  font-weight: 650;
+}
+
+.bill-reminder-hint {
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+
+.bill-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.bill-card {
+  display: grid;
+  gap: 10px;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.bill-card:hover {
+  border-color: var(--border-strong);
+}
+
+.bill-card.status-overdue {
+  border-color: color-mix(in srgb, var(--expense) 30%, var(--border));
+}
+
+.bill-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.bill-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bill-name {
+  font-size: var(--fs-md);
+  font-weight: 650;
+}
+
+.bill-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.bill-figures > div {
+  display: grid;
+  gap: 2px;
+}
+
+.bill-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  .bill-figures {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ---------------- Savings goals ---------------- */
+
+.goal-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.goal-card {
+  display: grid;
+  gap: 10px;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.goal-card:hover {
+  border-color: var(--border-strong);
+}
+
+.goal-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.goal-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.goal-name {
+  font-size: var(--fs-md);
+  font-weight: 650;
+}
+
+.goal-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.goal-figures > div {
+  display: grid;
+  gap: 2px;
+}
+
+.goal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.goal-history {
+  display: grid;
+  gap: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.goal-history-title {
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+
+.goal-history-row {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-history-row:last-child {
+  border-bottom: 0;
+}
+
+@media (max-width: 720px) {
+  .goal-figures {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ---------------- Dashboard loan cards & Reports ---------------- */
+
+.loan-stat-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.loan-stat-card {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+.loan-stat-card:hover {
+  border-color: var(--border-strong);
+}
+
+.loan-stat-card:active {
+  transform: scale(0.995);
+}
+
+.loan-stat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.loan-stat-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  flex: none;
+}
+
+.loan-stat-icon.income {
+  background: var(--income-soft);
+  color: var(--income);
+}
+
+.loan-stat-icon.expense {
+  background: var(--expense-soft);
+  color: var(--expense);
+}
+
+.report-table {
+  margin-top: 8px;
+}
+
+.report-loans {
+  display: grid;
+  gap: 2px;
+}
+
+.report-loan-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.report-loan-row:last-child {
+  border-bottom: 0;
+}
+
+.report-loan-row.compact {
+  padding: 6px 0;
+}
+
+.report-loan-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: var(--radius);
+}
+
+.report-loan-icon.income {
+  background: var(--income-soft);
+  color: var(--income);
+}
+
+.report-loan-icon.expense {
+  background: var(--expense-soft);
+  color: var(--expense);
+}
+
+.report-loan-main {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .loan-stat-pair {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------------- Transaction filters ---------------- */
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.filter-search {
+  display: flex;
+  flex: 1 1 220px;
+  align-items: center;
+  gap: 7px;
+  min-width: 180px;
+  height: var(--control-height);
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text-faint);
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+.filter-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus);
+}
+
+.filter-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-base);
+}
+
+.filter-field {
+  display: grid;
+  gap: 3px;
+}
+
+.filter-field > span {
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.filter-field select,
+.filter-field input {
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  outline: none;
+}
+
+.filter-field input[type="date"] {
+  width: 132px;
+}
+
+.filter-field select:focus,
+.filter-field input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus);
+}

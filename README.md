@@ -72,7 +72,16 @@ The shell follows the Serverias-inspired design language:
 - New Entry with a large expense/income switch, searchable categories and inline category
   creation. Saves show a spinner/Saving… state and a success toast; pages revalidate in
   place without remounting or losing scroll.
-- Budgets with live spend, warnings and undoable soft delete; tasks.
+- Transactions search and filters: text, category, type, account and date range, with a
+  one-click clear.
+- Bills & reminders: recurring or one-time bills, due/overdue/due-soon states, one-tap
+  mark-paid that writes exactly one ledger expense per period, and a dashboard reminder.
+- Savings goals: targets and deadlines, contributions with history, withdrawal, progress
+  bars and account links.
+- Reports: six-month income/expense trend, account-wise summary, loan position and
+  category breakdown.
+- Budgets with live spend, warnings, current-period measurement (monthly/weekly/yearly),
+  edit and undoable soft delete; tasks.
 - ৳ formatting with optional Bengali numerals.
 
 ### Notes
@@ -94,7 +103,7 @@ The shell follows the Serverias-inspired design language:
 
 | Area | Status |
 |---|---|
-| Finance ledger, trash, loans, budgets, tasks, notes, backups, settings | Real and exercised by tests |
+| Finance ledger, trash, loans, bills, goals, budgets, reports, tasks, notes, backups, settings | Real and exercised by tests |
 | Local terminal and SSH parsers | Real; unit tested |
 | SSH server operations | Implemented with `x/crypto/ssh`; needs a reachable host to verify end-to-end |
 | SFTP files | Implemented; needs a reachable host |

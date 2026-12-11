@@ -135,6 +135,14 @@ export interface CashFlowPoint {
   expense: number;
 }
 
+export interface AccountSummary {
+  accountId: string;
+  name: string;
+  income: number;
+  expense: number;
+  net: number;
+}
+
 export interface BudgetProgress {
   id: string;
   name: string;
@@ -146,7 +154,18 @@ export interface BudgetProgress {
   percent: number;
   startDate: string;
   endDate?: string;
+  periodStart: string;
+  periodEnd: string;
   isActive: boolean;
+}
+
+export interface BudgetInput {
+  name: string;
+  categoryId?: string;
+  period: string;
+  limit: number;
+  startDate: string;
+  endDate?: string;
 }
 
 export interface LoanView {
@@ -223,6 +242,81 @@ export interface Task {
   updatedAt: string;
 }
 
+export type BillStatus = "overdue" | "due_soon" | "upcoming" | "paid";
+export type BillRecurrence = "monthly" | "weekly" | "once";
+
+export interface Bill {
+  id: string;
+  name: string;
+  amount: number;
+  accountId: string;
+  accountName: string;
+  categoryId?: string;
+  categoryName?: string;
+  recurrence: BillRecurrence;
+  dueDate: string;
+  reminderDays: number;
+  isActive: boolean;
+  lastPaidAt?: string;
+  nextDue?: string;
+  status: BillStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BillInput {
+  name: string;
+  amount: number;
+  accountId: string;
+  categoryId?: string;
+  recurrence: BillRecurrence;
+  dueDate: string;
+  reminderDays: number;
+}
+
+export interface GoalContribution {
+  id: string;
+  goalId: string;
+  amount: number;
+  date: string;
+  accountId: string;
+  accountName: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface Goal {
+  id: string;
+  name: string;
+  targetAmount: number;
+  targetDate?: string;
+  accountId?: string;
+  accountName?: string;
+  monthlyContribution: number;
+  isArchived: boolean;
+  saved: number;
+  progress: number;
+  contributions: GoalContribution[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GoalInput {
+  name: string;
+  targetAmount: number;
+  targetDate?: string;
+  accountId?: string;
+  monthlyContribution: number;
+}
+
+export interface GoalContributionInput {
+  goalId: string;
+  amount: number;
+  date: string;
+  accountId: string;
+  note?: string;
+}
+
 export interface BackupInfo {
   name: string;
   path: string;
@@ -250,6 +344,8 @@ export type FinanceRoute =
   | "accounts"
   | "loans"
   | "budgets"
+  | "bills"
+  | "goals"
   | "reports"
   | "tasks";
 

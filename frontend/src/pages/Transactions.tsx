@@ -2,11 +2,27 @@ import { useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { formatDate, monthRange } from "../lib/money";
 import { toast } from "../lib/toast";
-import type { AccountView, Category, Transaction } from "../lib/types";
+import type {
+  AccountView,
+  Category,
+  Transaction,
+  TransactionKind,
+} from "../lib/types";
 import type { I18n } from "../i18n";
 import { EmptyState, Icon, Money, SkeletonRows } from "../components/ui";
 import { TxRow } from "../components/TransactionRow";
 import ConfirmDialog from "../components/ConfirmDialog";
+
+const KINDS: TransactionKind[] = [
+  "income",
+  "expense",
+  "transfer",
+  "adjustment",
+  "loan_out",
+  "loan_in",
+  "loan_repayment_in",
+  "loan_repayment_out",
+];
 
 export default function Transactions(props: {
   i18n: I18n;
@@ -19,8 +35,14 @@ export default function Transactions(props: {
 }) {
   const { t, bengaliNumerals } = props.i18n;
   const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  const initialRange = monthRange(now.getFullYear(), now.getMonth() + 1);
+  const [from, setFrom] = useState(initialRange.from);
+  const [to, setTo] = useState(initialRange.to);
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [kind, setKind] = useState<TransactionKind | "">("");
+  const [accountId, setAccountId] = useState(props.accountId ?? "");
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [accounts, setAccounts] = useState<AccountView[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -29,10 +51,26 @@ export default function Transactions(props: {
   const [pendingDelete, setPendingDelete] = useState<Transaction | null>(null);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(searchInput.trim()), 220);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
+  useEffect(() => {
+    setAccountId(props.accountId ?? "");
+  }, [props.accountId]);
+
+  useEffect(() => {
     let alive = true;
-    const { from, to } = monthRange(year, month);
     Promise.all([
-      api.getTransactions({ from, to, accountId: props.accountId, limit: 500 }),
+      api.getTransactions({
+        from: from || undefined,
+        to: to || undefined,
+        accountId: accountId || undefined,
+        categoryId: categoryId || undefined,
+        kinds: kind ? [kind] : undefined,
+        search: search || undefined,
+        limit: 500,
+      }),
       api.getAccountViews(false),
       api.getCategories(""),
     ])
@@ -52,7 +90,7 @@ export default function Transactions(props: {
     return () => {
       alive = false;
     };
-  }, [year, month, props.accountId, props.refreshKey]);
+  }, [from, to, search, categoryId, kind, accountId, props.refreshKey]);
 
   const categoriesByID = useMemo(() => {
     const map: Record<string, Category> = {};
@@ -87,9 +125,23 @@ export default function Transactions(props: {
   }, [transactions]);
 
   function shiftMonth(delta: number) {
-    const d = new Date(year, month - 1 + delta, 1);
-    setYear(d.getFullYear());
-    setMonth(d.getMonth() + 1);
+    const base = from ? new Date(`${from}T00:00:00`) : new Date();
+    const d = new Date(base.getFullYear(), base.getMonth() + delta, 1);
+    const range = monthRange(d.getFullYear(), d.getMonth() + 1);
+    setFrom(range.from);
+    setTo(range.to);
+  }
+
+  function clearFilters() {
+    setSearchInput("");
+    setSearch("");
+    setCategoryId("");
+    setKind("");
+    setAccountId("");
+    props.onClearAccount();
+    const range = monthRange(now.getFullYear(), now.getMonth() + 1);
+    setFrom(range.from);
+    setTo(range.to);
   }
 
   async function remove(tx: Transaction) {
@@ -112,27 +164,17 @@ export default function Transactions(props: {
     });
   }
 
-  const monthLabel = formatDate(
-    `${year}-${String(month).padStart(2, "0")}-01`,
-    bengaliNumerals,
-  )
-    .split(" ")
-    .slice(1)
-    .join(" ");
+  const monthLabel = from
+    ? formatDate(from, bengaliNumerals).split(" ").slice(1).join(" ")
+    : t("common.all");
+  const hasFilters = Boolean(search || categoryId || kind || accountId);
 
   return (
     <>
       <header className="page-header">
         <div>
           <h1 className="page-title">{t("transactions.title")}</h1>
-          {props.accountId && (
-            <p className="page-subtitle">
-              {accountsByID[props.accountId] ?? ""}{" "}
-              <button className="btn secondary small" onClick={props.onClearAccount}>
-                {t("common.all")}
-              </button>
-            </p>
-          )}
+          <p className="page-subtitle">{t("transactions.subtitle")}</p>
         </div>
         <div className="page-actions">
           <div className="month-nav">
@@ -155,6 +197,65 @@ export default function Transactions(props: {
           {error === "backend_unavailable" ? t("common.backendUnavailable") : error}
         </div>
       )}
+
+      <div className="filter-bar">
+        <label className="filter-search">
+          <Icon name="search" size={14} />
+          <input
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder={t("transactions.searchPlaceholder")}
+            aria-label={t("common.search")}
+          />
+        </label>
+        <label className="filter-field">
+          <span>{t("common.category")}</span>
+          <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+            <option value="">{t("common.all")}</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="filter-field">
+          <span>{t("transactions.kind")}</span>
+          <select
+            value={kind}
+            onChange={(e) => setKind(e.target.value as TransactionKind | "")}
+          >
+            <option value="">{t("transactions.allTypes")}</option>
+            {KINDS.map((item) => (
+              <option key={item} value={item}>
+                {t(`transactions.${item}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="filter-field">
+          <span>{t("common.account")}</span>
+          <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+            <option value="">{t("common.all")}</option>
+            {accounts.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="filter-field">
+          <span>{t("transactions.from")}</span>
+          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+        </label>
+        <label className="filter-field">
+          <span>{t("transactions.to")}</span>
+          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+        </label>
+        <button className="btn ghost small" onClick={clearFilters}>
+          <Icon name="close" size={13} /> {t("transactions.clearFilters")}
+        </button>
+      </div>
 
       <div className="summary-strip">
         <span>
@@ -184,10 +285,17 @@ export default function Transactions(props: {
       ) : groups.length === 0 ? (
         <EmptyState
           title={t("transactions.empty")}
+          hint={hasFilters ? t("transactions.emptyFiltered") : undefined}
           action={
-            <button className="btn primary" onClick={props.onNew}>
-              {t("transactions.new")}
-            </button>
+            hasFilters ? (
+              <button className="btn secondary" onClick={clearFilters}>
+                {t("transactions.clearFilters")}
+              </button>
+            ) : (
+              <button className="btn primary" onClick={props.onNew}>
+                {t("transactions.new")}
+              </button>
+            )
           }
         />
       ) : (
