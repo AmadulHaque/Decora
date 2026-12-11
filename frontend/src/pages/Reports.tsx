@@ -84,7 +84,9 @@ export default function Reports(props: { i18n: I18n; refreshKey: number }) {
   const maxExpense = expenseRows[0]?.[1] ?? 0;
   const maxFlow = Math.max(1, ...cashflow.flatMap((point) => [point.income, point.expense]));
 
-  const activeLoans = loans.filter((loan) => loan.status !== "written_off");
+  const activeLoans = loans.filter(
+    (loan) => loan.status !== "written_off" && loan.remaining > 0,
+  );
   const receivableLoans = activeLoans.filter(
     (loan) => loan.direction === "receivable" && loan.remaining > 0,
   );

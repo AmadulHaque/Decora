@@ -27,7 +27,9 @@ Go (Wails bindings)
   internal/databases      saved DB connections
   internal/dbstudio       PostgreSQL/MySQL/SQLite queries, CSV, roles
   internal/notes          markdown pages
-  internal/budgets        budgets + live spend (soft delete)
+  internal/budgets        budgets + live spend (soft delete, current period)
+  internal/bills          recurring bills, due states, mark-paid ledger entry
+  internal/goals          savings goals and contribution history
   internal/loans          people, loans, repayments, write-off, ledger sync
   internal/tasks          small task list
 ```
@@ -73,6 +75,13 @@ Theme is persisted in settings and mirrored to `localStorage` so the inline boot
 Phases 1–5 were merged into `main` and pushed. Phase 6 deliberately stays on its feature
 branch until the owner reviews the screenshots and the real-app check.
 
+7. **Finance completeness follow-up** — Trash moved to the bottom below Reports; Home is a
+   singleton tab with duplicate restoration collapsed; Bills & reminders with one-paid
+   guard and dashboard reminders; Savings goals with contributions/withdrawals; current-
+   period monthly/weekly/yearly budgets with edit; Reports trend, account-wise and loan
+   summaries; Dashboard loan cards; transaction search/filters. Also on
+   `feature/finance-delete-trash-loans-smoothness`, one commit per item, not merged.
+
 ## Real and tested
 
 - Finance ledger, cash-flow series, budgets, tasks, notes, settings, backups.
@@ -81,6 +90,14 @@ branch until the owner reviews the screenshots and the real-app check.
 - Loans — people search/create, atomic loan + ledger entry creation, instalment
   repayments with ledger sync, write-off, and guarded soft delete.
 - Account delete guard (no transactions allowed), archive balance warning, edit/unarchive.
+- Bills: due/overdue/due-soon/paid states, CRUD, and mark-paid that refuses a second
+  payment for the same period (tested).
+- Goals: target/deadline CRUD, contribution history, withdrawal and progress (tested).
+- Budgets: current calendar period for monthly/weekly/yearly, period ranges returned to
+  the UI and edit support (tested).
+- Reports: six-month trend, per-account monthly income/expense/net, loan summary.
+- Transactions: search by note/category/account, kind, category, account, and date range
+  (tested).
 - SQLite and markdown helpers, remote overview parsers, local terminal cwd persistence.
 - Settings persistence, theme cache, app name/icon application, confirm-quit modal.
 - Screenshot harness injects a fake `window.go.main.App` with realistic data; it never
@@ -126,7 +143,7 @@ cd frontend && npm run build
 cd frontend && node scripts/screenshots.mjs final
 ```
 
-`docs/screenshots/finance-2026-12-11` contains the phase 6 screens in light and dark.
+`docs/screenshots/finance-2026-12-11` contains the finance captures in light and dark.
 `docs/screenshots/final` contains the phase 5 capture set.
 
 ## Known limitations / next steps
@@ -134,6 +151,8 @@ cd frontend && node scripts/screenshots.mjs final
 - Live SSH/SFTP/PostgreSQL/MySQL integration tests against disposable containers.
 - A PTY-backed terminal with streaming output instead of command-per-exec.
 - Notes: block handles, nested pages UI, backlinks, full-text search.
+- Goals are earmarked savings: contributions and withdrawals update the goal and its
+  history but do not create ledger transactions.
 - Restore picker and backup retention controls.
 - Optional encryption-at-rest or OS keychain for secrets.
 - Code-splitting the frontend bundle (Vite warns about a single >500 kB chunk).
