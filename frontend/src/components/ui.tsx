@@ -1,6 +1,46 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { formatMoney } from "../lib/money";
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function reducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+  );
+}
+
+/**
+ * Delays unmounting a modal until its exit animation has played. Pass the
+ * returned `close` to both the Modal and any action that dismisses it.
+ */
+export function useAnimatedClose(onClose: () => void) {
+  const [closing, setClosing] = useState(false);
+  const timer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+    },
+    [],
+  );
+  const close = useCallback(
+    (after?: () => void) => {
+      if (timer.current !== null) return;
+      setClosing(true);
+      timer.current = window.setTimeout(
+        () => {
+          timer.current = null;
+          (after ?? onClose)();
+        },
+        reducedMotion() ? 0 : 180,
+      );
+    },
+    [onClose],
+  );
+  return { closing, close };
+}
 
 export function Card(props: {
   className?: string;
@@ -48,38 +88,113 @@ export function Modal(props: {
   footer?: ReactNode;
   wide?: boolean;
   className?: string;
+  closing?: boolean;
+  danger?: boolean;
 }) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeRef = useRef(props.onClose);
+  closeRef.current = props.onClose;
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") props.onClose();
-    };
+    const previous = document.activeElement as HTMLElement | null;
+    const dialog = dialogRef.current;
+
+    if (dialog && !dialog.contains(document.activeElement)) {
+      const first = dialog.querySelector<HTMLElement>(FOCUSABLE);
+      (first ?? dialog).focus();
+    }
+
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        closeRef.current();
+        return;
+      }
+      if (e.key !== "Tab" || !dialog) return;
+      const focusables = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (el) => !el.hasAttribute("disabled") && el.offsetParent !== null,
+      );
+      if (focusables.length === 0) {
+        e.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [props.onClose]);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      previous?.focus?.();
+    };
+  }, []);
 
   return (
     <div
-      className="modal-overlay"
+      className={`modal-overlay ${props.closing ? "closing" : ""}`}
       role="presentation"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) props.onClose();
       }}
     >
       <div
-        className={`modal ${props.wide ? "wide" : ""} ${props.className ?? ""}`}
+        ref={dialogRef}
+        className={`modal ${props.wide ? "wide" : ""} ${props.danger ? "danger" : ""} ${
+          props.closing ? "closing" : ""
+        } ${props.className ?? ""}`}
         role="dialog"
         aria-modal="true"
         aria-label={props.title}
+        tabIndex={-1}
       >
         <header className="modal-header">
           <h2>{props.title}</h2>
-          <button className="icon-button" onClick={props.onClose} aria-label="Close">
+          <button className="icon-button" onClick={() => props.onClose()} aria-label="Close">
             <Icon name="close" size={16} />
           </button>
         </header>
         <div className="modal-body">{props.children}</div>
         {props.footer && <footer className="modal-footer">{props.footer}</footer>}
       </div>
+    </div>
+  );
+}
+
+export function Skeleton(props: {
+  width?: number | string;
+  height?: number;
+  className?: string;
+}) {
+  return (
+    <span
+      className={`skeleton ${props.className ?? ""}`}
+      style={{ width: props.width ?? "100%", height: props.height ?? 12 }}
+    />
+  );
+}
+
+export function SkeletonRows(props: { rows?: number; className?: string }) {
+  const rows = props.rows ?? 4;
+  return (
+    <div className={`skeleton-rows ${props.className ?? ""}`} aria-hidden="true">
+      {Array.from({ length: rows }, (_, index) => (
+        <div className="skeleton-row" key={index}>
+          <Skeleton width={28} height={28} className="skeleton-avatar" />
+          <div className="skeleton-lines">
+            <Skeleton width={`${70 - (index % 3) * 8}%`} height={11} />
+            <Skeleton width={`${40 + (index % 2) * 12}%`} height={9} />
+          </div>
+          <Skeleton width={64} height={11} />
+        </div>
+      ))}
     </div>
   );
 }

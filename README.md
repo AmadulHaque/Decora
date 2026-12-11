@@ -59,9 +59,20 @@ The shell follows the Serverias-inspired design language:
 ### Finance
 
 - Dashboard with command search (`⌘K` / `Ctrl+K`), refresh, four stat cards, savings
-  progress, six-month cash-flow chart, recent transactions, accounts and budgets.
-- Existing ledger screens unchanged: transactions, accounts, reports.
-- Budgets with live spend and warnings; tasks; read-only loans summary.
+  progress, six-month cash-flow chart, recent transactions with row actions, accounts and
+  budgets.
+- Transactions with in-app delete confirmation, edit, undo toast and a Trash page with
+  select-all, restore and permanent bulk purge. Loan-linked repayments are handled
+  explicitly, never by a silent cascade.
+- Accounts: create, edit, archive with a non-zero balance warning, unarchive and delete
+  only when the account has no transactions.
+- Loans: people search/create, money lent or borrowed, instalment repayments with dates
+  and amounts, write-off, and guarded soft delete. Loan and repayment entries write the
+  ledger atomically.
+- New Entry with a large expense/income switch, searchable categories and inline category
+  creation. Saves show a spinner/Saving… state and a success toast; pages revalidate in
+  place without remounting or losing scroll.
+- Budgets with live spend, warnings and undoable soft delete; tasks.
 - ৳ formatting with optional Bengali numerals.
 
 ### Notes
@@ -83,13 +94,12 @@ The shell follows the Serverias-inspired design language:
 
 | Area | Status |
 |---|---|
-| Finance ledger, budgets, tasks, notes, backups, settings | Real and exercised by tests |
+| Finance ledger, trash, loans, budgets, tasks, notes, backups, settings | Real and exercised by tests |
 | Local terminal and SSH parsers | Real; unit tested |
 | SSH server operations | Implemented with `x/crypto/ssh`; needs a reachable host to verify end-to-end |
 | SFTP files | Implemented; needs a reachable host |
 | SQLite database workspace | Real and end-to-end tested |
 | PostgreSQL / MySQL workspace and SSH tunnels | Implemented; needs live servers to verify |
-| Loans page | Read-only existing loan data; loan creation UI is pending |
 | Settings → Restore | Manual restore documented; automatic picker is pending |
 | PIN lock / database encryption | Not shipped |
 | Automatic update feed | Not shipped |

@@ -3,14 +3,25 @@ import type { FormEvent } from "react";
 import type { I18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { parseAmount } from "../lib/money";
+import { toast } from "../lib/toast";
 import type { BudgetProgress, Category } from "../lib/types";
-import { EmptyState, Icon, Modal, Money, Progress } from "../components/ui";
+import {
+  EmptyState,
+  Icon,
+  Modal,
+  Money,
+  Progress,
+  SkeletonRows,
+  Spinner,
+  useAnimatedClose,
+} from "../components/ui";
+import ConfirmDialog from "../components/ConfirmDialog";
 
 const PERIODS = [
-  { value: "monthly", label: "Monthly" },
-  { value: "weekly", label: "Weekly" },
-  { value: "yearly", label: "Yearly" },
-  { value: "custom", label: "Custom range" },
+  { value: "monthly", key: "budgets.period.monthly" },
+  { value: "weekly", key: "budgets.period.weekly" },
+  { value: "yearly", key: "budgets.period.yearly" },
+  { value: "custom", key: "budgets.period.custom" },
 ];
 
 function firstOfMonth(): string {
@@ -19,35 +30,57 @@ function firstOfMonth(): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`;
 }
 
-export default function Budgets(props: { i18n: I18n }) {
+export default function Budgets(props: {
+  i18n: I18n;
+  refreshKey: number;
+  onChanged: () => void;
+}) {
   const { t, bengaliNumerals } = props.i18n;
   const [budgets, setBudgets] = useState<BudgetProgress[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [formOpen, setFormOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<BudgetProgress | null>(null);
 
-  function reload() {
+  useEffect(() => {
+    let alive = true;
     Promise.all([api.getBudgets(), api.getCategories("expense")])
       .then(([list, cats]) => {
+        if (!alive) return;
         setBudgets(list);
         setCategories(cats);
         setError("");
       })
-      .catch((e) => setError(errorMessage(e)))
-      .finally(() => setLoading(false));
-  }
-
-  useEffect(reload, []);
+      .catch((e) => {
+        if (alive) setError(errorMessage(e));
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [props.refreshKey]);
 
   async function remove(budget: BudgetProgress) {
-    if (!window.confirm(`Delete the “${budget.name}” budget?`)) return;
-    try {
-      await api.deleteBudget(budget.id);
-      setBudgets((prev) => prev.filter((b) => b.id !== budget.id));
-    } catch (e) {
-      setError(errorMessage(e));
-    }
+    await api.deleteBudget(budget.id);
+    setBudgets((prev) => prev.filter((b) => b.id !== budget.id));
+    props.onChanged();
+    toast(t("budgets.deleted"), {
+      action: {
+        label: t("common.undo"),
+        onClick: () => {
+          api
+            .restoreBudget(budget.id)
+            .then(() => {
+              toast(t("budgets.restored"));
+              props.onChanged();
+            })
+            .catch((e) => toast(errorMessage(e), { tone: "error" }));
+        },
+      },
+    });
   }
 
   return (
@@ -55,11 +88,11 @@ export default function Budgets(props: { i18n: I18n }) {
       <header className="page-header">
         <div>
           <h1 className="page-title">{t("nav.budgets")}</h1>
-          <p className="page-subtitle">Monthly limits with live progress from the ledger.</p>
+          <p className="page-subtitle">{t("budgets.subtitle")}</p>
         </div>
         <div className="page-actions">
           <button className="btn primary" onClick={() => setFormOpen(true)}>
-            <Icon name="plus" size={14} /> New budget
+            <Icon name="plus" size={14} /> {t("budgets.new")}
           </button>
         </div>
       </header>
@@ -70,16 +103,18 @@ export default function Budgets(props: { i18n: I18n }) {
         </div>
       )}
 
-      {loading ? (
-        <p className="loading-line">{t("common.loading")}</p>
+      {loading && budgets.length === 0 ? (
+        <div className="card">
+          <SkeletonRows rows={4} />
+        </div>
       ) : budgets.length === 0 ? (
         <EmptyState
-          title="No budgets yet"
-          hint="Set a monthly limit for a category and watch the progress bar fill as you spend."
+          title={t("budgets.empty")}
+          hint={t("budgets.emptyHint")}
           mark={<Icon name="chart" size={20} />}
           action={
             <button className="btn primary" onClick={() => setFormOpen(true)}>
-              New budget
+              {t("budgets.new")}
             </button>
           }
         />
@@ -91,7 +126,7 @@ export default function Budgets(props: { i18n: I18n }) {
                 <div>
                   <div style={{ fontWeight: 600 }}>{budget.name}</div>
                   <div className="row-meta">
-                    {budget.categoryName || "All categories"} · {budget.period} ·{" "}
+                    {budget.categoryName || t("budgets.allCategories")} · {budget.period} ·{" "}
                     {Math.round(budget.percent)}%
                   </div>
                 </div>
@@ -101,9 +136,10 @@ export default function Budgets(props: { i18n: I18n }) {
                     <Money amount={budget.limit} bengali={bengaliNumerals} />
                   </span>
                   <button
-                    className="icon-button"
-                    title="Delete budget"
-                    onClick={() => void remove(budget)}
+                    className="icon-button small danger"
+                    title={t("common.delete")}
+                    aria-label={`${t("common.delete")} ${budget.name}`}
+                    onClick={() => setPendingDelete(budget)}
                   >
                     <Icon name="trash" size={15} />
                   </button>
@@ -120,13 +156,25 @@ export default function Budgets(props: { i18n: I18n }) {
 
       {formOpen && (
         <BudgetForm
+          i18n={props.i18n}
           categories={categories}
           bengaliNumerals={bengaliNumerals}
           onClose={() => setFormOpen(false)}
           onSaved={() => {
             setFormOpen(false);
-            reload();
+            props.onChanged();
           }}
+        />
+      )}
+
+      {pendingDelete && (
+        <ConfirmDialog
+          title={t("budgets.deleteTitle")}
+          message={t("budgets.deleteBody")}
+          confirmLabel={t("common.delete")}
+          danger
+          onConfirm={() => remove(pendingDelete)}
+          onClose={() => setPendingDelete(null)}
         />
       )}
     </>
@@ -134,11 +182,14 @@ export default function Budgets(props: { i18n: I18n }) {
 }
 
 function BudgetForm(props: {
+  i18n: I18n;
   categories: Category[];
   bengaliNumerals: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { t } = props.i18n;
+  const { closing, close } = useAnimatedClose(props.onClose);
   const [name, setName] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [period, setPeriod] = useState("monthly");
@@ -156,16 +207,16 @@ function BudgetForm(props: {
     e.preventDefault();
     setError("");
     if (!name.trim()) {
-      setError("Budget name is required.");
+      setError(t("budgets.nameRequired"));
       return;
     }
     const poisha = parseAmount(limit);
     if (!Number.isFinite(poisha) || poisha <= 0) {
-      setError("Limit must be a positive amount.");
+      setError(t("budgets.limitInvalid"));
       return;
     }
     if (needsEnd && !endDate) {
-      setError("End date is required for a custom range.");
+      setError(t("budgets.endRequired"));
       return;
     }
     setSaving(true);
@@ -178,25 +229,27 @@ function BudgetForm(props: {
         startDate,
         endDate: needsEnd && endDate ? endDate : undefined,
       });
-      props.onSaved();
+      toast(t("budgets.created"));
+      close(props.onSaved);
     } catch (err) {
       setError(errorMessage(err));
-    } finally {
       setSaving(false);
     }
   }
 
   return (
     <Modal
-      title="New budget"
-      onClose={props.onClose}
+      title={t("budgets.new")}
+      onClose={close}
+      closing={closing}
       footer={
         <>
-          <button className="btn secondary" type="button" onClick={props.onClose}>
-            Cancel
+          <button className="btn secondary" type="button" onClick={() => close()}>
+            {t("common.cancel")}
           </button>
           <button className="btn primary" type="submit" form="budget-form" disabled={saving}>
-            {saving ? "Saving…" : "Create budget"}
+            {saving && <Spinner size={13} />}
+            {saving ? t("common.saving") : t("budgets.create")}
           </button>
         </>
       }
@@ -204,18 +257,13 @@ function BudgetForm(props: {
       <form id="budget-form" className="form-grid" onSubmit={submit}>
         <div className="form-row">
           <label className="field">
-            <span>Name</span>
-            <input
-              autoFocus
-              placeholder="Groceries"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
+            <span>{t("budgets.name")}</span>
+            <input autoFocus placeholder="Groceries" value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <label className="field">
-            <span>Category</span>
+            <span>{t("budgets.category")}</span>
             <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-              <option value="">All categories</option>
+              <option value="">{t("budgets.allCategories")}</option>
               {props.categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -227,17 +275,20 @@ function BudgetForm(props: {
 
         <div className="form-row">
           <label className="field">
-            <span>Period</span>
+            <span>{t("budgets.period")}</span>
             <select value={period} onChange={(e) => setPeriod(e.target.value)}>
               {PERIODS.map((p) => (
                 <option key={p.value} value={p.value}>
-                  {p.label}
+                  {t(p.key)}
                 </option>
               ))}
             </select>
           </label>
           <label className="field">
-            <span>Limit {limitPreview > 0 ? `· ৳ ${(limitPreview / 100).toFixed(0)}` : ""}</span>
+            <span>
+              {t("budgets.limit")}{" "}
+              {limitPreview > 0 ? `· ৳ ${(limitPreview / 100).toFixed(0)}` : ""}
+            </span>
             <input
               inputMode="decimal"
               placeholder="8000"
@@ -249,19 +300,19 @@ function BudgetForm(props: {
 
         <div className="form-row">
           <label className="field">
-            <span>Start date</span>
+            <span>{t("budgets.startDate")}</span>
             <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
           </label>
           {needsEnd ? (
             <label className="field">
-              <span>End date</span>
+              <span>{t("budgets.endDate")}</span>
               <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
             </label>
           ) : (
             <div className="field">
-              <span>End date</span>
+              <span>{t("budgets.endDate")}</span>
               <div className="form-note" style={{ lineHeight: "30px" }}>
-                Calculated automatically from the period.
+                {t("budgets.autoEnd")}
               </div>
             </div>
           )}

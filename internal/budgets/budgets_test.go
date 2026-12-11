@@ -61,6 +61,15 @@ func TestBudgetProgress(t *testing.T) {
 	if err := svc.Delete(ctx, created.ID); err != nil {
 		t.Fatal(err)
 	}
+	if list, _ := svc.List(ctx); len(list) != 0 {
+		t.Errorf("soft-deleted budget still listed: %d", len(list))
+	}
+	if err := svc.Restore(ctx, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := svc.List(ctx); len(list) != 1 {
+		t.Errorf("restored budget not listed: %d", len(list))
+	}
 }
 
 func TestBudgetValidation(t *testing.T) {

@@ -8,6 +8,7 @@ import type {
   ServerRecord,
   SettingsMap,
   ShellTab,
+  Transaction,
   TransactionKind,
 } from "./lib/types";
 import {
@@ -21,6 +22,7 @@ import TabBar, { type NewTabItem } from "./components/TabBar";
 import SettingsModal from "./components/SettingsModal";
 import TransactionForm from "./components/TransactionForm";
 import { Modal } from "./components/ui";
+import ToastHost from "./components/ToastHost";
 import { applyBrand, onConfirmQuit } from "./lib/brand";
 import Home from "./pages/Home";
 import FinanceTab from "./pages/FinanceTab";
@@ -48,6 +50,7 @@ export default function App() {
   const [accountFilter, setAccountFilter] = useState<string | undefined>();
   const [refreshKey, setRefreshKey] = useState(0);
   const [txKind, setTxKind] = useState<TransactionKind | null>(null);
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirmQuitOpen, setConfirmQuitOpen] = useState(false);
 
@@ -150,6 +153,21 @@ export default function App() {
   useEffect(() => onConfirmQuit(() => setConfirmQuitOpen(true)), []);
 
   const bump = useCallback(() => setRefreshKey((k) => k + 1), []);
+
+  const openNewTransaction = useCallback((kind: TransactionKind) => {
+    setEditingTx(null);
+    setTxKind(kind);
+  }, []);
+
+  const openEditTransaction = useCallback((tx: Transaction) => {
+    setEditingTx(tx);
+    setTxKind(tx.kind);
+  }, []);
+
+  const closeTransactionForm = useCallback(() => {
+    setTxKind(null);
+    setEditingTx(null);
+  }, []);
 
   const changeSetting = useCallback(async (key: string, value: string) => {
     await api.setSetting(key, value);
@@ -298,7 +316,7 @@ export default function App() {
             databases={databases}
             notes={notes}
             onOpenFinance={openFinance}
-            onNewTransaction={() => setTxKind("expense")}
+            onNewTransaction={() => openNewTransaction("expense")}
             onOpenServer={(server) => openServiceTab("server", server.id, server.name)}
             onOpenLocal={() => openServiceTab("server", "local", "Local terminal")}
             onOpenDatabase={(db) => openServiceTab("database", db.id, db.name)}
@@ -315,7 +333,8 @@ export default function App() {
             accountId={accountFilter}
             onClearAccount={() => setAccountFilter(undefined)}
             onOpenAccount={openAccount}
-            onNewTransaction={(kind) => setTxKind(kind)}
+            onNewTransaction={(kind) => openNewTransaction(kind)}
+            onEditTransaction={openEditTransaction}
             onChanged={bump}
             onSettings={() => setSettingsOpen(true)}
           />
@@ -347,13 +366,14 @@ export default function App() {
         />
       )}
 
-      {txKind && (
+      {(txKind || editingTx) && (
         <TransactionForm
-          initialKind={txKind}
+          initialKind={txKind ?? editingTx?.kind ?? "expense"}
+          initial={editingTx ?? undefined}
           i18n={i18n}
-          onClose={() => setTxKind(null)}
+          onClose={closeTransactionForm}
           onSaved={() => {
-            setTxKind(null);
+            closeTransactionForm();
             bump();
           }}
         />
@@ -385,6 +405,8 @@ export default function App() {
           </p>
         </Modal>
       )}
+
+      <ToastHost />
     </div>
   );
 }

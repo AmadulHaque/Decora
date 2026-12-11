@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { I18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { formatDate } from "../lib/money";
+import { toast } from "../lib/toast";
 import type {
   BudgetProgress,
   CashFlowPoint,
@@ -10,11 +11,16 @@ import type {
   FinanceRoute,
   Transaction,
 } from "../lib/types";
-import { Icon, Money, Progress } from "../components/ui";
+import { Icon, Money, Progress, SkeletonRows } from "../components/ui";
+import ConfirmDialog from "../components/ConfirmDialog";
+import { txSign } from "../components/TransactionRow";
 import CommandPalette from "../components/CommandPalette";
 
 export default function Dashboard(props: {
   i18n: I18n;
+  refreshKey: number;
+  onEditTransaction: (tx: Transaction) => void;
+  onChanged: () => void;
   onNewTransaction: () => void;
   onNavigate: (route: FinanceRoute) => void;
   onOpenAccount: (id: string) => void;
@@ -28,9 +34,10 @@ export default function Dashboard(props: {
   const [tick, setTick] = useState(0);
   const [loading, setLoading] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<Transaction | null>(null);
 
   useEffect(() => {
-    setLoading(true);
+    let alive = true;
     Promise.all([
       api.getDashboard(),
       api.getCashFlow(6),
@@ -38,15 +45,23 @@ export default function Dashboard(props: {
       api.getCategories(""),
     ])
       .then(([dashboard, flow, budgetList, cats]) => {
+        if (!alive) return;
         setData(dashboard);
         setCashflow(flow);
         setBudgets(budgetList);
         setCategories(cats);
         setError("");
       })
-      .catch((e) => setError(errorMessage(e)))
-      .finally(() => setLoading(false));
-  }, [tick]);
+      .catch((e) => {
+        if (alive) setError(errorMessage(e));
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [tick, props.refreshKey]);
 
   const openPalette = useCallback(() => setPaletteOpen(true), []);
 
@@ -72,6 +87,28 @@ export default function Dashboard(props: {
     for (const a of data?.accounts ?? []) map[a.id] = a.name;
     return map;
   }, [data]);
+
+  async function remove(tx: Transaction) {
+    await api.deleteTransaction(tx.id);
+    setData((prev) =>
+      prev ? { ...prev, recent: prev.recent.filter((item) => item.id !== tx.id) } : prev,
+    );
+    props.onChanged();
+    toast(t("transactions.deleted"), {
+      action: {
+        label: t("common.undo"),
+        onClick: () => {
+          api
+            .restoreTransaction(tx.id)
+            .then(() => {
+              toast(t("transactions.restored"));
+              props.onChanged();
+            })
+            .catch((e) => toast(errorMessage(e), { tone: "error" }));
+        },
+      },
+    });
+  }
 
   if (error) {
     return (
@@ -121,7 +158,9 @@ export default function Dashboard(props: {
       </div>
 
       {!data ? (
-        <p className="loading-line">{t("common.loading")}</p>
+        <div className="card">
+          <SkeletonRows rows={6} />
+        </div>
       ) : (
         <>
           <div className="stat-grid">
@@ -228,12 +267,13 @@ export default function Dashboard(props: {
                     <th>Description</th>
                     <th>Account</th>
                     <th className="num">Amount</th>
+                    <th className="actions-col" aria-label="Actions" />
                   </tr>
                 </thead>
                 <tbody>
                   {data.recent.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="table-empty">
+                      <td colSpan={5} className="table-empty">
                         No transactions yet. Add your first entry.
                       </td>
                     </tr>
@@ -265,6 +305,28 @@ export default function Dashboard(props: {
                                 showSign
                               />
                             )}
+                          </td>
+                          <td className="actions-col">
+                            <div className="row-actions">
+                              {!tx.loanId && (
+                                <button
+                                  className="icon-button small"
+                                  title={t("common.edit")}
+                                  aria-label={t("common.edit")}
+                                  onClick={() => props.onEditTransaction(tx)}
+                                >
+                                  <Icon name="edit" size={14} />
+                                </button>
+                              )}
+                              <button
+                                className="icon-button small danger"
+                                title={t("common.delete")}
+                                aria-label={t("common.delete")}
+                                onClick={() => setPendingDelete(tx)}
+                              >
+                                <Icon name="trash" size={14} />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -348,6 +410,18 @@ export default function Dashboard(props: {
         </>
       )}
 
+      {pendingDelete && (
+        <ConfirmDialog
+          title={t("transactions.deleteTitle")}
+          message={t("transactions.deleteBody")}
+          warning={pendingDelete.loanId ? t("transactions.loanDeleteWarning") : undefined}
+          confirmLabel={t("common.delete")}
+          danger
+          onConfirm={() => remove(pendingDelete)}
+          onClose={() => setPendingDelete(null)}
+        />
+      )}
+
       {paletteOpen && (
         <CommandPalette
           i18n={props.i18n}
@@ -360,60 +434,3 @@ export default function Dashboard(props: {
   );
 }
 
-export function txSign(tx: Transaction): 1 | -1 | 0 {
-  if (tx.kind === "income" || tx.kind === "loan_in" || tx.kind === "loan_repayment_in") return 1;
-  if (
-    tx.kind === "expense" ||
-    tx.kind === "loan_out" ||
-    tx.kind === "loan_repayment_out"
-  )
-    return -1;
-  if (tx.kind === "adjustment") return tx.direction === "in" ? 1 : -1;
-  return 0;
-}
-
-export function TxRow(props: {
-  tx: Transaction;
-  category?: Category;
-  accountName: string;
-  toAccountName?: string;
-  i18n: I18n;
-  onDelete?: () => void;
-}) {
-  const { t, bengaliNumerals } = props.i18n;
-  const { tx } = props;
-  const sign = txSign(tx);
-  const label = props.category?.name ?? t(`transactions.${tx.kind}`) ?? tx.kind;
-
-  return (
-    <div className="tx-row">
-      <div className="tx-icon" aria-hidden="true">
-        {props.category?.name?.charAt(0) ?? "৳"}
-      </div>
-      <div className="tx-main">
-        <div className="tx-title">
-          {label}
-          {tx.note ? ` — ${tx.note}` : ""}
-        </div>
-        <div className="tx-meta">
-          {formatDate(tx.date, bengaliNumerals)} • {props.accountName}
-          {tx.toAccountId ? ` → ${props.toAccountName ?? ""}` : ""}
-        </div>
-      </div>
-      <div
-        className={`tx-amount ${sign > 0 ? "amount-positive" : sign < 0 ? "amount-negative" : ""}`}
-      >
-        {sign === 0 ? (
-          <Money amount={tx.amount} bengali={bengaliNumerals} />
-        ) : (
-          <Money amount={sign * tx.amount} bengali={bengaliNumerals} showSign />
-        )}
-      </div>
-      {props.onDelete && (
-        <button className="icon-button" aria-label={t("common.delete")} onClick={props.onDelete}>
-          <Icon name="close" size={14} />
-        </button>
-      )}
-    </div>
-  );
-}
