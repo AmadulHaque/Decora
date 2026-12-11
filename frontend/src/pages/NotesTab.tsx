@@ -5,6 +5,8 @@ import { renderMarkdown } from "../lib/markdown";
 import { formatDate } from "../lib/money";
 import type { Note, NoteMeta } from "../lib/types";
 import { EmptyState, Icon, Spinner } from "../components/ui";
+import ConfirmDialog from "../components/ConfirmDialog";
+import { toast } from "../lib/toast";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -22,6 +24,7 @@ export default function NotesTab(props: {
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState("");
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -108,16 +111,12 @@ export default function NotesTab(props: {
     }
   }
 
-  async function removeNote() {
+  async function deleteNote() {
     if (!note) return;
-    if (!window.confirm(`Delete “${note.title || "Untitled"}”?`)) return;
-    try {
-      await api.deleteNote(note.id);
-      props.onDataChanged();
-      props.onSelect("");
-    } catch (e) {
-      setError(errorMessage(e));
-    }
+    await api.deleteNote(note.id);
+    toast(`Deleted “${note.title || "Untitled"}”`);
+    props.onDataChanged();
+    props.onSelect("");
   }
 
   function update(patch: Partial<Pick<Note, "title" | "content">>) {
@@ -245,7 +244,12 @@ export default function NotesTab(props: {
                   Preview
                 </button>
               </div>
-              <button className="icon-button" title="Delete page" onClick={removeNote}>
+              <button
+                className="icon-button"
+                title="Delete page"
+                aria-label={`Delete ${note.title || "Untitled"}`}
+                onClick={() => setDeleteOpen(true)}
+              >
                 <Icon name="trash" size={15} />
               </button>
             </div>
@@ -321,6 +325,18 @@ export default function NotesTab(props: {
           </>
         )}
       </div>
+
+      {deleteOpen && note && (
+        <ConfirmDialog
+          title="Delete this page?"
+          message={`Delete “${note.title || "Untitled"}”? The page is removed from this device.`}
+          warning="This cannot be undone."
+          confirmLabel="Delete page"
+          danger
+          onConfirm={deleteNote}
+          onClose={() => setDeleteOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import type { ServerRecord } from "../../lib/types";
 import { Icon, Spinner } from "../../components/ui";
+import ConfirmDialog from "../../components/ConfirmDialog";
 
 interface Action {
   label: string;
@@ -55,9 +56,9 @@ export default function ServerQuickActions(props: { server?: ServerRecord }) {
   const [running, setRunning] = useState<string | null>(null);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [error, setError] = useState("");
+  const [pendingAction, setPendingAction] = useState<Action | null>(null);
 
-  async function run(action: Action) {
-    if (action.confirm && !window.confirm(`Run “${action.command}”?`)) return;
+  async function execute(action: Action) {
     setRunning(action.label);
     setError("");
     try {
@@ -78,9 +79,18 @@ export default function ServerQuickActions(props: { server?: ServerRecord }) {
       );
     } catch (e) {
       setError(errorMessage(e));
+      throw e;
     } finally {
       setRunning(null);
     }
+  }
+
+  function run(action: Action) {
+    if (action.confirm) {
+      setPendingAction(action);
+      return;
+    }
+    execute(action).catch(() => undefined);
   }
 
   return (
@@ -95,7 +105,7 @@ export default function ServerQuickActions(props: { server?: ServerRecord }) {
           <button
             key={action.label}
             className="action-card"
-            onClick={() => void run(action)}
+            onClick={() => run(action)}
             disabled={running !== null}
           >
             {running === action.label ? (
@@ -129,6 +139,26 @@ export default function ServerQuickActions(props: { server?: ServerRecord }) {
             </div>
           ))}
         </div>
+      )}
+
+      {pendingAction && (
+        <ConfirmDialog
+          title="Run this command?"
+          message={
+            <>
+              <p>
+                Run <span className="mono">{pendingAction.command}</span>?
+              </p>
+              <p className="text-muted text-small">
+                This runs a real command on {props.server ? "the server" : "this computer"}.
+              </p>
+            </>
+          }
+          confirmLabel="Run command"
+          danger
+          onConfirm={() => execute(pendingAction)}
+          onClose={() => setPendingAction(null)}
+        />
       )}
     </>
   );
