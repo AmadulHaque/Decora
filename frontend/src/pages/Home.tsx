@@ -14,6 +14,7 @@ import { Icon, Money } from "../components/ui";
 import { SERVICE_META, type ServiceId } from "../lib/services";
 import ServerForm from "../components/ServerForm";
 import DatabaseForm from "../components/DatabaseForm";
+import ConfirmDialog from "../components/ConfirmDialog";
 
 const ENGINE_LABEL: Record<string, string> = {
   postgresql: "PostgreSQL",
@@ -62,6 +63,8 @@ export default function Home(props: {
   const [editingServer, setEditingServer] = useState<ServerRecord | undefined>();
   const [databaseFormOpen, setDatabaseFormOpen] = useState(false);
   const [editingDatabase, setEditingDatabase] = useState<DatabaseRecord | undefined>();
+  const [pendingServerDelete, setPendingServerDelete] = useState<ServerRecord | null>(null);
+  const [pendingDatabaseDelete, setPendingDatabaseDelete] = useState<DatabaseRecord | null>(null);
 
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropRow, setDropRow] = useState<string | null>(null);
@@ -210,24 +213,14 @@ export default function Home(props: {
     }
   }
 
-  async function removeServer(server: ServerRecord) {
-    if (!window.confirm(`Delete “${server.name}”?`)) return;
-    try {
-      await api.deleteServer(server.id);
-      props.onDataChanged();
-    } catch (e) {
-      setError(errorMessage(e));
-    }
+  async function deleteServer(server: ServerRecord) {
+    await api.deleteServer(server.id);
+    props.onDataChanged();
   }
 
-  async function removeDatabase(db: DatabaseRecord) {
-    if (!window.confirm(`Delete “${db.name}”?`)) return;
-    try {
-      await api.deleteDatabase(db.id);
-      props.onDataChanged();
-    } catch (e) {
-      setError(errorMessage(e));
-    }
+  async function deleteDatabase(db: DatabaseRecord) {
+    await api.deleteDatabase(db.id);
+    props.onDataChanged();
   }
 
   async function newPage() {
@@ -510,7 +503,8 @@ export default function Home(props: {
                           <button
                             className="icon-button small"
                             title="Delete server"
-                            onClick={() => void removeServer(server)}
+                            aria-label={`Delete ${server.name}`}
+                            onClick={() => setPendingServerDelete(server)}
                           >
                             <Icon name="trash" size={14} />
                           </button>
@@ -600,7 +594,8 @@ export default function Home(props: {
                         <button
                           className="icon-button small"
                           title="Delete database"
-                          onClick={() => void removeDatabase(db)}
+                          aria-label={`Delete ${db.name}`}
+                          onClick={() => setPendingDatabaseDelete(db)}
                         >
                           <Icon name="trash" size={14} />
                         </button>
@@ -770,6 +765,41 @@ export default function Home(props: {
             setDatabaseFormOpen(false);
             props.onDataChanged();
           }}
+        />
+      )}
+      {pendingServerDelete && (
+        <ConfirmDialog
+          title="Delete server?"
+          message={
+            <>
+              <p>
+                Delete <strong>{pendingServerDelete.name}</strong>?
+              </p>
+              <p className="text-muted text-small">The saved connection is removed from Daystack.</p>
+            </>
+          }
+          confirmLabel="Delete"
+          danger
+          onConfirm={() => deleteServer(pendingServerDelete)}
+          onClose={() => setPendingServerDelete(null)}
+        />
+      )}
+
+      {pendingDatabaseDelete && (
+        <ConfirmDialog
+          title="Delete database connection?"
+          message={
+            <>
+              <p>
+                Delete <strong>{pendingDatabaseDelete.name}</strong>?
+              </p>
+              <p className="text-muted text-small">The saved connection is removed from Daystack.</p>
+            </>
+          }
+          confirmLabel="Delete"
+          danger
+          onConfirm={() => deleteDatabase(pendingDatabaseDelete)}
+          onClose={() => setPendingDatabaseDelete(null)}
         />
       )}
     </div>

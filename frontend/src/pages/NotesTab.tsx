@@ -5,6 +5,7 @@ import { renderMarkdown } from "../lib/markdown";
 import { formatDate } from "../lib/money";
 import type { Note, NoteMeta } from "../lib/types";
 import { EmptyState, Icon, Spinner } from "../components/ui";
+import ConfirmDialog from "../components/ConfirmDialog";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -22,6 +23,7 @@ export default function NotesTab(props: {
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState("");
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -108,16 +110,12 @@ export default function NotesTab(props: {
     }
   }
 
-  async function removeNote() {
+  async function deleteNote() {
     if (!note) return;
-    if (!window.confirm(`Delete “${note.title || "Untitled"}”?`)) return;
-    try {
-      await api.deleteNote(note.id);
-      props.onDataChanged();
-      props.onSelect("");
-    } catch (e) {
-      setError(errorMessage(e));
-    }
+    await api.deleteNote(note.id);
+    props.onDataChanged();
+    props.onSelect("");
+    setDeleteOpen(false);
   }
 
   function update(patch: Partial<Pick<Note, "title" | "content">>) {
@@ -245,7 +243,7 @@ export default function NotesTab(props: {
                   Preview
                 </button>
               </div>
-              <button className="icon-button" title="Delete page" onClick={removeNote}>
+              <button className="icon-button" title="Delete page" onClick={() => setDeleteOpen(true)}>
                 <Icon name="trash" size={15} />
               </button>
             </div>
@@ -321,6 +319,24 @@ export default function NotesTab(props: {
           </>
         )}
       </div>
+      {deleteOpen && note && (
+        <ConfirmDialog
+          title="Delete page?"
+          message={
+            <>
+              <p>
+                Delete <strong>{note.title || "Untitled"}</strong>?
+              </p>
+              <p className="text-muted text-small">This page will be removed.</p>
+            </>
+          }
+          warning="This cannot be undone."
+          confirmLabel="Delete"
+          danger
+          onConfirm={deleteNote}
+          onClose={() => setDeleteOpen(false)}
+        />
+      )}
     </div>
   );
 }
