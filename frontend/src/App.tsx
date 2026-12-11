@@ -19,11 +19,20 @@ import {
   type ThemeMode,
 } from "./lib/theme";
 import TabBar, { type NewTabItem } from "./components/TabBar";
-import SettingsModal from "./components/SettingsModal";
+import SettingsModal, { type SettingsSection } from "./components/SettingsModal";
 import TransactionForm from "./components/TransactionForm";
 import { Modal } from "./components/ui";
 import ToastHost from "./components/ToastHost";
 import { applyBrand, onConfirmQuit } from "./lib/brand";
+import {
+  ALL_SERVICES,
+  parseEnabledServices,
+  serializeEnabledServices,
+  serviceForTab,
+  tabIsEnabled,
+  type ServiceId,
+} from "./lib/services";
+import { toast } from "./lib/toast";
 import { HOME_TAB, normalizeTabs, sameTabs } from "./lib/tabs";
 import Home from "./pages/Home";
 import FinanceTab from "./pages/FinanceTab";
@@ -51,6 +60,7 @@ export default function App() {
   const [txKind, setTxKind] = useState<TransactionKind | null>(null);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
   const [confirmQuitOpen, setConfirmQuitOpen] = useState(false);
 
   const [servers, setServers] = useState<ServerRecord[]>([]);
@@ -61,6 +71,11 @@ export default function App() {
   const i18n = useMemo(() => makeI18n(settings), [settings]);
   const brandName = settings.brand_name || "Daystack";
   const brandIcon = settings.brand_icon || undefined;
+  const enabledServices = useMemo(
+    () => parseEnabledServices(settings.enabled_services),
+    [settings.enabled_services],
+  );
+  const enabledSet = useMemo(() => new Set(enabledServices), [enabledServices]);
 
   // Home is a singleton: if any restore path brings duplicates, collapse them.
   useEffect(() => {
@@ -75,6 +90,21 @@ export default function App() {
     const home = tabs.find((tab) => tab.kind === "home");
     setActiveId((home ?? tabs[0] ?? HOME_TAB).id);
   }, [tabs, activeId]);
+
+  // Disabling a service closes its tabs immediately; re-enabling restores its
+  // Home section and entry points without a restart.
+  useEffect(() => {
+    setTabs((prev) => {
+      const next = normalizeTabs(prev.filter((tab) => tabIsEnabled(tab, enabledServices)));
+      return sameTabs(next, prev) ? prev : next;
+    });
+  }, [enabledServices]);
+
+  useEffect(() => {
+    const current = tabs.find((tab) => tab.id === activeId);
+    const service = current ? serviceForTab(current.kind) : null;
+    if (service && !enabledSet.has(service)) setActiveId("home");
+  }, [tabs, activeId, enabledSet]);
 
   useEffect(() => {
     applyTheme(readCachedTheme());
@@ -189,6 +219,23 @@ export default function App() {
     setSettings((prev) => ({ ...prev, [key]: value }));
   }, []);
 
+  const changeServices = useCallback(
+    async (next: ServiceId[]) => {
+      const ordered = ALL_SERVICES.filter((id) => next.includes(id));
+      if (ordered.length === 0) {
+        toast("At least one service must stay enabled.", { tone: "error" });
+        return;
+      }
+      await changeSetting("enabled_services", serializeEnabledServices(ordered));
+    },
+    [changeSetting],
+  );
+
+  const openSettings = useCallback((section: SettingsSection = "general") => {
+    setSettingsSection(section);
+    setSettingsOpen(true);
+  }, []);
+
   const changeTheme = useCallback(
     (mode: ThemeMode) => {
       setThemeMode(mode);
@@ -201,6 +248,8 @@ export default function App() {
 
   const openServiceTab = useCallback(
     (kind: ShellTab["kind"], refId: string | undefined, title: string) => {
+      const service = kind === "server" ? "servers" : kind === "database" ? "databases" : null;
+      if (service && !enabledSet.has(service)) return;
       const existing = tabs.find(
         (t) => t.kind === kind && (t.refId ?? "") === (refId ?? ""),
       );
@@ -212,11 +261,12 @@ export default function App() {
       setTabs((prev) => normalizeTabs([...prev, tab]));
       setActiveId(tab.id);
     },
-    [tabs],
+    [tabs, enabledSet],
   );
 
   const openFinance = useCallback(
     (route: FinanceRoute = "dashboard") => {
+      if (!enabledSet.has("finance")) return;
       setFinanceRoute(route);
       const existing = tabs.find((t) => t.kind === "finance");
       if (existing) {
@@ -227,11 +277,12 @@ export default function App() {
       setTabs((prev) => normalizeTabs([...prev, tab]));
       setActiveId(tab.id);
     },
-    [tabs],
+    [tabs, enabledSet],
   );
 
   const openNotes = useCallback(
     (noteId?: string) => {
+      if (!enabledSet.has("notes")) return;
       const existing = tabs.find((t) => t.kind === "notes");
       if (existing) {
         if (noteId) setNotesSelectedId(noteId);
@@ -243,7 +294,7 @@ export default function App() {
       setTabs((prev) => normalizeTabs([...prev, tab]));
       setActiveId(tab.id);
     },
-    [tabs],
+    [tabs, enabledSet],
   );
 
   const closeTab = useCallback(
@@ -277,29 +328,51 @@ export default function App() {
 
   const newTabItems: NewTabItem[] = [
     { key: "home", label: "Home", icon: "home", onSelect: focusHome },
-    { key: "finance", label: "Finance", icon: "wallet", onSelect: () => openFinance("dashboard") },
-    { key: "notes", label: "Notes", icon: "notes", onSelect: () => openNotes() },
-    {
+  ];
+  if (enabledSet.has("finance")) {
+    newTabItems.push({
+      key: "finance",
+      label: "Finance",
+      icon: "wallet",
+      onSelect: () => openFinance("dashboard"),
+    });
+  }
+  if (enabledSet.has("notes")) {
+    newTabItems.push({
+      key: "notes",
+      label: "Notes",
+      icon: "notes",
+      onSelect: () => openNotes(),
+    });
+  }
+  if (enabledSet.has("servers")) {
+    newTabItems.push({
       key: "local",
       label: "Local terminal",
       icon: "terminal",
       onSelect: () => openServiceTab("server", "local", "Local terminal"),
-    },
-    ...servers.map((server) => ({
-      key: `server-${server.id}`,
-      label: server.name,
-      icon: "server",
-      hint: server.host,
-      onSelect: () => openServiceTab("server", server.id, server.name),
-    })),
-    ...databases.map((database) => ({
-      key: `database-${database.id}`,
-      label: database.name,
-      icon: "database",
-      hint: database.engine,
-      onSelect: () => openServiceTab("database", database.id, database.name),
-    })),
-  ];
+    });
+    for (const server of servers) {
+      newTabItems.push({
+        key: `server-${server.id}`,
+        label: server.name,
+        icon: "server",
+        hint: server.host,
+        onSelect: () => openServiceTab("server", server.id, server.name),
+      });
+    }
+  }
+  if (enabledSet.has("databases")) {
+    for (const database of databases) {
+      newTabItems.push({
+        key: `database-${database.id}`,
+        label: database.name,
+        icon: "database",
+        hint: database.engine,
+        onSelect: () => openServiceTab("database", database.id, database.name),
+      });
+    }
+  }
 
   const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0] ?? HOME_TAB;
   const activeServer =
@@ -318,7 +391,7 @@ export default function App() {
         onSelect={setActiveId}
         onClose={closeTab}
         newTabItems={newTabItems}
-        onSettings={() => setSettingsOpen(true)}
+        onSettings={() => openSettings("general")}
       />
 
       <div className="shell-body">
@@ -338,6 +411,9 @@ export default function App() {
             onOpenDatabase={(db) => openServiceTab("database", db.id, db.name)}
             onOpenNotes={openNotes}
             onDataChanged={bump}
+            enabledServices={enabledServices}
+            onServicesChange={changeServices}
+            onOpenSettings={() => openSettings("services")}
           />
         )}
         {activeTab.kind === "finance" && (
@@ -352,7 +428,7 @@ export default function App() {
             onNewTransaction={(kind) => openNewTransaction(kind)}
             onEditTransaction={openEditTransaction}
             onChanged={bump}
-            onSettings={() => setSettingsOpen(true)}
+            onSettings={() => openSettings("general")}
           />
         )}
         {activeTab.kind === "server" && <ServerTab server={activeServer} />}
@@ -376,6 +452,9 @@ export default function App() {
           settings={settings}
           themeMode={themeMode}
           version={version}
+          initialSection={settingsSection}
+          enabledServices={enabledServices}
+          onServicesChange={changeServices}
           onChange={changeSetting}
           onThemeChange={changeTheme}
           onClose={() => setSettingsOpen(false)}

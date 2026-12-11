@@ -4,13 +4,15 @@ import { api, errorMessage } from "../lib/api";
 import { formatDate } from "../lib/money";
 import type { BackupInfo, SettingsMap } from "../lib/types";
 import type { ThemeMode } from "../lib/theme";
+import { ALL_SERVICES, SERVICE_META, type ServiceId } from "../lib/services";
 import { DEFAULT_BRAND_ICON } from "../lib/brand";
 import { Icon, Modal, Spinner } from "./ui";
 
-type Section = "general" | "security" | "updates" | "backup";
+export type SettingsSection = "general" | "services" | "security" | "updates" | "backup";
 
-const SECTIONS: { id: Section; label: string; icon: string }[] = [
+const SECTIONS: { id: SettingsSection; label: string; icon: string }[] = [
   { id: "general", label: "General", icon: "gear" },
+  { id: "services", label: "Services", icon: "layers" },
   { id: "security", label: "Security", icon: "shield" },
   { id: "updates", label: "Updates", icon: "download" },
   { id: "backup", label: "Backup", icon: "save" },
@@ -21,12 +23,17 @@ export default function SettingsModal(props: {
   settings: SettingsMap;
   themeMode: ThemeMode;
   version: string;
+  initialSection?: SettingsSection;
+  enabledServices: ServiceId[];
+  onServicesChange: (services: ServiceId[]) => Promise<void>;
   onChange: (key: string, value: string) => Promise<void>;
   onThemeChange: (mode: ThemeMode) => void;
   onClose: () => void;
 }) {
   const { t } = props.i18n;
-  const [section, setSection] = useState<Section>("general");
+  const [section, setSection] = useState<SettingsSection>(
+    props.initialSection ?? "general",
+  );
 
   return (
     <Modal
@@ -57,6 +64,12 @@ export default function SettingsModal(props: {
             version={props.version}
             onChange={props.onChange}
             onThemeChange={props.onThemeChange}
+          />
+        )}
+        {section === "services" && (
+          <Services
+            enabled={props.enabledServices}
+            onChange={props.onServicesChange}
           />
         )}
         {section === "security" && <Security />}
@@ -255,6 +268,86 @@ function General(props: {
       <div className="setting-row">
         <div className="setting-hint">{t("settings.dataNote")}</div>
       </div>
+    </>
+  );
+}
+
+function Services(props: {
+  enabled: ServiceId[];
+  onChange: (services: ServiceId[]) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState<ServiceId | null>(null);
+  const [error, setError] = useState("");
+
+  async function toggle(id: ServiceId, on: boolean) {
+    const next = new Set(props.enabled);
+    if (on) next.add(id);
+    else next.delete(id);
+    if (next.size === 0) {
+      setError("At least one service must stay enabled.");
+      return;
+    }
+    setBusy(id);
+    setError("");
+    try {
+      await props.onChange(ALL_SERVICES.filter((service) => next.has(service)));
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <>
+      <h3 className="settings-section-title">Your services</h3>
+      <p className="settings-section-hint">
+        Choose which services appear on Home and in the tab menu. Only enabled services show
+        up; you can change this at any time.
+      </p>
+
+      <div className="service-settings-list">
+        {SERVICE_META.map((service) => {
+          const checked = props.enabled.includes(service.id);
+          const isLast = checked && props.enabled.length === 1;
+          return (
+            <div className={`service-settings-row service-${service.id}`} key={service.id}>
+              <span className="service-settings-icon">
+                <Icon name={service.icon} size={16} />
+              </span>
+              <div className="service-settings-main">
+                <div className="setting-label">{service.label}</div>
+                <div className="setting-hint">{service.description}</div>
+              </div>
+              {busy === service.id ? (
+                <Spinner size={14} />
+              ) : (
+                <label
+                  className="switch"
+                  title={
+                    isLast ? "At least one service must stay enabled" : undefined
+                  }
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={isLast}
+                    aria-label={`Enable ${service.label}`}
+                    onChange={(e) => void toggle(service.id, e.target.checked)}
+                  />
+                  <span />
+                </label>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <p className="form-note" style={{ marginTop: 10 }}>
+        At least one service must stay enabled. Disabled services are hidden from Home and
+        their tabs close immediately; re-enabling brings them back.
+      </p>
+      {error && <div className="form-error">{error}</div>}
     </>
   );
 }

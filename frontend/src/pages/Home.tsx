@@ -11,6 +11,7 @@ import type {
   ServerRecord,
 } from "../lib/types";
 import { Icon, Money } from "../components/ui";
+import { SERVICE_META, type ServiceId } from "../lib/services";
 import ServerForm from "../components/ServerForm";
 import DatabaseForm from "../components/DatabaseForm";
 
@@ -47,11 +48,15 @@ export default function Home(props: {
   onOpenDatabase: (database: DatabaseRecord) => void;
   onOpenNotes: (noteId?: string) => void;
   onDataChanged: () => void;
+  enabledServices: ServiceId[];
+  onServicesChange: (services: ServiceId[]) => Promise<void>;
+  onOpenSettings: () => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState("");
   const [serverFilter, setServerFilter] = useState("");
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   const [serverFormOpen, setServerFormOpen] = useState(false);
   const [editingServer, setEditingServer] = useState<ServerRecord | undefined>();
@@ -62,6 +67,67 @@ export default function Home(props: {
   const [dropRow, setDropRow] = useState<string | null>(null);
   const [dropGroup, setDropGroup] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement | null>(null);
+  const enabledSet = useMemo(() => new Set(props.enabledServices), [props.enabledServices]);
+  const disabledServices = SERVICE_META.filter(
+    (service) => !enabledSet.has(service.id),
+  );
+
+  function toggleSection(id: string) {
+    setCollapsed((prev) => ({ ...prev, [id]: !prev[id] }));
+  }
+
+  function scrollToSection(id: string) {
+    document.getElementById(`home-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function openService(id: ServiceId) {
+    switch (id) {
+      case "finance":
+        props.onOpenFinance("dashboard");
+        break;
+      case "notes":
+        props.onOpenNotes();
+        break;
+      case "servers":
+        scrollToSection("servers");
+        break;
+      case "databases":
+        scrollToSection("databases");
+        break;
+    }
+  }
+
+  function serviceMeta(id: ServiceId) {
+    switch (id) {
+      case "finance":
+        return (
+          <>
+            {data ? <Money amount={data.totalBalance} bengali={bengaliNumerals} /> : "—"}
+            {" · "}
+            {data?.accounts.length ?? 0} accounts
+          </>
+        );
+      case "servers":
+        return `${props.servers.length} saved · Local terminal`;
+      case "databases":
+        return `${props.databases.length} connections`;
+      case "notes":
+        return `${props.notes.length} pages`;
+    }
+  }
+
+  function serviceCta(id: ServiceId): string {
+    switch (id) {
+      case "finance":
+        return "Open dashboard";
+      case "servers":
+        return "View servers";
+      case "databases":
+        return "View databases";
+      case "notes":
+        return "Open notes";
+    }
+  }
 
   useEffect(() => {
     api
@@ -234,10 +300,106 @@ export default function Home(props: {
             </div>
           )}
 
+          <section className="your-services">
+            <div className="home-section-head">
+              <div>
+                <div className="home-section-title">
+                  <Icon name="layers" size={15} />
+                  Your services
+                  <span className="home-section-count">{props.enabledServices.length}</span>
+                </div>
+                <div className="home-section-sub">
+                  Only enabled services appear on Home and in the tab menu.
+                </div>
+              </div>
+              <div className="home-section-actions">
+                {disabledServices.length > 0 && (
+                  <button className="btn secondary small" onClick={props.onOpenSettings}>
+                    <Icon name="plus" size={13} /> Add services
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {props.enabledServices.length === 0 ? (
+              <div className="service-hub-empty">
+                <span className="service-hub-empty-icon">
+                  <Icon name="layers" size={22} />
+                </span>
+                <div className="service-hub-empty-title">Choose your services</div>
+                <p className="text-muted text-small">
+                  Pick what you want on Home. You can add or remove services at any time.
+                </p>
+                <button className="btn primary" onClick={props.onOpenSettings}>
+                  Choose services
+                </button>
+              </div>
+            ) : (
+              <div className="service-hub-grid">
+                {SERVICE_META.filter((service) => enabledSet.has(service.id)).map((service) => (
+                  <button
+                    type="button"
+                    className={`service-hub-card service-${service.id}`}
+                    key={service.id}
+                    aria-label={`${service.label} service`}
+                    onClick={() => openService(service.id)}
+                  >
+                    <span className="service-hub-icon">
+                      <Icon name={service.icon} size={20} />
+                    </span>
+                    <span className="service-hub-main">
+                      <span className="service-hub-title">{service.label}</span>
+                      <span className="service-hub-desc">{service.description}</span>
+                      <span className="service-hub-meta">{serviceMeta(service.id)}</span>
+                    </span>
+                    <span className="service-hub-cta">
+                      {serviceCta(service.id)}
+                      <Icon name="chevronRight" size={12} />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {disabledServices.length > 0 && (
+              <div className="service-add-row">
+                <span className="service-add-label">Add a service</span>
+                {disabledServices.map((service) => (
+                  <button
+                    type="button"
+                    className={`service-add-chip service-${service.id}`}
+                    key={service.id}
+                    onClick={() =>
+                      void props.onServicesChange([...props.enabledServices, service.id])
+                    }
+                  >
+                    <Icon name={service.icon} size={13} />
+                    {service.label}
+                    <Icon name="plus" size={12} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+
           {/* Servers */}
-          <section className="home-section">
+          <section
+            id="home-servers"
+            className={`home-section ${enabledSet.has("servers") ? "" : "service-off"} ${
+              collapsed.servers ? "collapsed" : ""
+            }`}
+          >
             <div className="home-section-head">
               <div className="home-section-title">
+                <button
+                  type="button"
+                  className="home-section-toggle"
+                  aria-expanded={!collapsed.servers}
+                  aria-label="Toggle Servers"
+                  onClick={() => toggleSection("servers")}
+                >
+                  <Icon name={collapsed.servers ? "chevronRight" : "chevronDown"} size={13} />
+                </button>
                 <Icon name="server" size={15} />
                 Servers
                 <span className="home-section-count">{props.servers.length}</span>
@@ -381,9 +543,23 @@ export default function Home(props: {
           </section>
 
           {/* Databases */}
-          <section className="home-section">
+          <section
+            id="home-databases"
+            className={`home-section ${enabledSet.has("databases") ? "" : "service-off"} ${
+              collapsed.databases ? "collapsed" : ""
+            }`}
+          >
             <div className="home-section-head">
               <div className="home-section-title">
+                <button
+                  type="button"
+                  className="home-section-toggle"
+                  aria-expanded={!collapsed.databases}
+                  aria-label="Toggle Databases"
+                  onClick={() => toggleSection("databases")}
+                >
+                  <Icon name={collapsed.databases ? "chevronRight" : "chevronDown"} size={13} />
+                </button>
                 <Icon name="database" size={15} />
                 Databases
                 <span className="home-section-count">{props.databases.length}</span>
@@ -456,9 +632,23 @@ export default function Home(props: {
           </section>
 
           {/* Finance */}
-          <section className="home-section">
+          <section
+            id="home-finance"
+            className={`home-section ${enabledSet.has("finance") ? "" : "service-off"} ${
+              collapsed.finance ? "collapsed" : ""
+            }`}
+          >
             <div className="home-section-head">
               <div className="home-section-title">
+                <button
+                  type="button"
+                  className="home-section-toggle"
+                  aria-expanded={!collapsed.finance}
+                  aria-label="Toggle Finance"
+                  onClick={() => toggleSection("finance")}
+                >
+                  <Icon name={collapsed.finance ? "chevronRight" : "chevronDown"} size={13} />
+                </button>
                 <Icon name="wallet" size={15} />
                 Finance
               </div>
@@ -517,9 +707,23 @@ export default function Home(props: {
           </section>
 
           {/* Notes */}
-          <section className="home-section">
+          <section
+            id="home-notes"
+            className={`home-section ${enabledSet.has("notes") ? "" : "service-off"} ${
+              collapsed.notes ? "collapsed" : ""
+            }`}
+          >
             <div className="home-section-head">
               <div className="home-section-title">
+                <button
+                  type="button"
+                  className="home-section-toggle"
+                  aria-expanded={!collapsed.notes}
+                  aria-label="Toggle Notes"
+                  onClick={() => toggleSection("notes")}
+                >
+                  <Icon name={collapsed.notes ? "chevronRight" : "chevronDown"} size={13} />
+                </button>
                 <Icon name="notes" size={15} />
                 Notes
                 <span className="home-section-count">{props.notes.length}</span>

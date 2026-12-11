@@ -61,6 +61,8 @@ function mockBackend({ theme }) {
     brand_icon: "",
     confirm_quit: "true",
     language: "en",
+    enabled_services: JSON.stringify(["finance", "servers", "databases", "notes"]),
+    services_initialized: "true",
   };
 
   const accounts = [
@@ -728,6 +730,44 @@ async function run(theme) {
 
   await shot(page, `home-${theme}`);
 
+  // Service toggles: Home only shows enabled services; Finance must remain on.
+  await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Services", exact: true }).click();
+  await page.waitForTimeout(300);
+  await shot(page, `settings-services-${theme}`);
+  for (const label of ["Servers", "Databases", "Notes"]) {
+    await page
+      .locator(".service-settings-row")
+      .filter({ hasText: label })
+      .locator(".switch span")
+      .click();
+    await page.waitForTimeout(200);
+  }
+  await shot(page, `settings-services-finance-only-${theme}`);
+  if (!(await page.getByRole("checkbox", { name: "Enable Finance" }).isDisabled())) {
+    throw new Error("Finance toggle should be disabled when it is the last service");
+  }
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  await shot(page, `home-finance-only-${theme}`);
+  const financeTabs = await page.getByRole("tab", { name: "Finance", exact: true }).count();
+  if (financeTabs !== 0) {
+    throw new Error("Finance tab should not exist before it is opened");
+  }
+  await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Services", exact: true }).click();
+  for (const label of ["Servers", "Databases", "Notes"]) {
+    await page
+      .locator(".service-settings-row")
+      .filter({ hasText: label })
+      .locator(".switch span")
+      .click();
+    await page.waitForTimeout(200);
+  }
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  await shot(page, `home-all-enabled-${theme}`);
+
   await page.getByRole("button", { name: "Add server" }).click();
   await page.waitForTimeout(200);
   await shot(page, `add-server-${theme}`);
@@ -787,7 +827,7 @@ async function run(theme) {
 
   await homeTab();
 
-  await page.getByRole("button", { name: "Local terminal" }).click();
+  await page.getByRole("button", { name: "Local terminal", exact: true }).click();
   await page.waitForTimeout(400);
   await shot(page, `local-terminal-overview-${theme}`);
   await page.locator(".service-sidebar").getByRole("button", { name: "Terminal" }).click();
