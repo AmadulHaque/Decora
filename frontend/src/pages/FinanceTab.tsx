@@ -1,8 +1,9 @@
 import type { I18n } from "../i18n";
-import type { FinanceRoute } from "../lib/types";
+import type { FinanceRoute, Transaction } from "../lib/types";
 import { Icon } from "../components/ui";
 import Dashboard from "./Dashboard";
 import Transactions from "./Transactions";
+import Trash from "./Trash";
 import Accounts from "./Accounts";
 import Loans from "./Loans";
 import Budgets from "./Budgets";
@@ -12,6 +13,7 @@ import Tasks from "./Tasks";
 const ITEMS: { id: FinanceRoute; icon: string }[] = [
   { id: "dashboard", icon: "dashboard" },
   { id: "transactions", icon: "list" },
+  { id: "trash", icon: "trash" },
   { id: "accounts", icon: "wallet" },
   { id: "loans", icon: "users" },
   { id: "budgets", icon: "chart" },
@@ -27,6 +29,7 @@ export default function FinanceTab(props: {
   onClearAccount: () => void;
   onOpenAccount: (id: string) => void;
   onNewTransaction: (kind: "income" | "expense" | "transfer") => void;
+  onEditTransaction: (tx: Transaction) => void;
   onChanged: () => void;
   onSettings: () => void;
 }) {
@@ -74,8 +77,10 @@ export default function FinanceTab(props: {
           <div className="page-narrow">
             {props.route === "dashboard" && (
               <Dashboard
-                key={`d-${props.refreshKey}`}
                 i18n={props.i18n}
+                refreshKey={props.refreshKey}
+                onEditTransaction={props.onEditTransaction}
+                onChanged={props.onChanged}
                 onNewTransaction={() => props.onNewTransaction("expense")}
                 onNavigate={(route) => props.onRoute(route)}
                 onOpenAccount={props.onOpenAccount}
@@ -83,30 +88,41 @@ export default function FinanceTab(props: {
             )}
             {props.route === "transactions" && (
               <Transactions
-                key={`t-${props.refreshKey}-${props.accountId ?? "all"}`}
                 i18n={props.i18n}
+                refreshKey={props.refreshKey}
                 accountId={props.accountId}
                 onClearAccount={props.onClearAccount}
                 onNew={() => props.onNewTransaction("expense")}
+                onEdit={props.onEditTransaction}
+                onChanged={props.onChanged}
               />
+            )}
+            {props.route === "trash" && (
+              <Trash i18n={props.i18n} refreshKey={props.refreshKey} onChanged={props.onChanged} />
             )}
             {props.route === "accounts" && (
               <Accounts
-                key={`a-${props.refreshKey}`}
                 i18n={props.i18n}
+                refreshKey={props.refreshKey}
                 onChanged={props.onChanged}
                 onTransfer={() => props.onNewTransaction("transfer")}
                 onOpenAccount={props.onOpenAccount}
               />
             )}
-            {props.route === "loans" && <Loans key={`l-${props.refreshKey}`} i18n={props.i18n} />}
+            {props.route === "loans" && (
+              <Loans i18n={props.i18n} refreshKey={props.refreshKey} onChanged={props.onChanged} />
+            )}
             {props.route === "budgets" && (
-              <Budgets key={`b-${props.refreshKey}`} i18n={props.i18n} />
+              <Budgets
+                i18n={props.i18n}
+                refreshKey={props.refreshKey}
+                onChanged={props.onChanged}
+              />
             )}
             {props.route === "reports" && (
-              <Reports key={`r-${props.refreshKey}`} i18n={props.i18n} />
+              <Reports i18n={props.i18n} refreshKey={props.refreshKey} />
             )}
-            {props.route === "tasks" && <Tasks key={`k-${props.refreshKey}`} i18n={props.i18n} />}
+            {props.route === "tasks" && <Tasks i18n={props.i18n} refreshKey={props.refreshKey} />}
           </div>
         </div>
       </div>

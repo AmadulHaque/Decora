@@ -3,9 +3,9 @@ import { api, errorMessage } from "../lib/api";
 import { formatDate, monthRange } from "../lib/money";
 import type { Category, Summary } from "../lib/types";
 import type { I18n } from "../i18n";
-import { Card, Money } from "../components/ui";
+import { Card, Money, SkeletonRows } from "../components/ui";
 
-export default function Reports(props: { i18n: I18n }) {
+export default function Reports(props: { i18n: I18n; refreshKey: number }) {
   const { t, bengaliNumerals } = props.i18n;
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
@@ -15,14 +15,21 @@ export default function Reports(props: { i18n: I18n }) {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let alive = true;
     Promise.all([api.getMonthlySummary(year, month), api.getCategories("")])
       .then(([s, c]) => {
+        if (!alive) return;
         setSummary(s);
         setCategories(c);
         setError("");
       })
-      .catch((e) => setError(errorMessage(e)));
-  }, [year, month]);
+      .catch((e) => {
+        if (alive) setError(errorMessage(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [year, month, props.refreshKey]);
 
   const byID = useMemo(() => {
     const map: Record<string, Category> = {};
@@ -71,7 +78,9 @@ export default function Reports(props: { i18n: I18n }) {
       </header>
 
       {!summary ? (
-        <p className="text-muted">{t("common.loading")}</p>
+        <div className="card">
+          <SkeletonRows rows={5} />
+        </div>
       ) : (
         <>
           <div className="stat-grid" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>

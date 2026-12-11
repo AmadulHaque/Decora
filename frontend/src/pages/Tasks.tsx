@@ -3,9 +3,9 @@ import type { FormEvent } from "react";
 import type { I18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import type { Task } from "../lib/types";
-import { EmptyState, Icon } from "../components/ui";
+import { EmptyState, Icon, SkeletonRows } from "../components/ui";
 
-export default function Tasks(props: { i18n: I18n }) {
+export default function Tasks(props: { i18n: I18n; refreshKey: number }) {
   const { t } = props.i18n;
   const [tasks, setTasks] = useState<Task[]>([]);
   const [title, setTitle] = useState("");
@@ -14,12 +14,22 @@ export default function Tasks(props: { i18n: I18n }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    let alive = true;
     api
       .getTasks()
-      .then(setTasks)
-      .catch((e) => setError(errorMessage(e)))
-      .finally(() => setLoading(false));
-  }, []);
+      .then((list) => {
+        if (alive) setTasks(list);
+      })
+      .catch((e) => {
+        if (alive) setError(errorMessage(e));
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [props.refreshKey]);
 
   const open = useMemo(() => tasks.filter((task) => !task.done), [tasks]);
   const done = useMemo(() => tasks.filter((task) => task.done), [tasks]);
@@ -85,7 +95,9 @@ export default function Tasks(props: { i18n: I18n }) {
       </form>
 
       {loading ? (
-        <p className="loading-line">{t("common.loading")}</p>
+        <div className="card">
+          <SkeletonRows rows={4} />
+        </div>
       ) : tasks.length === 0 ? (
         <EmptyState
           title="No tasks yet"

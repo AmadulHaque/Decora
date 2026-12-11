@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { formatDate, monthRange } from "../lib/money";
+import { toast } from "../lib/toast";
 import type { AccountView, Category, Transaction } from "../lib/types";
 import type { I18n } from "../i18n";
-import { EmptyState, Icon, Money } from "../components/ui";
-import { TxRow } from "./Dashboard";
+import { EmptyState, Icon, Money, SkeletonRows } from "../components/ui";
+import { TxRow } from "../components/TransactionRow";
+import ConfirmDialog from "../components/ConfirmDialog";
 
 export default function Transactions(props: {
   i18n: I18n;
+  refreshKey: number;
   accountId?: string;
   onClearAccount: () => void;
   onNew: () => void;
+  onEdit: (tx: Transaction) => void;
+  onChanged: () => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
   const now = new Date();
@@ -21,24 +26,33 @@ export default function Transactions(props: {
   const [categories, setCategories] = useState<Category[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [pendingDelete, setPendingDelete] = useState<Transaction | null>(null);
 
   useEffect(() => {
+    let alive = true;
     const { from, to } = monthRange(year, month);
-    setLoading(true);
     Promise.all([
       api.getTransactions({ from, to, accountId: props.accountId, limit: 500 }),
       api.getAccountViews(false),
       api.getCategories(""),
     ])
       .then(([txs, accs, cats]) => {
+        if (!alive) return;
         setTransactions(txs);
         setAccounts(accs);
         setCategories(cats);
         setError("");
       })
-      .catch((e) => setError(errorMessage(e)))
-      .finally(() => setLoading(false));
-  }, [year, month, props.accountId]);
+      .catch((e) => {
+        if (alive) setError(errorMessage(e));
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [year, month, props.accountId, props.refreshKey]);
 
   const categoriesByID = useMemo(() => {
     const map: Record<string, Category> = {};
@@ -78,14 +92,24 @@ export default function Transactions(props: {
     setMonth(d.getMonth() + 1);
   }
 
-  async function remove(id: string) {
-    if (!window.confirm(t("common.confirmDelete"))) return;
-    try {
-      await api.deleteTransaction(id);
-      setTransactions((prev) => prev.filter((tx) => tx.id !== id));
-    } catch (e) {
-      setError(errorMessage(e));
-    }
+  async function remove(tx: Transaction) {
+    await api.deleteTransaction(tx.id);
+    setTransactions((prev) => prev.filter((item) => item.id !== tx.id));
+    props.onChanged();
+    toast(t("transactions.deleted"), {
+      action: {
+        label: t("common.undo"),
+        onClick: () => {
+          api
+            .restoreTransaction(tx.id)
+            .then(() => {
+              toast(t("transactions.restored"));
+              props.onChanged();
+            })
+            .catch((e) => toast(errorMessage(e), { tone: "error" }));
+        },
+      },
+    });
   }
 
   const monthLabel = formatDate(
@@ -153,8 +177,10 @@ export default function Transactions(props: {
         </span>
       </div>
 
-      {loading ? (
-        <p className="text-muted">{t("common.loading")}</p>
+      {loading && transactions.length === 0 ? (
+        <div className="card list-card">
+          <SkeletonRows rows={7} />
+        </div>
       ) : groups.length === 0 ? (
         <EmptyState
           title={t("transactions.empty")}
@@ -178,13 +204,28 @@ export default function Transactions(props: {
                     accountName={accountsByID[tx.accountId] ?? ""}
                     toAccountName={tx.toAccountId ? accountsByID[tx.toAccountId] : ""}
                     i18n={props.i18n}
-                    onDelete={() => remove(tx.id)}
+                    onEdit={tx.loanId ? undefined : () => props.onEdit(tx)}
+                    onDelete={() => setPendingDelete(tx)}
                   />
                 ))}
               </div>
             </div>
           </div>
         ))
+      )}
+
+      {pendingDelete && (
+        <ConfirmDialog
+          title={t("transactions.deleteTitle")}
+          message={t("transactions.deleteBody")}
+          warning={
+            pendingDelete.loanId ? t("transactions.loanDeleteWarning") : undefined
+          }
+          confirmLabel={t("common.delete")}
+          danger
+          onConfirm={() => remove(pendingDelete)}
+          onClose={() => setPendingDelete(null)}
+        />
       )}
     </>
   );
