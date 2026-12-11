@@ -2281,6 +2281,50 @@ textarea.text-input {
   margin-bottom: var(--space-3);
 }
 
+.file-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.file-pathbar,
+.file-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.file-path-form {
+  display: flex;
+  flex: 1;
+  min-width: 160px;
+}
+
+.file-path-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+.file-path-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.file-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
 .quick-group {
   margin-bottom: var(--space-4);
 }

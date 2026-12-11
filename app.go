@@ -426,6 +426,63 @@ func (a *App) ServerWriteFile(id, file, content string) error {
 	return a.remote.WriteFile(context.Background(), id, file, content)
 }
 
+func (a *App) CreateServerFolder(id, dir, name string) (string, error) {
+	return a.remote.CreateFolder(context.Background(), id, dir, name)
+}
+
+func (a *App) CreateServerFile(id, dir, name string) (string, error) {
+	return a.remote.CreateFile(context.Background(), id, dir, name)
+}
+
+func (a *App) RenameServerFile(id, oldPath, newPath string) error {
+	return a.remote.RenameFile(context.Background(), id, oldPath, newPath)
+}
+
+func (a *App) DeleteServerFile(id, path string) error {
+	return a.remote.DeleteFile(context.Background(), id, path)
+}
+
+func (a *App) ChmodServerFile(id, path, mode string) error {
+	return a.remote.ChmodFile(context.Background(), id, path, mode)
+}
+
+func (a *App) UploadServerFile(id, dir string) (string, error) {
+	file, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: "Choose a file to upload"})
+	if err != nil || file == "" {
+		return "", err
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		return "", err
+	}
+	if info.Size() > 50*1024*1024 {
+		return "", fmt.Errorf("file is larger than 50 MB")
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return "", err
+	}
+	return a.remote.UploadFile(context.Background(), id, dir, filepath.Base(file), data)
+}
+
+func (a *App) DownloadServerFile(id, file string) (string, error) {
+	data, err := a.remote.DownloadFile(context.Background(), id, file)
+	if err != nil {
+		return "", err
+	}
+	target, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Save file",
+		DefaultFilename: filepath.Base(file),
+	})
+	if err != nil || target == "" {
+		return "", err
+	}
+	if err := os.WriteFile(target, data, 0o600); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
 // ---- Databases ----
 
 func (a *App) GetDatabases() ([]databases.Database, error) {

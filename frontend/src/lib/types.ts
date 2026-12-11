@@ -443,6 +443,9 @@ export interface FileEntry {
   size: number;
   modTime: string;
   mode: string;
+  modeOctal: string;
+  owner: string;
+  group: string;
 }
 
 /* ---------------- Databases ---------------- */

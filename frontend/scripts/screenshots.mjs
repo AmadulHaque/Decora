@@ -603,11 +603,12 @@ function mockBackend({ theme, brandName }) {
     ServerExec: async (id, command) => ({ output: `$ ${command}\n(real output would appear here)\n`, cwd: "~", exitCode: 0 }),
     TerminalRun: async (id, termId, command) => ({ output: command === "pwd" ? "/root\n" : `ran: ${command}\n`, cwd: "/root", exitCode: 0 }),
     ServerFiles: async () => [
-      { name: "etc", path: "/etc", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x" },
-      { name: "var", path: "/var", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x" },
-      { name: "app", path: "/app", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x" },
-      { name: "README.md", path: "/README.md", isDir: false, size: 1240, modTime: now, mode: "-rw-r--r--" },
-      { name: "docker-compose.yml", path: "/docker-compose.yml", isDir: false, size: 892, modTime: now, mode: "-rw-r--r--" },
+      { name: "etc", path: "/etc", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x", modeOctal: "0755", owner: "root", group: "root" },
+      { name: "var", path: "/var", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x", modeOctal: "0755", owner: "root", group: "root" },
+      { name: "app", path: "/app", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x", modeOctal: "0755", owner: "deploy", group: "deploy" },
+      { name: ".env", path: "/.env", isDir: false, size: 320, modTime: now, mode: "-rw-------", modeOctal: "0600", owner: "root", group: "root" },
+      { name: "README.md", path: "/README.md", isDir: false, size: 1240, modTime: now, mode: "-rw-r--r--", modeOctal: "0644", owner: "deploy", group: "deploy" },
+      { name: "docker-compose.yml", path: "/docker-compose.yml", isDir: false, size: 892, modTime: now, mode: "-rw-r--r--", modeOctal: "0644", owner: "deploy", group: "deploy" },
     ],
     ServerReadFile: async () => "# Production notes\n\nService is healthy.\n",
     ServerWriteFile: async () => {},
@@ -883,6 +884,20 @@ async function run(theme) {
   await serverNav.getByRole("button", { name: "Files" }).click();
   await page.waitForTimeout(350);
   await shot(page, `server-files-${theme}`);
+  if ((await page.locator(".data-table tr").filter({ hasText: ".env" }).count()) !== 0) {
+    throw new Error("hidden file was visible before enabling Hidden");
+  }
+  await page.getByRole("button", { name: "New folder" }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await shot(page, `server-file-new-folder-${theme}`);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: /Hidden/ }).click();
+  await page.waitForTimeout(150);
+  if ((await page.locator(".data-table tr").filter({ hasText: ".env" }).count()) !== 1) {
+    throw new Error("hidden file did not appear after enabling Hidden");
+  }
+  await shot(page, `server-files-hidden-${theme}`);
+  await page.getByRole("button", { name: /Hidden/ }).click();
   await page.locator(".data-table tr").filter({ hasText: "README.md" }).click();
   await page.waitForTimeout(250);
   await shot(page, `server-file-editor-${theme}`);

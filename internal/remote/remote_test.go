@@ -55,6 +55,28 @@ func TestParseCPUPercent(t *testing.T) {
 	}
 }
 
+func TestFileNameValidationAndMode(t *testing.T) {
+	if _, err := validateFileName("notes.txt"); err != nil {
+		t.Errorf("valid file name rejected: %v", err)
+	}
+	for _, name := range []string{"", ".", "..", "a/b", `a\b`} {
+		if _, err := validateFileName(name); err == nil {
+			t.Errorf("invalid file name %q accepted", name)
+		}
+	}
+	if mode, err := parseMode("0644"); err != nil || mode.Perm() != 0o644 {
+		t.Errorf("parseMode 0644 = %v, %v", mode, err)
+	}
+	if mode, err := parseMode("755"); err != nil || mode.Perm() != 0o755 {
+		t.Errorf("parseMode 755 = %v, %v", mode, err)
+	}
+	for _, mode := range []string{"", "8", "9999", "06444"} {
+		if _, err := parseMode(mode); err == nil {
+			t.Errorf("invalid mode %q accepted", mode)
+		}
+	}
+}
+
 func TestParseShellMarker(t *testing.T) {
 	marker := "__DAYSTACK_DONE_7__"
 	if code, cwd, ok := parseShellMarker(marker+":0:/root\n", marker); !ok || code != 0 || cwd != "/root" {

@@ -223,6 +223,20 @@ export const api = {
     call<string>("ServerReadFile", id, file),
   serverWriteFile: (id: string, file: string, content: string) =>
     call<void>("ServerWriteFile", id, file, content),
+  createServerFolder: (id: string, dir: string, name: string) =>
+    call<string>("CreateServerFolder", id, dir, name),
+  createServerFile: (id: string, dir: string, name: string) =>
+    call<string>("CreateServerFile", id, dir, name),
+  renameServerFile: (id: string, oldPath: string, newPath: string) =>
+    call<void>("RenameServerFile", id, oldPath, newPath),
+  deleteServerFile: (id: string, path: string) =>
+    call<void>("DeleteServerFile", id, path),
+  chmodServerFile: (id: string, path: string, mode: string) =>
+    call<void>("ChmodServerFile", id, path, mode),
+  uploadServerFile: (id: string, dir: string) =>
+    call<string>("UploadServerFile", id, dir),
+  downloadServerFile: (id: string, file: string) =>
+    call<string>("DownloadServerFile", id, file),
 
   getDatabases: () => call<DatabaseRecord[]>("GetDatabases"),
   createDatabase: (input: DatabaseInput) =>
