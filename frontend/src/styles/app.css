@@ -2281,6 +2281,19 @@ textarea.text-input {
   margin-bottom: var(--space-3);
 }
 
+.quick-group {
+  margin-bottom: var(--space-4);
+}
+
+.quick-group-title {
+  margin-bottom: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
 .action-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));

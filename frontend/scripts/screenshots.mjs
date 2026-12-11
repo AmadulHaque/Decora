@@ -890,6 +890,17 @@ async function run(theme) {
 
   await serverNav.getByRole("button", { name: "Quick actions" }).click();
   await page.waitForTimeout(200);
+  if ((await page.locator(".quick-group").count()) !== 5) {
+    throw new Error("quick actions did not render all five groups");
+  }
+  await page.locator(".action-card").filter({ hasText: "Restart nginx" }).click();
+  await page.waitForSelector(".confirm-body");
+  await shot(page, `server-quick-confirm-${theme}`);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.waitForTimeout(200);
+  if ((await page.locator(".confirm-body").count()) !== 0) {
+    throw new Error("quick action cancel did not close the confirm dialog");
+  }
   await page.locator(".action-card").filter({ hasText: "Disk usage" }).click();
   await page.waitForTimeout(250);
   await shot(page, `server-quick-actions-${theme}`);
