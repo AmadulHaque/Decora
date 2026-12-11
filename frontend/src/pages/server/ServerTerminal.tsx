@@ -130,6 +130,11 @@ export default function ServerTerminal(props: { server?: ServerRecord }) {
   function onInputKey(e: KeyboardEvent<HTMLInputElement>) {
     const term = active;
     if (!term) return;
+    if (e.ctrlKey && e.key.toLowerCase() === "l") {
+      e.preventDefault();
+      updateTerm(term.id, (t) => ({ ...t, lines: [] }));
+      return;
+    }
     if (e.key === "ArrowUp") {
       e.preventDefault();
       if (!term.history.length) return;
@@ -186,7 +191,7 @@ export default function ServerTerminal(props: { server?: ServerRecord }) {
           <Icon name="plus" size={12} />
         </button>
         <span className="text-faint text-small" style={{ marginLeft: "auto", paddingRight: 6 }}>
-          working directory persists per terminal
+          each tab keeps its own shell state · Ctrl+L clears
         </span>
       </div>
 
@@ -194,7 +199,7 @@ export default function ServerTerminal(props: { server?: ServerRecord }) {
         {active.lines.length === 0 ? (
           <div className="term-line-muted">
             {props.server
-              ? `Connected commands run on ${props.server.username}@${props.server.host}. Type a command below.`
+              ? `Persistent shell on ${props.server.username}@${props.server.host}. Type a command below.`
               : "Commands run on this computer. Type a command below."}
           </div>
         ) : (

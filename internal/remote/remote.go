@@ -22,12 +22,28 @@ import (
 type Service struct {
 	servers *servers.Service
 
-	mu  sync.Mutex
-	cwd map[string]string
+	mu     sync.Mutex
+	cwd    map[string]string
+	shells map[string]*shellSession
 }
 
 func New(serverSvc *servers.Service) *Service {
-	return &Service{servers: serverSvc, cwd: map[string]string{}}
+	return &Service{
+		servers: serverSvc,
+		cwd:     map[string]string{},
+		shells:  map[string]*shellSession{},
+	}
+}
+
+// Close ends every persistent terminal shell and its SSH connection.
+func (s *Service) Close() {
+	s.mu.Lock()
+	shells := s.shells
+	s.shells = map[string]*shellSession{}
+	s.mu.Unlock()
+	for _, shell := range shells {
+		shell.close()
+	}
 }
 
 // dial opens an SSH connection using the saved credentials. Unknown host keys

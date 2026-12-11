@@ -55,6 +55,19 @@ func TestParseCPUPercent(t *testing.T) {
 	}
 }
 
+func TestParseShellMarker(t *testing.T) {
+	marker := "__DAYSTACK_DONE_7__"
+	if code, cwd, ok := parseShellMarker(marker+":0:/root\n", marker); !ok || code != 0 || cwd != "/root" {
+		t.Errorf("ok marker: %d %q %v", code, cwd, ok)
+	}
+	if code, cwd, ok := parseShellMarker(marker+":1:/tmp/a:b\n", marker); !ok || code != 1 || cwd != "/tmp/a:b" {
+		t.Errorf("colon cwd: %d %q %v", code, cwd, ok)
+	}
+	if _, _, ok := parseShellMarker("ordinary output\n", marker); ok {
+		t.Error("ordinary output parsed as a marker")
+	}
+}
+
 func TestParseDisksAndNetwork(t *testing.T) {
 	df := `Filesystem      Size  Used Avail Capacity  Mounted on
 /dev/vda1       160G   62G   90G      41%  /
