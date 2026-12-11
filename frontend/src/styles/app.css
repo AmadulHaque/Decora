@@ -4420,3 +4420,36 @@ body {
   min-width: 0;
   min-height: 0;
 }
+
+/* ---------------- Saved indicator ---------------- */
+
+.saved-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.saved-indicator .icon {
+  color: var(--income);
+}
+
+.saving-card {
+  margin-top: 8px;
+}
+
+.saving-card .kv-list {
+  margin: 0;
+}
+
+@media (max-width: 860px) {
+  .saved-indicator {
+    display: none;
+  }
+}

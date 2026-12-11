@@ -5,6 +5,7 @@ import { formatDate } from "../lib/money";
 import type { BackupInfo, SettingsMap } from "../lib/types";
 import type { ThemeMode } from "../lib/theme";
 import { ALL_SERVICES, SERVICE_META, type ServiceId } from "../lib/services";
+import { formatSavedTime, getSavedAt, subscribeSaved } from "../lib/saved";
 import { DEFAULT_BRAND_ICON } from "../lib/brand";
 import { Icon, Modal, Spinner } from "./ui";
 
@@ -96,8 +97,18 @@ function General(props: {
   const [name, setName] = useState(brandName);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [folder, setFolder] = useState("");
+  const [savedAt, setSavedAt] = useState<number | null>(() => getSavedAt());
 
   useEffect(() => setName(settings.brand_name || "Daystack"), [settings.brand_name]);
+
+  useEffect(() => {
+    api
+      .dataFolder()
+      .then(setFolder)
+      .catch(() => setFolder(""));
+    return subscribeSaved(() => setSavedAt(getSavedAt()));
+  }, []);
 
   async function saveName() {
     const next = name.trim() || "Daystack";
@@ -268,6 +279,31 @@ function General(props: {
       <div className="setting-row">
         <div className="setting-hint">{t("settings.dataNote")}</div>
       </div>
+
+      <div className="divider" />
+
+      <h3 className="settings-section-title">Data & saving</h3>
+      <p className="settings-section-hint">
+        Every action writes straight to SQLite before its toast appears. Notes autosave 700
+        ms after you stop typing, and also on blur.
+      </p>
+      <div className="card saving-card">
+        <div className="kv-list">
+          <dt>Database</dt>
+          <dd className="mono">{folder ? `${folder}/hisab.db` : "—"}</dd>
+          <dt>Journal</dt>
+          <dd>SQLite WAL · synchronous NORMAL</dd>
+          <dt>Last save</dt>
+          <dd>
+            {savedAt ? formatSavedTime(savedAt) : "No changes yet this session"}
+          </dd>
+        </div>
+      </div>
+      <p className="text-faint text-small">
+        Force quit keeps committed writes; only the last notes keystrokes (up to 700 ms) can
+        be lost. Backups are manual snapshots in <span className="mono">backups/</span>;
+        restore is manual.
+      </p>
     </>
   );
 }

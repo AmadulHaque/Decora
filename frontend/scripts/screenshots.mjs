@@ -671,9 +671,9 @@ function mockBackend({ theme }) {
     DeleteNote: async () => {},
 
     // Settings modal helpers used in later phases.
-    BackupNow: async () => ({ name: "daystack-2026-12-10-120000-000.db", path: "/Users/me/Library/Application Support/daystack/data/backups/daystack-2026-12-10-120000-000.db", size: 48210, modTime: new Date().toISOString() }),
-    ListBackups: async () => [{ name: "daystack-2026-12-10-090000-000.db", path: "/Users/me/Library/Application Support/daystack/data/backups/daystack-2026-12-10-090000-000.db", size: 48210, modTime: now }],
-    DataFolder: async () => "/Users/me/Library/Application Support/daystack/data",
+    BackupNow: async () => ({ name: "Daystack-2026-12-10-120000-000.db", path: "/Users/me/Library/Application Support/Daystack/data/backups/Daystack-2026-12-10-120000-000.db", size: 48210, modTime: new Date().toISOString() }),
+    ListBackups: async () => [{ name: "Daystack-2026-12-10-090000-000.db", path: "/Users/me/Library/Application Support/Daystack/data/backups/Daystack-2026-12-10-090000-000.db", size: 48210, modTime: now }],
+    DataFolder: async () => "/Users/me/Library/Application Support/Daystack/data",
     RevealDataFolder: async () => {},
     SetOpenTabCount: async () => {},
     LogClientError: async () => {},
@@ -771,6 +771,9 @@ async function run(theme) {
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
   await shot(page, `home-all-enabled-${theme}`);
+  await page
+    .locator(".topbar-actions")
+    .screenshot({ path: join(OUT, `topbar-saved-${theme}.png`) });
 
   // Recovery UI: an uncaught runtime error should never blank the app.
   await page.evaluate(() => {
@@ -1090,6 +1093,14 @@ async function run(theme) {
   await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();
   await page.waitForTimeout(250);
   await shot(page, `settings-general-${theme}`);
+  await page.locator(".settings-content").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await page.waitForTimeout(250);
+  await shot(page, `settings-saving-${theme}`);
+  await page.locator(".settings-content").evaluate((el) => {
+    el.scrollTop = 0;
+  });
 
   for (const [label, name] of [
     ["Security", "settings-security"],
