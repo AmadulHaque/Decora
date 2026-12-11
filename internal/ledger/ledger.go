@@ -85,13 +85,15 @@ type Summary struct {
 }
 
 type AccountView struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Type       string `json:"type"`
-	Provider   string `json:"provider,omitempty"`
-	Identifier string `json:"identifier,omitempty"`
-	IsArchived bool   `json:"isArchived"`
-	Balance    int64  `json:"balance"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Type           string `json:"type"`
+	Provider       string `json:"provider,omitempty"`
+	Identifier     string `json:"identifier,omitempty"`
+	OpeningBalance int64  `json:"openingBalance"`
+	SortOrder      int    `json:"sortOrder"`
+	IsArchived     bool   `json:"isArchived"`
+	Balance        int64  `json:"balance"`
 }
 
 type Dashboard struct {
@@ -163,29 +165,233 @@ func (s *Service) Update(ctx context.Context, id string, in Input) (Transaction,
 	return s.Get(ctx, id)
 }
 
+// Delete soft-deletes one transaction. Loan-linked entries are handled
+// explicitly so the loan and its repayment records never drift out of sync.
 func (s *Service) Delete(ctx context.Context, id string) error {
-	now := time.Now().UTC().Format(time.RFC3339)
-	res, err := s.db.ExecContext(ctx, `UPDATE transactions SET deleted_at = ?, updated_at = ?
-		WHERE id = ? AND deleted_at IS NULL`, now, now, id)
+	return s.DeleteMany(ctx, []string{id})
+}
+
+// DeleteMany soft-deletes transactions in one database transaction.
+func (s *Service) DeleteMany(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return apperr.New("transaction_not_found", "transaction not found")
+	defer tx.Rollback()
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, id := range ids {
+		var kind, loanID string
+		var deleted sql.NullString
+		err := tx.QueryRowContext(ctx, `SELECT kind, COALESCE(loan_id,''), deleted_at
+			FROM transactions WHERE id = ?`, id).Scan(&kind, &loanID, &deleted)
+		if err == sql.ErrNoRows {
+			return apperr.New("transaction_not_found", "transaction not found")
+		}
+		if err != nil {
+			return err
+		}
+		if deleted.Valid && deleted.String != "" {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE transactions SET deleted_at = ?, updated_at = ?
+			WHERE id = ?`, now, now, id); err != nil {
+			return err
+		}
+		if loanID == "" {
+			continue
+		}
+		switch Kind(kind) {
+		case LoanOut, LoanIn:
+			// Deleting the ledger entry of a loan removes the loan as a whole.
+			if _, err := tx.ExecContext(ctx, `UPDATE loans SET deleted_at = ?, updated_at = ?
+				WHERE id = ? AND deleted_at IS NULL`, now, now, loanID); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE loan_payments SET deleted_at = ?
+				WHERE loan_id = ? AND deleted_at IS NULL`, now, loanID); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE transactions SET deleted_at = ?, updated_at = ?
+				WHERE loan_id = ? AND deleted_at IS NULL`, now, now, loanID); err != nil {
+				return err
+			}
+		case LoanRepaymentIn, LoanRepaymentOut:
+			// A repayment is a transaction plus a loan_payments row.
+			if _, err := tx.ExecContext(ctx, `UPDATE loan_payments SET deleted_at = ?
+				WHERE transaction_id = ? AND deleted_at IS NULL`, now, id); err != nil {
+				return err
+			}
+		}
+		if err := refreshLoanStatus(ctx, tx, loanID, now); err != nil {
+			return err
+		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (s *Service) Restore(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE transactions SET deleted_at = NULL, updated_at = ?
-		WHERE id = ?`, time.Now().UTC().Format(time.RFC3339), id)
+	return s.RestoreMany(ctx, []string{id})
+}
+
+// RestoreMany restores transactions and their explicit loan/repayment records.
+func (s *Service) RestoreMany(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return apperr.New("transaction_not_found", "transaction not found")
+	defer tx.Rollback()
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, id := range ids {
+		var kind, loanID string
+		var deleted sql.NullString
+		err := tx.QueryRowContext(ctx, `SELECT kind, COALESCE(loan_id,''), deleted_at
+			FROM transactions WHERE id = ?`, id).Scan(&kind, &loanID, &deleted)
+		if err == sql.ErrNoRows {
+			return apperr.New("transaction_not_found", "transaction not found")
+		}
+		if err != nil {
+			return err
+		}
+		if !deleted.Valid || deleted.String == "" {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE transactions SET deleted_at = NULL, updated_at = ?
+			WHERE id = ?`, now, id); err != nil {
+			return err
+		}
+		if loanID == "" {
+			continue
+		}
+		switch Kind(kind) {
+		case LoanOut, LoanIn:
+			// The whole loan was removed with the principal entry: bring it back.
+			var loanDeleted sql.NullString
+			err := tx.QueryRowContext(ctx, `SELECT deleted_at FROM loans WHERE id = ?`, loanID).Scan(&loanDeleted)
+			if err != nil && err != sql.ErrNoRows {
+				return err
+			}
+			if loanDeleted.Valid && loanDeleted.String != "" {
+				if _, err := tx.ExecContext(ctx, `UPDATE loans SET deleted_at = NULL, updated_at = ?
+					WHERE id = ?`, now, loanID); err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE loan_payments SET deleted_at = NULL
+					WHERE loan_id = ?`, loanID); err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE transactions SET deleted_at = NULL, updated_at = ?
+					WHERE loan_id = ?`, now, loanID); err != nil {
+					return err
+				}
+			}
+		case LoanRepaymentIn, LoanRepaymentOut:
+			if _, err := tx.ExecContext(ctx, `UPDATE loan_payments SET deleted_at = NULL
+				WHERE transaction_id = ?`, id); err != nil {
+				return err
+			}
+		}
+		if err := refreshLoanStatus(ctx, tx, loanID, now); err != nil {
+			return err
+		}
 	}
-	return nil
+	return tx.Commit()
+}
+
+// Purge permanently removes transactions. Loan payments are deleted explicitly
+// rather than through ON DELETE CASCADE, and an active loan's principal entry is
+// never purged silently: the loan must be deleted first.
+func (s *Service) Purge(ctx context.Context, id string) error {
+	return s.PurgeMany(ctx, []string{id})
+}
+
+func (s *Service) PurgeMany(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, id := range ids {
+		var kind, loanID string
+		err := tx.QueryRowContext(ctx, `SELECT kind, COALESCE(loan_id,'') FROM transactions WHERE id = ?`,
+			id).Scan(&kind, &loanID)
+		if err == sql.ErrNoRows {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if loanID != "" {
+			var loanDeleted sql.NullString
+			err := tx.QueryRowContext(ctx, `SELECT deleted_at FROM loans WHERE id = ?`, loanID).Scan(&loanDeleted)
+			if err != nil && err != sql.ErrNoRows {
+				return err
+			}
+			switch Kind(kind) {
+			case LoanOut, LoanIn:
+				if !loanDeleted.Valid || loanDeleted.String == "" {
+					return apperr.New("loan_active",
+						"this entry belongs to an active loan — delete the loan first")
+				}
+			case LoanRepaymentIn, LoanRepaymentOut:
+				if _, err := tx.ExecContext(ctx, `DELETE FROM loan_payments WHERE transaction_id = ?`, id); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM transactions WHERE id = ?`, id); err != nil {
+			return err
+		}
+		if loanID != "" {
+			if err := refreshLoanStatus(ctx, tx, loanID, now); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+// refreshLoanStatus recomputes the stored loan status from its live payments.
+func refreshLoanStatus(ctx context.Context, tx *sql.Tx, loanID, now string) error {
+	var principal int64
+	var written sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT principal, written_off_at FROM loans WHERE id = ?`,
+		loanID).Scan(&principal, &written)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if written.Valid && written.String != "" {
+		return nil
+	}
+	var paid int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM loan_payments
+		WHERE loan_id = ? AND deleted_at IS NULL`, loanID).Scan(&paid); err != nil {
+		return err
+	}
+	status := "active"
+	if paid >= principal {
+		status = "repaid"
+	} else if paid > 0 {
+		status = "partial"
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE loans SET status = ?, updated_at = ? WHERE id = ?`,
+		status, now, loanID)
+	return err
 }
 
 const txColumns = `id, kind, COALESCE(direction,''), amount, date, account_id,

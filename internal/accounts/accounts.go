@@ -134,6 +134,39 @@ func (s *Service) Update(ctx context.Context, id string, in Input) (Account, err
 	return s.Get(ctx, id)
 }
 
+// Delete removes an account only when nothing references it. An account that
+// has ever been used in the ledger must be archived instead, so history is
+// never silently destroyed.
+func (s *Service) Delete(ctx context.Context, id string) error {
+	var account int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM accounts WHERE id = ?`, id).
+		Scan(&account); err != nil {
+		return err
+	}
+	if account == 0 {
+		return apperr.New("account_not_found", "account not found")
+	}
+
+	var used int
+	err := s.db.QueryRowContext(ctx, `SELECT
+		(SELECT COUNT(*) FROM transactions WHERE account_id = ? OR to_account_id = ?) +
+		(SELECT COUNT(*) FROM loans WHERE account_id = ?) +
+		(SELECT COUNT(*) FROM loan_payments WHERE account_id = ?)`,
+		id, id, id, id).Scan(&used)
+	if err != nil {
+		return err
+	}
+	if used > 0 {
+		return apperr.New("account_in_use",
+			"this account has transactions and cannot be deleted — archive it instead")
+	}
+
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM accounts WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return nil
+}
+
 func (s *Service) SetArchived(ctx context.Context, id string, archived bool) error {
 	flag := 0
 	if archived {

@@ -142,13 +142,15 @@ func (a *App) GetAccountViews(includeArchived bool) ([]ledger.AccountView, error
 	out := make([]ledger.AccountView, 0, len(list))
 	for _, acc := range list {
 		out = append(out, ledger.AccountView{
-			ID:         acc.ID,
-			Name:       acc.Name,
-			Type:       acc.Type,
-			Provider:   acc.Provider,
-			Identifier: acc.Identifier,
-			IsArchived: acc.IsArchived,
-			Balance:    balances[acc.ID],
+			ID:             acc.ID,
+			Name:           acc.Name,
+			Type:           acc.Type,
+			Provider:       acc.Provider,
+			Identifier:     acc.Identifier,
+			OpeningBalance: acc.OpeningBalance,
+			SortOrder:      acc.SortOrder,
+			IsArchived:     acc.IsArchived,
+			Balance:        balances[acc.ID],
 		})
 	}
 	return out, nil
@@ -164,6 +166,10 @@ func (a *App) UpdateAccount(id string, in accounts.Input) (accounts.Account, err
 
 func (a *App) SetAccountArchived(id string, archived bool) error {
 	return a.accounts.SetArchived(context.Background(), id, archived)
+}
+
+func (a *App) DeleteAccount(id string) error {
+	return a.accounts.Delete(context.Background(), id)
 }
 
 func (a *App) GetCategories(kind string) ([]categories.Category, error) {
@@ -190,8 +196,24 @@ func (a *App) DeleteTransaction(id string) error {
 	return a.ledger.Delete(context.Background(), id)
 }
 
+func (a *App) DeleteTransactions(ids []string) error {
+	return a.ledger.DeleteMany(context.Background(), ids)
+}
+
 func (a *App) RestoreTransaction(id string) error {
 	return a.ledger.Restore(context.Background(), id)
+}
+
+func (a *App) RestoreTransactions(ids []string) error {
+	return a.ledger.RestoreMany(context.Background(), ids)
+}
+
+func (a *App) PurgeTransaction(id string) error {
+	return a.ledger.Purge(context.Background(), id)
+}
+
+func (a *App) PurgeTransactions(ids []string) error {
+	return a.ledger.PurgeMany(context.Background(), ids)
 }
 
 func (a *App) GetTransactions(f ledger.Filter) ([]ledger.Transaction, error) {
@@ -385,10 +407,42 @@ func (a *App) DeleteBudget(id string) error {
 	return a.budgets.Delete(context.Background(), id)
 }
 
-// ---- Loans (read-only summary of the existing loan ledger) ----
+func (a *App) RestoreBudget(id string) error {
+	return a.budgets.Restore(context.Background(), id)
+}
+
+// ---- Loans ----
 
 func (a *App) GetLoans() ([]loans.Loan, error) {
 	return a.loans.List(context.Background())
+}
+
+func (a *App) GetLoan(id string) (loans.Detail, error) {
+	return a.loans.Get(context.Background(), id)
+}
+
+func (a *App) GetPeople(search string) ([]loans.Person, error) {
+	return a.loans.ListPeople(context.Background(), search)
+}
+
+func (a *App) CreatePerson(name, phone, note string) (loans.Person, error) {
+	return a.loans.CreatePerson(context.Background(), name, phone, note)
+}
+
+func (a *App) CreateLoan(in loans.Input) (loans.Loan, error) {
+	return a.loans.Create(context.Background(), in)
+}
+
+func (a *App) AddLoanPayment(in loans.PaymentInput) (loans.Loan, error) {
+	return a.loans.AddPayment(context.Background(), in)
+}
+
+func (a *App) WriteOffLoan(id, reason string) error {
+	return a.loans.WriteOff(context.Background(), id, reason)
+}
+
+func (a *App) DeleteLoan(id string) error {
+	return a.loans.Delete(context.Background(), id)
 }
 
 // ---- Tasks ----

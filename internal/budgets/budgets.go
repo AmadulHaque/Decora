@@ -134,8 +134,23 @@ func (s *Service) Create(ctx context.Context, in Input) (Budget, error) {
 	return Budget{}, apperr.New("budget_not_found", "budget not found")
 }
 
+// Delete archives a budget (soft delete) so it can be undone.
 func (s *Service) Delete(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM budgets WHERE id = ?`, id)
+	return s.SetActive(ctx, id, false)
+}
+
+// Restore reactivates a soft-deleted budget.
+func (s *Service) Restore(ctx context.Context, id string) error {
+	return s.SetActive(ctx, id, true)
+}
+
+func (s *Service) SetActive(ctx context.Context, id string, active bool) error {
+	flag := 0
+	if active {
+		flag = 1
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE budgets SET is_active = ?, updated_at = ? WHERE id = ?`,
+		flag, time.Now().UTC().Format(time.RFC3339), id)
 	if err != nil {
 		return err
 	}
