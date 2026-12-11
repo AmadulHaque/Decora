@@ -4542,3 +4542,67 @@ body {
     flex-wrap: wrap;
   }
 }
+
+/* ---------------- Home list row actions ---------------- */
+
+/* Calm rows: the row itself does not light up; each action owns its hover. */
+.service-row:hover {
+  background: var(--surface);
+}
+
+.service-row .row-actions {
+  gap: 6px;
+  opacity: 1;
+}
+
+.service-row .row-actions .btn.small {
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.service-row .row-actions .btn.small:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.service-row .row-actions .icon-button {
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+}
+
+.service-row .row-actions .icon-button:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.service-row .row-actions .icon-button.danger:hover {
+  border-color: color-mix(in srgb, var(--expense) 42%, var(--border));
+  background: var(--expense-soft);
+  color: var(--expense);
+}
+
+.note-row-open {
+  padding: 3px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.note-row-open:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  text-decoration: none;
+}
