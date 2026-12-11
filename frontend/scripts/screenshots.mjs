@@ -729,6 +729,9 @@ async function run(theme) {
   }
 
   await shot(page, `home-${theme}`);
+  await page
+    .locator(".topbar-actions")
+    .screenshot({ path: join(OUT, `topbar-actions-${theme}.png`) });
 
   // Service toggles: Home only shows enabled services; Finance must remain on.
   await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();
