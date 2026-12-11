@@ -12,6 +12,7 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/mac"
 
 	"daystack/internal/store"
 )
@@ -39,10 +40,21 @@ func main() {
 		Height:           800,
 		MinWidth:         960,
 		MinHeight:        640,
-		BackgroundColour: &options.RGBA{R: 255, G: 255, B: 255, A: 1},
+		BackgroundColour: &options.RGBA{R: 244, G: 242, B: 237, A: 1},
 		AssetServer:      &assetserver.Options{Assets: assets},
-		OnStartup:        app.startup,
-		OnShutdown:       app.shutdown,
+		Mac: &mac.Options{
+			// Native traffic lights, edge/corner resizing and the standard
+			// green-button zoom/fullscreen behaviour. No frameless window or
+			// CSS drag region is used.
+			TitleBar:             mac.TitleBarDefault(),
+			WindowIsTranslucent:  false,
+			WebviewIsTransparent: false,
+			Preferences: &mac.Preferences{
+				FullscreenEnabled: mac.Enabled,
+			},
+		},
+		OnStartup:  app.startup,
+		OnShutdown: app.shutdown,
 		OnBeforeClose: func(context.Context) bool {
 			if app.confirmQuitOnClose() {
 				app.emitQuitPrompt()
