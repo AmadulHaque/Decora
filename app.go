@@ -15,6 +15,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"daystack/internal/accounts"
+	"daystack/internal/bills"
 	"daystack/internal/budgets"
 	"daystack/internal/categories"
 	"daystack/internal/databases"
@@ -39,6 +40,7 @@ type App struct {
 	databases  *databases.Service
 	notes      *notes.Service
 	budgets    *budgets.Service
+	bills      *bills.Service
 	loans      *loans.Service
 	tasks      *tasks.Service
 	remote     *remote.Service
@@ -63,6 +65,7 @@ func newApp(st *store.Store) *App {
 		databases:  databaseSvc,
 		notes:      notes.New(st.DB),
 		budgets:    budgets.New(st.DB),
+		bills:      bills.New(st.DB),
 		loans:      loans.New(st.DB),
 		tasks:      tasks.New(st.DB),
 		remote:     remoteSvc,
@@ -409,6 +412,28 @@ func (a *App) DeleteBudget(id string) error {
 
 func (a *App) RestoreBudget(id string) error {
 	return a.budgets.Restore(context.Background(), id)
+}
+
+// ---- Bills & reminders ----
+
+func (a *App) GetBills() ([]bills.Bill, error) {
+	return a.bills.List(context.Background())
+}
+
+func (a *App) CreateBill(in bills.Input) (bills.Bill, error) {
+	return a.bills.Create(context.Background(), in)
+}
+
+func (a *App) UpdateBill(id string, in bills.Input) (bills.Bill, error) {
+	return a.bills.Update(context.Background(), id, in)
+}
+
+func (a *App) DeleteBill(id string) error {
+	return a.bills.Delete(context.Background(), id)
+}
+
+func (a *App) PayBill(id string) (bills.Bill, error) {
+	return a.bills.Pay(context.Background(), id)
 }
 
 // ---- Loans ----

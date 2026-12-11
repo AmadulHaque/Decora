@@ -3567,3 +3567,120 @@ textarea.text-input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---------------- Bills & reminders ---------------- */
+
+.badge.warning {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.bill-reminder {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-bottom: var(--space-3);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+.bill-reminder:hover {
+  border-color: var(--border-strong);
+}
+
+.bill-reminder:active {
+  transform: scale(0.995);
+}
+
+.bill-reminder-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: var(--radius);
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.bill-reminder-main {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+
+.bill-reminder-title {
+  font-size: var(--fs-base);
+  font-weight: 650;
+}
+
+.bill-reminder-hint {
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+
+.bill-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.bill-card {
+  display: grid;
+  gap: 10px;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.bill-card:hover {
+  border-color: var(--border-strong);
+}
+
+.bill-card.status-overdue {
+  border-color: color-mix(in srgb, var(--expense) 30%, var(--border));
+}
+
+.bill-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.bill-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bill-name {
+  font-size: var(--fs-md);
+  font-weight: 650;
+}
+
+.bill-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.bill-figures > div {
+  display: grid;
+  gap: 2px;
+}
+
+.bill-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  .bill-figures {
+    grid-template-columns: 1fr 1fr;
+  }
+}

@@ -3,6 +3,8 @@ import type {
   AccountInput,
   AccountView,
   BackupInfo,
+  Bill,
+  BillInput,
   BudgetProgress,
   CashFlowPoint,
   Category,
@@ -108,6 +110,13 @@ export const api = {
   }) => call<BudgetProgress>("CreateBudget", input),
   deleteBudget: (id: string) => call<void>("DeleteBudget", id),
   restoreBudget: (id: string) => call<void>("RestoreBudget", id),
+
+  getBills: () => call<Bill[]>("GetBills"),
+  createBill: (input: BillInput) => call<Bill>("CreateBill", input),
+  updateBill: (id: string, input: BillInput) =>
+    call<Bill>("UpdateBill", id, input),
+  deleteBill: (id: string) => call<void>("DeleteBill", id),
+  payBill: (id: string) => call<Bill>("PayBill", id),
   getTasks: () => call<Task[]>("GetTasks"),
   createTask: (title: string) => call<Task>("CreateTask", title),
   setTaskDone: (id: string, done: boolean) => call<void>("SetTaskDone", id, done),
