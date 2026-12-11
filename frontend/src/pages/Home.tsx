@@ -49,7 +49,6 @@ export default function Home(props: {
   onOpenNotes: (noteId?: string) => void;
   onDataChanged: () => void;
   enabledServices: ServiceId[];
-  onServicesChange: (services: ServiceId[]) => Promise<void>;
   onOpenSettings: () => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
@@ -116,7 +115,7 @@ export default function Home(props: {
     }
   }
 
-  function serviceCta(id: ServiceId): string {
+  function serviceCtaLabel(id: ServiceId): string {
     switch (id) {
       case "finance":
         return "Open dashboard";
@@ -349,33 +348,14 @@ export default function Home(props: {
                     </span>
                     <span className="service-hub-main">
                       <span className="service-hub-title">{service.label}</span>
-                      <span className="service-hub-desc">{service.description}</span>
                       <span className="service-hub-meta">{serviceMeta(service.id)}</span>
                     </span>
-                    <span className="service-hub-cta">
-                      {serviceCta(service.id)}
-                      <Icon name="chevronRight" size={12} />
+                    <span
+                      className="service-hub-cta"
+                      title={serviceCtaLabel(service.id)}
+                    >
+                      <Icon name="chevronRight" size={13} />
                     </span>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {disabledServices.length > 0 && (
-              <div className="service-add-row">
-                <span className="service-add-label">Add a service</span>
-                {disabledServices.map((service) => (
-                  <button
-                    type="button"
-                    className={`service-add-chip service-${service.id}`}
-                    key={service.id}
-                    onClick={() =>
-                      void props.onServicesChange([...props.enabledServices, service.id])
-                    }
-                  >
-                    <Icon name={service.icon} size={13} />
-                    {service.label}
-                    <Icon name="plus" size={12} />
                   </button>
                 ))}
               </div>

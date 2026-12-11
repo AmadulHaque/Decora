@@ -424,7 +424,6 @@ export default function App() {
             onOpenNotes={openNotes}
             onDataChanged={bump}
             enabledServices={enabledServices}
-            onServicesChange={changeServices}
             onOpenSettings={() => openSettings("services")}
           />
         )}

@@ -12,6 +12,9 @@ const DIST = join(ROOT, "dist");
 const OUT_ROOT = resolve(ROOT, "..", "docs", "screenshots");
 const PHASE = process.argv[2] || "phase1";
 const ONLY = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7);
+const ONLY_SHOTS = (process.env.ONLY_SHOTS || "").split(",").filter(Boolean);
+const BRAND_NAME = process.env.BRAND_NAME || "Daystack";
+const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
 const OUT = join(OUT_ROOT, PHASE);
 const PORT = 4173;
 const [VIEW_W, VIEW_H] = (process.env.VIEWPORT || "1440x900")
@@ -52,12 +55,12 @@ await new Promise((ok) => server.listen(PORT, "127.0.0.1", ok));
 // ---------------------------------------------------------------------------
 // Injected fake backend. Mirrors Go method names and JSON shapes exactly.
 // ---------------------------------------------------------------------------
-function mockBackend({ theme }) {
+function mockBackend({ theme, brandName }) {
   const now = "2026-12-10";
   const settings = {
     theme,
     numerals: "latin",
-    brand_name: "Daystack",
+    brand_name: brandName,
     brand_icon: "",
     confirm_quit: "true",
     language: "en",
@@ -701,6 +704,7 @@ const shots = [];
 
 async function shot(page, name) {
   if (ONLY && !name.includes(ONLY)) return;
+  if (ONLY_SHOTS.length && !ONLY_SHOTS.some((want) => name.includes(want))) return;
   await page.waitForTimeout(250);
   const file = join(OUT, `${name}.png`);
   await page.screenshot({ path: file, fullPage: false });
@@ -720,7 +724,7 @@ async function run(theme) {
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text());
   });
-  await page.addInitScript(mockBackend, { theme });
+  await page.addInitScript(mockBackend, { theme, brandName: BRAND_NAME });
   await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: "networkidle" });
   await page.waitForSelector(".topbar", { timeout: 8000 });
   await page.waitForTimeout(300);
@@ -730,9 +734,37 @@ async function run(theme) {
   }
 
   await shot(page, `home-${theme}`);
+  const serverFilterBox = await page.locator("#home-servers .filter-search").boundingBox();
+  const addServerBox = await page.getByRole("button", { name: "Add server" }).boundingBox();
+  if (
+    !serverFilterBox ||
+    !addServerBox ||
+    Math.abs(serverFilterBox.y + serverFilterBox.height / 2 - (addServerBox.y + addServerBox.height / 2)) > 6
+  ) {
+    throw new Error("Add server is not on the Servers heading row");
+  }
+  const databaseTitleBox = await page.locator("#home-databases .home-section-title").boundingBox();
+  const addDatabaseBox = await page.getByRole("button", { name: "Add database" }).boundingBox();
+  if (
+    !databaseTitleBox ||
+    !addDatabaseBox ||
+    Math.abs(databaseTitleBox.y - addDatabaseBox.y) > 12
+  ) {
+    throw new Error("Add database is not on the Databases heading row");
+  }
+  const overflowX = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1,
+  );
+  if (overflowX) {
+    throw new Error("Home has horizontal overflow");
+  }
   await page
     .locator(".topbar-actions")
     .screenshot({ path: join(OUT, `topbar-actions-${theme}.png`) });
+  if (STOP_AFTER_HOME) {
+    await context.close();
+    return;
+  }
 
   // Service toggles: Home only shows enabled services; Finance must remain on.
   await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();

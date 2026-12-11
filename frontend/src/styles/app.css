@@ -4453,3 +4453,92 @@ body {
     display: none;
   }
 }
+
+/* ---------------- Home layout v5 (stacked, non-wrapping headers) ---------------- */
+
+.home-section-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+  flex-wrap: nowrap;
+}
+
+.home-section-title {
+  min-width: 0;
+}
+
+.home-section-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+/* The Finance filter bar uses a growing search field; Home header actions must
+   stay compact so + Add server / + Add database never wrap to a second row. */
+.home-section-actions .filter-search {
+  flex: 0 1 200px;
+  min-width: 140px;
+  height: 28px;
+  background: var(--surface);
+}
+
+.home-inner {
+  min-width: 0;
+}
+
+.home-section {
+  margin-top: var(--space-6);
+}
+
+.service-hub-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.service-hub-card {
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+.service-hub-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.service-hub-title {
+  font-size: var(--fs-base);
+}
+
+.service-hub-meta {
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.service-hub-cta {
+  color: var(--text-faint);
+}
+
+@media (max-width: 1100px) {
+  .service-hub-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .home-section-head {
+    grid-template-columns: 1fr;
+  }
+  .home-section-actions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+}
