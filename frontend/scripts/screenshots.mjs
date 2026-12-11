@@ -122,9 +122,9 @@ function mockBackend({ theme }) {
   ];
 
   const budgets = [
-    { id: "b1", name: "Groceries", categoryId: "cat-grocery", categoryName: "বাজার ও মুদি", period: "monthly", limit: 800000, spent: 640000, percent: 80, startDate: "2026-12-01", isActive: true },
-    { id: "b2", name: "Transport", categoryId: "cat-transport", categoryName: "যাতায়াত", period: "monthly", limit: 300000, spent: 198000, percent: 66, startDate: "2026-12-01", isActive: true },
-    { id: "b3", name: "Dining", categoryId: "cat-food", categoryName: "খাবার ও রেস্টুরেন্ট", period: "monthly", limit: 400000, spent: 250000, percent: 63, startDate: "2026-12-01", isActive: true },
+    { id: "b1", name: "Groceries", categoryId: "cat-grocery", categoryName: "বাজার ও মুদি", period: "monthly", limit: 800000, spent: 640000, percent: 80, startDate: "2026-01-01", endDate: undefined, periodStart: "2026-12-01", periodEnd: "2026-12-31", isActive: true },
+    { id: "b2", name: "Transport", categoryId: "cat-transport", categoryName: "যাতায়াত", period: "monthly", limit: 300000, spent: 198000, percent: 66, startDate: "2026-01-01", endDate: undefined, periodStart: "2026-12-01", periodEnd: "2026-12-31", isActive: true },
+    { id: "b3", name: "Dining", categoryId: "cat-food", categoryName: "খাবার ও রেস্টুরেন্ট", period: "monthly", limit: 400000, spent: 250000, percent: 63, startDate: "2026-01-01", endDate: undefined, periodStart: "2026-12-01", periodEnd: "2026-12-31", isActive: true },
   ];
 
   let bills = [
@@ -253,7 +253,21 @@ function mockBackend({ theme }) {
     },
     GetCashFlow: async () => cashflow,
     GetBudgets: async () => budgets.filter((b) => b.isActive !== false),
-    CreateBudget: async (input) => ({ ...budgets[0], ...input, id: "b-new", spent: 0, percent: 0 }),
+    CreateBudget: async (input) => ({
+      ...budgets[0],
+      ...input,
+      id: "b-new",
+      spent: 0,
+      percent: 0,
+      periodStart: "2026-12-01",
+      periodEnd: "2026-12-31",
+      isActive: true,
+    }),
+    UpdateBudget: async (id, input) => {
+      const found = budgets.find((b) => b.id === id);
+      if (found) Object.assign(found, input);
+      return found;
+    },
     DeleteBudget: async (id) => {
       const found = budgets.find((b) => b.id === id);
       if (found) found.isActive = false;
@@ -917,6 +931,15 @@ async function run(theme) {
       await page.getByRole("button", { name: "New budget" }).click();
       await page.waitForTimeout(250);
       await shot(page, `budget-form-${theme}`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+      await page
+        .locator(".budget-list .card")
+        .first()
+        .getByRole("button", { name: /Edit/ })
+        .click();
+      await page.waitForTimeout(300);
+      await shot(page, `budget-edit-${theme}`);
       await page.keyboard.press("Escape");
       await page.waitForTimeout(300);
     }

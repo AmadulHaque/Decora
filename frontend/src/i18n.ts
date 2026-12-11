@@ -213,6 +213,8 @@ const en: Dict = {
   "budgets.deleteBody": "The budget is removed from the active list, and you can undo it right after.",
   "budgets.deleted": "Budget deleted",
   "budgets.restored": "Budget restored",
+  "budgets.editTitle": "Edit budget",
+  "budgets.updated": "Budget updated",
   "bills.title": "Bills & reminders",
   "bills.subtitle": "Recurring bills with due dates, reminders and one-tap payment.",
   "bills.new": "New bill",

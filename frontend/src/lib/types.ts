@@ -146,7 +146,18 @@ export interface BudgetProgress {
   percent: number;
   startDate: string;
   endDate?: string;
+  periodStart: string;
+  periodEnd: string;
   isActive: boolean;
+}
+
+export interface BudgetInput {
+  name: string;
+  categoryId?: string;
+  period: string;
+  limit: number;
+  startDate: string;
+  endDate?: string;
 }
 
 export interface LoanView {

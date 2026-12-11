@@ -5,6 +5,7 @@ import type {
   BackupInfo,
   Bill,
   BillInput,
+  BudgetInput,
   BudgetProgress,
   CashFlowPoint,
   Category,
@@ -103,14 +104,9 @@ export const api = {
     call<void>("WriteOffLoan", id, reason),
   deleteLoan: (id: string) => call<void>("DeleteLoan", id),
   getBudgets: () => call<BudgetProgress[]>("GetBudgets"),
-  createBudget: (input: {
-    name: string;
-    categoryId?: string;
-    period: string;
-    limit: number;
-    startDate: string;
-    endDate?: string;
-  }) => call<BudgetProgress>("CreateBudget", input),
+  createBudget: (input: BudgetInput) => call<BudgetProgress>("CreateBudget", input),
+  updateBudget: (id: string, input: BudgetInput) =>
+    call<BudgetProgress>("UpdateBudget", id, input),
   deleteBudget: (id: string) => call<void>("DeleteBudget", id),
   restoreBudget: (id: string) => call<void>("RestoreBudget", id),
 

@@ -409,6 +409,10 @@ func (a *App) CreateBudget(in budgets.Input) (budgets.Budget, error) {
 	return a.budgets.Create(context.Background(), in)
 }
 
+func (a *App) UpdateBudget(id string, in budgets.Input) (budgets.Budget, error) {
+	return a.budgets.Update(context.Background(), id, in)
+}
+
 func (a *App) DeleteBudget(id string) error {
 	return a.budgets.Delete(context.Background(), id)
 }
