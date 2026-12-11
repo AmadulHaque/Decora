@@ -135,6 +135,14 @@ export interface CashFlowPoint {
   expense: number;
 }
 
+export interface AccountSummary {
+  accountId: string;
+  name: string;
+  income: number;
+  expense: number;
+  net: number;
+}
+
 export interface BudgetProgress {
   id: string;
   name: string;

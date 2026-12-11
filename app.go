@@ -238,6 +238,10 @@ func (a *App) GetMonthlySummary(year, month int) (ledger.Summary, error) {
 	return a.ledger.MonthlySummary(context.Background(), year, time.Month(month))
 }
 
+func (a *App) GetAccountSummary(year, month int) ([]ledger.AccountSummary, error) {
+	return a.ledger.AccountSummary(context.Background(), year, time.Month(month))
+}
+
 func (a *App) GetSettings() (map[string]string, error) {
 	out, err := a.settings.All(context.Background())
 	if err != nil {

@@ -234,6 +234,50 @@ func TestFutureDatedTransactionIsExcluded(t *testing.T) {
 	}
 }
 
+func TestAccountSummaryByMonth(t *testing.T) {
+	_, svc, cash, bank := setup(t)
+	ctx := context.Background()
+	now := time.Now()
+	today := now.Format("2006-01-02")
+
+	if _, err := svc.Create(ctx, ledger.Input{
+		Kind: "income", Amount: 300000, Date: today,
+		AccountID: cash, CategoryID: "cat-inc-salary",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, ledger.Input{
+		Kind: "expense", Amount: 120000, Date: today,
+		AccountID: cash, CategoryID: "cat-exp-food",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, ledger.Input{
+		Kind: "expense", Amount: 50000, Date: today,
+		AccountID: bank, CategoryID: "cat-exp-other",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	summary, err := svc.AccountSummary(ctx, now.Year(), now.Month())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(summary) != 2 {
+		t.Fatalf("accounts = %d, want 2", len(summary))
+	}
+	byID := map[string]ledger.AccountSummary{}
+	for _, item := range summary {
+		byID[item.AccountID] = item
+	}
+	if byID[cash].Income != 300000 || byID[cash].Expense != 120000 || byID[cash].Net != 180000 {
+		t.Errorf("cash summary = %+v", byID[cash])
+	}
+	if byID[bank].Income != 0 || byID[bank].Expense != 50000 || byID[bank].Net != -50000 {
+		t.Errorf("bank summary = %+v", byID[bank])
+	}
+}
+
 func TestCashFlowIncludesCurrentMonth(t *testing.T) {
 	_, svc, cash, _ := setup(t)
 	ctx := context.Background()

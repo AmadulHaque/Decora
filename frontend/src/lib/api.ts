@@ -1,6 +1,7 @@
 import type {
   Account,
   AccountInput,
+  AccountSummary,
   AccountView,
   BackupInfo,
   Bill,
@@ -92,6 +93,8 @@ export const api = {
   getCashFlow: (months = 6) => call<CashFlowPoint[]>("GetCashFlow", months),
   getMonthlySummary: (year: number, month: number) =>
     call<Summary>("GetMonthlySummary", year, month),
+  getAccountSummary: (year: number, month: number) =>
+    call<AccountSummary[]>("GetAccountSummary", year, month),
   getLoans: () => call<LoanView[]>("GetLoans"),
   getLoan: (id: string) => call<LoanDetail>("GetLoan", id),
   getPeople: (search = "") => call<Person[]>("GetPeople", search),

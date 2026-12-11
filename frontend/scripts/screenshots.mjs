@@ -407,6 +407,11 @@ function mockBackend({ theme }) {
       return list.slice(0, filter.limit || 100);
     },
     GetMonthlySummary: async () => ({ start: "2026-12-01", end: "2026-12-31", income: 4200000, expense: 2860000, savings: 1340000, savingsRate: 31.9, expenseByCategory: dashboard.expenseByCategory, incomeByCategory: { "cat-salary": 3400000, "cat-freelance": 800000 } }),
+    GetAccountSummary: async () => [
+      { accountId: "acc-cash", name: "নগদ", income: 0, expense: 295000, net: -295000 },
+      { accountId: "acc-dbb", name: "Dutch-Bangla Bank", income: 4200000, expense: 1500000, net: 2700000 },
+      { accountId: "acc-bkash", name: "বিকাশ", income: 0, expense: 120000, net: -120000 },
+    ],
     CreateTransaction: async (input) => {
       const t = { id: `tx-${transactions.length + 1}`, ...input, createdAt: now, updatedAt: now };
       transactions.unshift(t);

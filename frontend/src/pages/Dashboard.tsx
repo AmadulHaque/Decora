@@ -248,6 +248,51 @@ export default function Dashboard(props: {
             </div>
           </div>
 
+          <div className="loan-stat-pair">
+            <button
+              type="button"
+              className="card loan-stat-card"
+              onClick={() => props.onNavigate("loans")}
+            >
+              <span className="loan-stat-top">
+                <span className="card-title">{t("dashboard.owedToMe")}</span>
+                <span className="loan-stat-icon income">
+                  <Icon name="arrowUp" size={13} />
+                </span>
+              </span>
+              <span className="stat-value income">
+                <Money amount={data.receivable} bengali={bengaliNumerals} />
+              </span>
+              <span className="stat-hint">
+                {(data.receivablePeople === 1
+                  ? t("dashboard.personCount")
+                  : t("dashboard.peopleCount")
+                ).replace("{count}", String(data.receivablePeople))}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="card loan-stat-card"
+              onClick={() => props.onNavigate("loans")}
+            >
+              <span className="loan-stat-top">
+                <span className="card-title">{t("dashboard.iOwe")}</span>
+                <span className="loan-stat-icon expense">
+                  <Icon name="arrowDown" size={13} />
+                </span>
+              </span>
+              <span className="stat-value expense">
+                <Money amount={data.payable} bengali={bengaliNumerals} />
+              </span>
+              <span className="stat-hint">
+                {(data.payablePeople === 1
+                  ? t("dashboard.personCount")
+                  : t("dashboard.peopleCount")
+                ).replace("{count}", String(data.payablePeople))}
+              </span>
+            </button>
+          </div>
+
           <div className="card section-gap">
             <div className="card-head">
               <div>
