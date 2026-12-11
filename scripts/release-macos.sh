@@ -17,7 +17,7 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 
 if command -v wails >/dev/null 2>&1; then
-  WAILS="wails"
+  WAILS="$(command -v wails)"
 else
   WAILS="$(go env GOPATH)/bin/wails"
 fi

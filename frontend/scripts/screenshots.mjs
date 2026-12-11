@@ -771,6 +771,11 @@ async function run(theme) {
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
   await shot(page, `home-all-enabled-${theme}`);
+  await page.getByRole("button", { name: "Toggle Servers" }).click();
+  await page.waitForTimeout(250);
+  await shot(page, `home-servers-collapsed-${theme}`);
+  await page.getByRole("button", { name: "Toggle Servers" }).click();
+  await page.waitForTimeout(200);
   await page
     .locator(".topbar-actions")
     .screenshot({ path: join(OUT, `topbar-saved-${theme}.png`) });

@@ -1,0 +1,26 @@
+Daystack naming audit — 2026-12-11
+Branch: feature/daystack-name-service-toggles-settings-gear
+
+Command:
+grep -rIn --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=dist \
+  --exclude-dir=build --exclude-dir=docs/screenshots \
+  -E "AmarHisab|Amar Hisab|আমার হিসাব|hisab" .
+
+Remaining hits and justification:
+
+1. Legacy data migration only (must stay):
+   main.go: resolveDataDir / migrateLegacyData reads .../AmarHisab/data and copies
+            it to .../Daystack/data; the legacy folder is never modified/deleted.
+   app_test.go: migration test fixture uses the legacy AmarHisab folder.
+   README.md: documents the one-time legacy copy.
+   These are the only AmarHisab references left.
+
+2. Database filename compatibility (must stay):
+   main.go, app_test.go, SettingsModal.tsx, README.md, docs/RELEASING.md,
+   docs/10-security-backup-roadmap.md — all refer to hisab.db. The filename is
+   intentionally unchanged so existing data opens without a risky rename.
+
+No "Amar Hisab" and no "আমার হিসাব" user-visible/default name remains.
+The app bundle is Daystack.app; CFBundleName=Daystack, CFBundleIdentifier=
+com.amadulhaque.daystack, window title=Daystack. Release artifact:
+release/Daystack-0.1.0-macos-universal.dmg.
