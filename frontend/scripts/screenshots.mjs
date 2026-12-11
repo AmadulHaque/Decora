@@ -67,6 +67,7 @@ function mockBackend({ theme }) {
     { id: "acc-cash", name: "নগদ", type: "cash", balance: 1850000, openingBalance: 1000000, currency: "BDT", isArchived: false, sortOrder: 1, createdAt: now, updatedAt: now },
     { id: "acc-dbb", name: "Dutch-Bangla Bank", type: "bank", provider: "DBBL", identifier: "4821", balance: 8450000, openingBalance: 5000000, currency: "BDT", isArchived: false, sortOrder: 2, createdAt: now, updatedAt: now },
     { id: "acc-bkash", name: "বিকাশ", type: "mobile", provider: "bKash", identifier: "0171", balance: 320000, openingBalance: 50000, currency: "BDT", isArchived: false, sortOrder: 3, createdAt: now, updatedAt: now },
+    { id: "acc-old", name: "Old wallet", type: "other", balance: 0, openingBalance: 0, currency: "BDT", isArchived: true, sortOrder: 4, createdAt: now, updatedAt: now },
   ];
 
   const categories = [
@@ -84,7 +85,7 @@ function mockBackend({ theme }) {
     createdAt: now + "T09:00:00Z", updatedAt: now + "T09:00:00Z",
   });
 
-  const transactions = [
+  let transactions = [
     tx("tx-1", "expense", 45000, "2026-12-10", "acc-cash", "cat-grocery", "কাঁচাবাজার"),
     tx("tx-2", "expense", 120000, "2026-12-09", "acc-bkash", "cat-transport", "রিকশা ও বাস ভাড়া"),
     tx("tx-3", "income", 800000, "2026-12-08", "acc-dbb", "cat-freelance", "Client invoice — December"),
@@ -125,10 +126,24 @@ function mockBackend({ theme }) {
     { id: "b3", name: "Dining", categoryId: "cat-food", categoryName: "খাবার ও রেস্টুরেন্ট", period: "monthly", limit: 400000, spent: 250000, percent: 63, startDate: "2026-12-01", isActive: true },
   ];
 
-  const loans = [
-    { id: "l1", personName: "রফিক", direction: "receivable", principal: 500000, paid: 200000, remaining: 300000, status: "partial", date: "2026-11-05", dueDate: "2026-12-20", note: "Lent for hospital bill" },
-    { id: "l2", personName: "সুমি", direction: "payable", principal: 210000, paid: 0, remaining: 210000, status: "active", date: "2026-12-01", note: "Borrowed for rent" },
+  const people = [
+    { id: "p1", name: "রফিক", phone: "0171-000000", createdAt: now },
+    { id: "p2", name: "সুমি", phone: "", createdAt: now },
   ];
+
+  let loans = [
+    { id: "l1", personId: "p1", personName: "রফিক", direction: "receivable", principal: 500000, paid: 200000, remaining: 300000, status: "partial", date: "2026-11-05", accountId: "acc-cash", dueDate: "2026-12-20", note: "Lent for hospital bill", createdAt: now },
+    { id: "l2", personId: "p2", personName: "সুমি", direction: "payable", principal: 210000, paid: 0, remaining: 210000, status: "active", date: "2026-12-01", accountId: "acc-bkkash", note: "Borrowed for rent", createdAt: now },
+  ];
+  loans[1].accountId = "acc-bkash";
+
+  const loanPayments = {
+    l1: [
+      { id: "lp1", loanId: "l1", amount: 150000, date: "2026-11-20", accountId: "acc-cash", note: "First instalment", createdAt: now },
+      { id: "lp2", loanId: "l1", amount: 50000, date: "2026-12-02", accountId: "acc-cash", note: "", createdAt: now },
+    ],
+    l2: [],
+  };
 
   const tasks = [
     { id: "task-1", title: "Pay electricity bill", done: false, sortOrder: 1, createdAt: now, updatedAt: now },
@@ -193,12 +208,26 @@ function mockBackend({ theme }) {
     GetVersion: async () => "0.2.0",
     GetSettings: async () => settings,
     SetSetting: async (k, v) => { settings[k] = v; },
-    GetDashboard: async () => dashboard,
+    GetDashboard: async () => {
+      const active = accounts.filter((a) => !a.isArchived);
+      return {
+        ...dashboard,
+        accounts: active,
+        totalBalance: active.reduce((sum, a) => sum + a.balance, 0),
+        recent: transactions.filter((t) => !t.deletedAt).slice(0, 5),
+      };
+    },
     GetCashFlow: async () => cashflow,
-    GetBudgets: async () => budgets,
-    GetLoans: async () => loans,
+    GetBudgets: async () => budgets.filter((b) => b.isActive !== false),
     CreateBudget: async (input) => ({ ...budgets[0], ...input, id: "b-new", spent: 0, percent: 0 }),
-    DeleteBudget: async () => {},
+    DeleteBudget: async (id) => {
+      const found = budgets.find((b) => b.id === id);
+      if (found) found.isActive = false;
+    },
+    RestoreBudget: async (id) => {
+      const found = budgets.find((b) => b.id === id);
+      if (found) found.isActive = true;
+    },
     GetTasks: async () => tasks,
     CreateTask: async (title) => {
       const t = { id: `task-${tasks.length + 1}`, title, done: false, sortOrder: tasks.length + 1, createdAt: now, updatedAt: now };
@@ -210,29 +239,164 @@ function mockBackend({ theme }) {
       if (found) found.done = done;
     },
     DeleteTask: async () => {},
-    GetAccountViews: async () => accounts,
-    GetAccounts: async () => accounts,
-    GetCategories: async () => categories,
-    GetTransactions: async (filter) => {
-      let list = transactions;
-      if (filter?.search) {
+    GetAccountViews: async (includeArchived) =>
+      accounts.filter((a) => includeArchived || !a.isArchived),
+    GetAccounts: async (includeArchived) =>
+      accounts.filter((a) => includeArchived || !a.isArchived),
+    GetCategories: async (kind) => categories.filter((c) => !kind || c.kind === kind),
+    GetTransactions: async (filter = {}) => {
+      let list = transactions.filter((t) => Boolean(t.deletedAt) === Boolean(filter.trash));
+      if (filter.search) {
         const q = String(filter.search).toLowerCase();
         list = list.filter((t) => (t.note || "").toLowerCase().includes(q));
       }
-      if (filter?.accountId) list = list.filter((t) => t.accountId === filter.accountId || t.toAccountId === filter.accountId);
-      return list.slice(0, filter?.limit || 100);
+      if (filter.accountId) list = list.filter((t) => t.accountId === filter.accountId || t.toAccountId === filter.accountId);
+      return list.slice(0, filter.limit || 100);
     },
     GetMonthlySummary: async () => ({ start: "2026-12-01", end: "2026-12-31", income: 4200000, expense: 2860000, savings: 1340000, savingsRate: 31.9, expenseByCategory: dashboard.expenseByCategory, incomeByCategory: { "cat-salary": 3400000, "cat-freelance": 800000 } }),
-    CreateTransaction: async () => transactions[0],
-    UpdateTransaction: async () => transactions[0],
-    DeleteTransaction: async () => {},
-    RestoreTransaction: async () => {},
-    CreateAccount: async () => accounts[0],
-    UpdateAccount: async () => accounts[0],
-    SetAccountArchived: async () => {},
-    GetCategories_: async () => categories,
-    CreateCategory: async () => categories[0],
+    CreateTransaction: async (input) => {
+      const t = { id: `tx-${transactions.length + 1}`, ...input, createdAt: now, updatedAt: now };
+      transactions.unshift(t);
+      return t;
+    },
+    UpdateTransaction: async (id, input) => {
+      const found = transactions.find((t) => t.id === id);
+      if (found) Object.assign(found, input, { updatedAt: now });
+      return found;
+    },
+    DeleteTransaction: async (id) => {
+      const found = transactions.find((t) => t.id === id);
+      if (found) found.deletedAt = now;
+    },
+    DeleteTransactions: async (ids) => {
+      for (const id of ids) {
+        const found = transactions.find((t) => t.id === id);
+        if (found) found.deletedAt = now;
+      }
+    },
+    RestoreTransaction: async (id) => {
+      const found = transactions.find((t) => t.id === id);
+      if (found) delete found.deletedAt;
+    },
+    RestoreTransactions: async (ids) => {
+      for (const id of ids) {
+        const found = transactions.find((t) => t.id === id);
+        if (found) delete found.deletedAt;
+      }
+    },
+    PurgeTransaction: async (id) => {
+      transactions = transactions.filter((t) => t.id !== id);
+    },
+    PurgeTransactions: async (ids) => {
+      transactions = transactions.filter((t) => !ids.includes(t.id));
+    },
+    CreateAccount: async (input) => {
+      const account = { id: `acc-${accounts.length + 1}`, ...input, balance: input.openingBalance || 0, currency: "BDT", isArchived: false, sortOrder: accounts.length + 1, createdAt: now, updatedAt: now };
+      accounts.push(account);
+      return account;
+    },
+    UpdateAccount: async (id, input) => {
+      const found = accounts.find((a) => a.id === id);
+      if (found) Object.assign(found, input, { updatedAt: now });
+      return found;
+    },
+    SetAccountArchived: async (id, archived) => {
+      const found = accounts.find((a) => a.id === id);
+      if (found) found.isArchived = archived;
+    },
+    DeleteAccount: async (id) => {
+      const used = transactions.some((t) => t.accountId === id || t.toAccountId === id);
+      if (used) throw new Error("this account has transactions and cannot be deleted — archive it instead");
+      const index = accounts.findIndex((a) => a.id === id);
+      if (index >= 0) accounts.splice(index, 1);
+    },
+    CreateCategory: async (input) => {
+      const created = { id: `cat-${categories.length + 1}`, ...input, color: input.color || "#64748b", isSystem: false, isArchived: false, sortOrder: 100 };
+      categories.push(created);
+      return created;
+    },
     ArchiveCategory: async () => {},
+
+    GetPeople: async (search = "") => {
+      const q = String(search).toLowerCase();
+      return people.filter((p) => !q || p.name.toLowerCase().includes(q));
+    },
+    CreatePerson: async (name) => {
+      const existing = people.find((p) => p.name.toLowerCase() === name.toLowerCase());
+      if (existing) return existing;
+      const person = { id: `p${people.length + 1}`, name, phone: "", createdAt: now };
+      people.push(person);
+      return person;
+    },
+    GetLoans: async () => loans,
+    GetLoan: async (id) => ({
+      ...loans.find((l) => l.id === id),
+      payments: loanPayments[id] || [],
+      installments: [],
+    }),
+    CreateLoan: async (input) => {
+      const person =
+        people.find((p) => p.id === input.personId) ||
+        people.find((p) => p.name === input.personName) || { id: "p-new", name: input.personName || "Person" };
+      const loan = {
+        id: `l${loans.length + 1}`,
+        personId: person.id,
+        personName: person.name,
+        direction: input.direction,
+        principal: input.principal,
+        paid: 0,
+        remaining: input.principal,
+        status: "active",
+        date: input.date,
+        accountId: input.accountId,
+        dueDate: input.dueDate,
+        note: input.note,
+        createdAt: now,
+      };
+      loans.unshift(loan);
+      loanPayments[loan.id] = [];
+      transactions.unshift({
+        id: `tx-loan-${loan.id}`,
+        kind: input.direction === "receivable" ? "loan_out" : "loan_in",
+        amount: input.principal,
+        date: input.date,
+        accountId: input.accountId,
+        personId: loan.personId,
+        loanId: loan.id,
+        note: input.note,
+        createdAt: now,
+        updatedAt: now,
+      });
+      return loan;
+    },
+    AddLoanPayment: async (input) => {
+      const loan = loans.find((l) => l.id === input.loanId);
+      const payment = { id: `lp-${Date.now()}`, ...input, createdAt: now };
+      loanPayments[loan.id] = [...(loanPayments[loan.id] || []), payment];
+      loan.paid += input.amount;
+      loan.remaining = Math.max(0, loan.principal - loan.paid);
+      loan.status = loan.remaining === 0 ? "repaid" : "partial";
+      transactions.unshift({
+        id: `tx-repay-${payment.id}`,
+        kind: loan.direction === "receivable" ? "loan_repayment_in" : "loan_repayment_out",
+        amount: input.amount,
+        date: input.date,
+        accountId: input.accountId,
+        personId: loan.personId,
+        loanId: loan.id,
+        note: input.note,
+        createdAt: now,
+        updatedAt: now,
+      });
+      return { ...loan };
+    },
+    WriteOffLoan: async (id) => {
+      const loan = loans.find((l) => l.id === id);
+      if (loan) loan.status = "written_off";
+    },
+    DeleteLoan: async (id) => {
+      loans = loans.filter((l) => l.id !== id);
+    },
 
     GetServers: async () => servers,
     CreateServer: async (input) => {
@@ -530,6 +694,7 @@ async function run(theme) {
 
   for (const [label, name] of [
     ["Transactions", "finance-transactions"],
+    ["Trash", "finance-trash"],
     ["Accounts", "finance-accounts"],
     ["Loans", "finance-loans"],
     ["Budgets", "finance-budgets"],
@@ -539,11 +704,64 @@ async function run(theme) {
     await page.locator(".finance-sidebar").getByRole("button", { name: label }).click();
     await page.waitForTimeout(350);
     await shot(page, `${name}-${theme}`);
+
+    if (label === "Transactions") {
+      await page.getByRole("button", { name: "New entry" }).click();
+      await page.waitForTimeout(300);
+      await shot(page, `entry-form-${theme}`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+
+      // Reproduce the owner's delete path: row action → in-app confirm → Trash.
+      await page.locator(".tx-row").first().locator(".icon-button.danger").click();
+      await page.waitForTimeout(300);
+      await shot(page, `transaction-delete-confirm-${theme}`);
+      await page.locator(".modal-footer").getByRole("button", { name: "Delete", exact: true }).click();
+      await page.waitForTimeout(500);
+      await shot(page, `transaction-deleted-toast-${theme}`);
+    }
+
+    if (label === "Trash") {
+      const all = page.locator(".trash-toolbar input[type=checkbox]");
+      if (await all.count()) {
+        await all.check();
+        await page.waitForTimeout(200);
+        await page.locator(".trash-toolbar").getByRole("button", { name: "Delete forever" }).click();
+        await page.waitForTimeout(300);
+        await shot(page, `trash-purge-confirm-${theme}`);
+        await page.locator(".modal-footer").getByRole("button", { name: "Cancel" }).click();
+        await page.waitForTimeout(300);
+      }
+    }
+
+    if (label === "Accounts") {
+      const card = page.locator(".account-card").filter({ hasText: "Dutch-Bangla Bank" });
+      await card.getByRole("button", { name: "Archive" }).click();
+      await page.waitForTimeout(300);
+      await shot(page, `account-archive-confirm-${theme}`);
+      await page.locator(".modal-footer").getByRole("button", { name: "Cancel" }).click();
+      await page.waitForTimeout(300);
+    }
+
+    if (label === "Loans") {
+      await page.getByRole("button", { name: "New loan" }).click();
+      await page.waitForTimeout(300);
+      await shot(page, `loan-form-${theme}`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+      await page.locator(".loan-card").first().getByRole("button", { name: "Add repayment" }).click();
+      await page.waitForTimeout(400);
+      await shot(page, `loan-repay-${theme}`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+    }
+
     if (label === "Budgets") {
       await page.getByRole("button", { name: "New budget" }).click();
-      await page.waitForTimeout(200);
+      await page.waitForTimeout(250);
       await shot(page, `budget-form-${theme}`);
       await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
     }
   }
 

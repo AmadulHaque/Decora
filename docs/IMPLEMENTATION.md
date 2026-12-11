@@ -27,8 +27,8 @@ Go (Wails bindings)
   internal/databases      saved DB connections
   internal/dbstudio       PostgreSQL/MySQL/SQLite queries, CSV, roles
   internal/notes          markdown pages
-  internal/budgets        budgets + live spend
-  internal/loans          read-only loan summary
+  internal/budgets        budgets + live spend (soft delete)
+  internal/loans          people, loans, repayments, write-off, ledger sync
   internal/tasks          small task list
 ```
 
@@ -62,13 +62,25 @@ Theme is persisted in settings and mirrored to `localStorage` so the inline boot
    confirm-quit via Wails `OnBeforeClose`, tests.
 5. **Servers / Databases / Notes** — SSH workspace (5a), database workspace (5b), notes
    polish and final verification (5c).
+6. **Finance owner pass** — reliable transaction delete with in-app confirms, Trash with
+   restore/bulk permanent purge and explicit loan handling, account delete guard/archive
+   warning/edit/unarchive, full loans flow, searchable inline-create categories, modal
+   presence/focus restore, toasts/undo, skeletons, stale-while-revalidate instead of
+   full-page remounts, and the redesigned New Entry switch. Built on
+   `feature/finance-delete-trash-loans-smoothness`; awaiting owner verification before
+   merge.
 
-Every phase was built, type-checked, tested, captured in light and dark, merged into
-`main`, and pushed.
+Phases 1–5 were merged into `main` and pushed. Phase 6 deliberately stays on its feature
+branch until the owner reviews the screenshots and the real-app check.
 
 ## Real and tested
 
 - Finance ledger, cash-flow series, budgets, tasks, notes, settings, backups.
+- Transaction soft delete/restore, bulk restore, permanent purge, and loan-linked
+  repayment handling (explicit `loan_payments` cleanup; active loan principals guarded).
+- Loans — people search/create, atomic loan + ledger entry creation, instalment
+  repayments with ledger sync, write-off, and guarded soft delete.
+- Account delete guard (no transactions allowed), archive balance warning, edit/unarchive.
 - SQLite and markdown helpers, remote overview parsers, local terminal cwd persistence.
 - Settings persistence, theme cache, app name/icon application, confirm-quit modal.
 - Screenshot harness injects a fake `window.go.main.App` with realistic data; it never
@@ -91,7 +103,6 @@ no reachable SSH host or PostgreSQL/MySQL server:
   documented as absent rather than presented as security.
 - Automatic update feed.
 - Automatic backup restore picker (manual restore is documented in Settings → Backup).
-- Loan creation/payments UI. The Loans page shows real existing loan data.
 
 ## Security notes
 
@@ -115,7 +126,8 @@ cd frontend && npm run build
 cd frontend && node scripts/screenshots.mjs final
 ```
 
-`docs/screenshots/final` contains every captured screen in light and dark.
+`docs/screenshots/finance-2026-12-11` contains the phase 6 screens in light and dark.
+`docs/screenshots/final` contains the phase 5 capture set.
 
 ## Known limitations / next steps
 
@@ -123,6 +135,5 @@ cd frontend && node scripts/screenshots.mjs final
 - A PTY-backed terminal with streaming output instead of command-per-exec.
 - Notes: block handles, nested pages UI, backlinks, full-text search.
 - Restore picker and backup retention controls.
-- Loan creation/payment flows.
 - Optional encryption-at-rest or OS keychain for secrets.
 - Code-splitting the frontend bundle (Vite warns about a single >500 kB chunk).
