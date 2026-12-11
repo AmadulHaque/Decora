@@ -13,11 +13,11 @@ import Tasks from "./Tasks";
 const ITEMS: { id: FinanceRoute; icon: string }[] = [
   { id: "dashboard", icon: "dashboard" },
   { id: "transactions", icon: "list" },
-  { id: "trash", icon: "trash" },
   { id: "accounts", icon: "wallet" },
   { id: "loans", icon: "users" },
   { id: "budgets", icon: "chart" },
   { id: "reports", icon: "chart" },
+  { id: "trash", icon: "trash" },
 ];
 
 export default function FinanceTab(props: {
