@@ -3684,3 +3684,93 @@ textarea.text-input {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* ---------------- Savings goals ---------------- */
+
+.goal-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.goal-card {
+  display: grid;
+  gap: 10px;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.goal-card:hover {
+  border-color: var(--border-strong);
+}
+
+.goal-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.goal-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.goal-name {
+  font-size: var(--fs-md);
+  font-weight: 650;
+}
+
+.goal-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.goal-figures > div {
+  display: grid;
+  gap: 2px;
+}
+
+.goal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.goal-history {
+  display: grid;
+  gap: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.goal-history-title {
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+
+.goal-history-row {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-history-row:last-child {
+  border-bottom: 0;
+}
+
+@media (max-width: 720px) {
+  .goal-figures {
+    grid-template-columns: 1fr 1fr;
+  }
+}

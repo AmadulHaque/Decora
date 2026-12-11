@@ -255,6 +255,49 @@ export interface BillInput {
   reminderDays: number;
 }
 
+export interface GoalContribution {
+  id: string;
+  goalId: string;
+  amount: number;
+  date: string;
+  accountId: string;
+  accountName: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface Goal {
+  id: string;
+  name: string;
+  targetAmount: number;
+  targetDate?: string;
+  accountId?: string;
+  accountName?: string;
+  monthlyContribution: number;
+  isArchived: boolean;
+  saved: number;
+  progress: number;
+  contributions: GoalContribution[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GoalInput {
+  name: string;
+  targetAmount: number;
+  targetDate?: string;
+  accountId?: string;
+  monthlyContribution: number;
+}
+
+export interface GoalContributionInput {
+  goalId: string;
+  amount: number;
+  date: string;
+  accountId: string;
+  note?: string;
+}
+
 export interface BackupInfo {
   name: string;
   path: string;
@@ -283,6 +326,7 @@ export type FinanceRoute =
   | "loans"
   | "budgets"
   | "bills"
+  | "goals"
   | "reports"
   | "tasks";
 

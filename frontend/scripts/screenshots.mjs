@@ -133,6 +133,33 @@ function mockBackend({ theme }) {
     { id: "bill-3", name: "House rent", amount: 1500000, accountId: "acc-dbb", accountName: "Dutch-Bangla Bank", categoryId: "cat-rent", categoryName: "বাসা ভাড়া", recurrence: "monthly", dueDate: "2026-12-02", reminderDays: 3, isActive: true, lastPaidAt: "2026-12-02", nextDue: "2027-01-02", status: "upcoming", createdAt: now, updatedAt: now },
   ];
 
+  const goalContrib = (id, goalId, amount, date, note) => ({
+    id, goalId, amount, date, accountId: "acc-dbb", accountName: "Dutch-Bangla Bank", note, createdAt: now,
+  });
+
+  let goals = [
+    {
+      id: "goal-1", name: "Emergency fund", targetAmount: 1000000, targetDate: "2027-06-30",
+      accountId: "acc-dbb", accountName: "Dutch-Bangla Bank", monthlyContribution: 50000,
+      isArchived: false, saved: 450000, progress: 45,
+      contributions: [
+        goalContrib("gc-1", "goal-1", 300000, "2026-11-10", "November saving"),
+        goalContrib("gc-2", "goal-1", 150000, "2026-12-05", "Bonus top-up"),
+      ],
+      createdAt: now, updatedAt: now,
+    },
+    {
+      id: "goal-2", name: "Cox's Bazar trip", targetAmount: 600000, targetDate: "2027-01-15",
+      accountId: "acc-bkash", accountName: "বিকাশ", monthlyContribution: 20000,
+      isArchived: false, saved: 300000, progress: 50,
+      contributions: [
+        goalContrib("gc-3", "goal-2", 200000, "2026-10-20", "Started the trip fund"),
+        goalContrib("gc-4", "goal-2", 100000, "2026-12-01", ""),
+      ],
+      createdAt: now, updatedAt: now,
+    },
+  ];
+
   const people = [
     { id: "p1", name: "রফিক", phone: "0171-000000", createdAt: now },
     { id: "p2", name: "সুমি", phone: "", createdAt: now },
@@ -281,6 +308,64 @@ function mockBackend({ theme }) {
       bill.status = bill.recurrence === "once" ? "paid" : "upcoming";
       bill.nextDue = bill.recurrence === "once" ? "" : "2027-01-05";
       return bill;
+    },
+
+    GetGoals: async () =>
+      goals
+        .filter((goal) => !goal.isArchived)
+        .map((goal) => ({ ...goal, contributions: goal.contributions.map((c) => ({ ...c })) })),
+    GetGoal: async (id) => {
+      const goal = goals.find((g) => g.id === id);
+      return { ...goal, contributions: goal.contributions.map((c) => ({ ...c })) };
+    },
+    CreateGoal: async (input) => {
+      const account = accounts.find((a) => a.id === input.accountId);
+      const created = {
+        id: `goal-${goals.length + 1}`,
+        ...input,
+        accountName: account?.name || "",
+        isArchived: false,
+        saved: 0,
+        progress: 0,
+        contributions: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      goals.push(created);
+      return { ...created, contributions: [] };
+    },
+    UpdateGoal: async (id, input) => {
+      const goal = goals.find((g) => g.id === id);
+      const account = accounts.find((a) => a.id === input.accountId);
+      Object.assign(goal, input, { accountName: account?.name || "", updatedAt: now });
+      return { ...goal, contributions: goal.contributions.map((c) => ({ ...c })) };
+    },
+    DeleteGoal: async (id) => {
+      goals = goals.filter((g) => g.id !== id);
+    },
+    AddGoalContribution: async (input) => {
+      const goal = goals.find((g) => g.id === input.goalId);
+      const account = accounts.find((a) => a.id === input.accountId);
+      goal.contributions.unshift({
+        id: `gc-${Date.now()}`,
+        goalId: goal.id,
+        amount: input.amount,
+        date: input.date,
+        accountId: input.accountId,
+        accountName: account?.name || "",
+        note: input.note || "",
+        createdAt: now,
+      });
+      goal.saved = goal.contributions.reduce((sum, c) => sum + c.amount, 0);
+      goal.progress = goal.targetAmount > 0 ? (goal.saved / goal.targetAmount) * 100 : 0;
+      return { ...goal, contributions: goal.contributions.map((c) => ({ ...c })) };
+    },
+    WithdrawGoalContribution: async (id) => {
+      const goal = goals.find((g) => g.contributions.some((c) => c.id === id));
+      goal.contributions = goal.contributions.filter((c) => c.id !== id);
+      goal.saved = goal.contributions.reduce((sum, c) => sum + c.amount, 0);
+      goal.progress = goal.targetAmount > 0 ? (goal.saved / goal.targetAmount) * 100 : 0;
+      return { ...goal, contributions: goal.contributions.map((c) => ({ ...c })) };
     },
     GetTasks: async () => tasks,
     CreateTask: async (title) => {
@@ -753,6 +838,7 @@ async function run(theme) {
     ["Loans", "finance-loans"],
     ["Budgets", "finance-budgets"],
     ["Bills", "finance-bills"],
+    ["Goals", "finance-goals"],
     ["Reports", "finance-reports"],
     ["Tasks", "finance-tasks"],
   ]) {
@@ -853,6 +939,29 @@ async function run(theme) {
         await toastClose.click();
         await page.waitForTimeout(250);
       }
+    }
+
+    if (label === "Goals") {
+      await page.getByRole("button", { name: "New goal" }).click();
+      await page.waitForTimeout(300);
+      await shot(page, `goal-form-${theme}`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+      const firstGoal = page.locator(".goal-card").first();
+      await firstGoal.getByRole("button", { name: "Add money" }).click();
+      await page.waitForTimeout(300);
+      await shot(page, `goal-money-${theme}`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+      await firstGoal
+        .locator(".goal-history-row")
+        .first()
+        .getByRole("button", { name: "Withdraw" })
+        .click();
+      await page.waitForTimeout(300);
+      await shot(page, `goal-withdraw-confirm-${theme}`);
+      await page.locator(".modal-footer").getByRole("button", { name: "Cancel" }).click();
+      await page.waitForTimeout(300);
     }
   }
 

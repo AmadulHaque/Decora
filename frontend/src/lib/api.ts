@@ -13,6 +13,9 @@ import type {
   DatabaseInfo,
   DatabaseRecord,
   FileEntry,
+  Goal,
+  GoalContributionInput,
+  GoalInput,
   LoanDetail,
   LoanInput,
   LoanPaymentInput,
@@ -117,6 +120,17 @@ export const api = {
     call<Bill>("UpdateBill", id, input),
   deleteBill: (id: string) => call<void>("DeleteBill", id),
   payBill: (id: string) => call<Bill>("PayBill", id),
+
+  getGoals: () => call<Goal[]>("GetGoals"),
+  getGoal: (id: string) => call<Goal>("GetGoal", id),
+  createGoal: (input: GoalInput) => call<Goal>("CreateGoal", input),
+  updateGoal: (id: string, input: GoalInput) =>
+    call<Goal>("UpdateGoal", id, input),
+  deleteGoal: (id: string) => call<void>("DeleteGoal", id),
+  addGoalContribution: (input: GoalContributionInput) =>
+    call<Goal>("AddGoalContribution", input),
+  withdrawGoalContribution: (id: string) =>
+    call<Goal>("WithdrawGoalContribution", id),
   getTasks: () => call<Task[]>("GetTasks"),
   createTask: (title: string) => call<Task>("CreateTask", title),
   setTaskDone: (id: string, done: boolean) => call<void>("SetTaskDone", id, done),

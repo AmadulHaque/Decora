@@ -20,6 +20,7 @@ import (
 	"daystack/internal/categories"
 	"daystack/internal/databases"
 	"daystack/internal/dbstudio"
+	"daystack/internal/goals"
 	"daystack/internal/ledger"
 	"daystack/internal/loans"
 	"daystack/internal/notes"
@@ -41,6 +42,7 @@ type App struct {
 	notes      *notes.Service
 	budgets    *budgets.Service
 	bills      *bills.Service
+	goals      *goals.Service
 	loans      *loans.Service
 	tasks      *tasks.Service
 	remote     *remote.Service
@@ -66,6 +68,7 @@ func newApp(st *store.Store) *App {
 		notes:      notes.New(st.DB),
 		budgets:    budgets.New(st.DB),
 		bills:      bills.New(st.DB),
+		goals:      goals.New(st.DB),
 		loans:      loans.New(st.DB),
 		tasks:      tasks.New(st.DB),
 		remote:     remoteSvc,
@@ -434,6 +437,36 @@ func (a *App) DeleteBill(id string) error {
 
 func (a *App) PayBill(id string) (bills.Bill, error) {
 	return a.bills.Pay(context.Background(), id)
+}
+
+// ---- Savings goals ----
+
+func (a *App) GetGoals() ([]goals.Goal, error) {
+	return a.goals.List(context.Background())
+}
+
+func (a *App) GetGoal(id string) (goals.Goal, error) {
+	return a.goals.Get(context.Background(), id)
+}
+
+func (a *App) CreateGoal(in goals.Input) (goals.Goal, error) {
+	return a.goals.Create(context.Background(), in)
+}
+
+func (a *App) UpdateGoal(id string, in goals.Input) (goals.Goal, error) {
+	return a.goals.Update(context.Background(), id, in)
+}
+
+func (a *App) DeleteGoal(id string) error {
+	return a.goals.Delete(context.Background(), id)
+}
+
+func (a *App) AddGoalContribution(in goals.ContributionInput) (goals.Goal, error) {
+	return a.goals.AddContribution(context.Background(), in)
+}
+
+func (a *App) WithdrawGoalContribution(id string) (goals.Goal, error) {
+	return a.goals.WithdrawContribution(context.Background(), id)
 }
 
 // ---- Loans ----
