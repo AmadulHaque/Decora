@@ -217,6 +217,7 @@ function mockBackend({ theme, brandName }) {
   const overview = {
     hostname: "prod-01", os: "Ubuntu 24.04.1 LTS", kernel: "6.8.0-45-generic", arch: "x86_64",
     uptime: "up 42 days, 6 hours", load: "0.14, 0.22, 0.19", cores: "8", cpuModel: "AMD EPYC 7B12",
+    cpuPercent: 12.5,
     memoryTotal: "16.0 GiB", memoryUsed: "6.4 GiB", memoryPercent: 40,
     swapTotal: "2.0 GiB", swapUsed: "128 MiB", swapPercent: 6,
     disks: [
@@ -231,7 +232,8 @@ function mockBackend({ theme, brandName }) {
       { name: "nginx", active: true },
       { name: "postgresql", active: true },
       { name: "docker", active: true },
-      { name: "redis", active: false },
+      { name: "ufw", active: true },
+      { name: "redis-server", active: false },
     ],
   };
 
@@ -860,6 +862,13 @@ async function run(theme) {
   const connectionText = (await page.locator(".connection-pill").first().textContent()) ?? "";
   if (!connectionText.includes("Connected")) {
     throw new Error(`server connection pill did not report connected: ${connectionText}`);
+  }
+  if ((await page.locator(".service-card").count()) !== 4) {
+    throw new Error("server overview did not render the four service cards");
+  }
+  const cpuText = (await page.locator(".metric").first().textContent()) ?? "";
+  if (!cpuText.includes("%")) {
+    throw new Error(`server overview CPU card is missing a percentage: ${cpuText}`);
   }
   await shot(page, `server-tab-${theme}`);
 

@@ -21,6 +21,40 @@ Swap:     2000000000   128000000  1872000000`
 	}
 }
 
+func TestParseCPUPercent(t *testing.T) {
+	cases := []struct {
+		name string
+		out  string
+		want float64
+	}{
+		{
+			name: "procps",
+			out:  "%Cpu(s):  2.5 us,  1.5 sy,  0.0 ni, 95.5 id,  0.0 wa,  0.5 hi,  0.0 si,  0.0 st",
+			want: 4.5,
+		},
+		{
+			name: "busybox",
+			out:  "CPU:   1% usr   0% sys   0% nic  98% idle   0% io   0% irq   0% sirq",
+			want: 2,
+		},
+		{
+			name: "darwin",
+			out:  "CPU usage: 5.0% user, 10.0% sys, 85.0% idle",
+			want: 15,
+		},
+		{
+			name: "missing",
+			out:  "",
+			want: 0,
+		},
+	}
+	for _, tc := range cases {
+		if got := parseCPUPercent(tc.out); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestParseDisksAndNetwork(t *testing.T) {
 	df := `Filesystem      Size  Used Avail Capacity  Mounted on
 /dev/vda1       160G   62G   90G      41%  /

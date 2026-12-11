@@ -37,6 +37,7 @@ type Overview struct {
 	Load          string        `json:"load"`
 	Cores         string        `json:"cores"`
 	CPUModel      string        `json:"cpuModel"`
+	CPUPercent    float64       `json:"cpuPercent"`
 	MemoryTotal   string        `json:"memoryTotal"`
 	MemoryUsed    string        `json:"memoryUsed"`
 	MemoryPercent float64       `json:"memoryPercent"`
@@ -47,6 +48,8 @@ type Overview struct {
 	Network       []NetInfo     `json:"network"`
 	Services      []ServiceInfo `json:"services"`
 }
+
+const serviceProbe = `for svc in nginx apache2 httpd caddy postgresql mysql mariadb mongod redis-server docker ufw firewalld nftables ssh cron; do systemctl cat "$svc.service" >/dev/null 2>&1 || continue; a=$(systemctl is-active "$svc" 2>/dev/null); printf '%s=%s\n' "$svc" "$a"; done`
 
 func (s *Service) Overview(ctx context.Context, serverID string) (Overview, error) {
 	client, err := s.dial(ctx, serverID)
@@ -64,14 +67,15 @@ func (s *Service) Overview(ctx context.Context, serverID string) (Overview, erro
 	}
 
 	out := Overview{
-		Hostname: cmd(`hostname`),
-		OS:       cmd(`. /etc/os-release 2>/dev/null; printf '%s' "$PRETTY_NAME"`),
-		Kernel:   cmd(`uname -r`),
-		Arch:     cmd(`uname -m`),
-		Uptime:   cmd(`uptime -p 2>/dev/null || uptime`),
-		Load:     cmd(`cut -d' ' -f1-3 /proc/loadavg 2>/dev/null`),
-		Cores:    cmd(`nproc 2>/dev/null`),
-		CPUModel: cmd(`awk -F: '/model name/{gsub(/^ +/,"",$2); print $2; exit}' /proc/cpuinfo`),
+		Hostname:   cmd(`hostname`),
+		OS:         cmd(`. /etc/os-release 2>/dev/null; printf '%s' "$PRETTY_NAME"`),
+		Kernel:     cmd(`uname -r`),
+		Arch:       cmd(`uname -m`),
+		Uptime:     cmd(`uptime -p 2>/dev/null || uptime`),
+		Load:       cmd(`cut -d' ' -f1-3 /proc/loadavg 2>/dev/null`),
+		Cores:      cmd(`nproc 2>/dev/null`),
+		CPUModel:   cmd(`awk -F: '/model name/{gsub(/^ +/,"",$2); print $2; exit}' /proc/cpuinfo`),
+		CPUPercent: parseCPUPercent(cmd(`top -bn1 2>/dev/null | grep -E 'Cpu|CPU' | head -1`)),
 	}
 	if out.Load == "" {
 		out.Load = cmd(`cat /proc/loadavg 2>/dev/null | cut -d' ' -f1-3`)
@@ -88,7 +92,7 @@ func (s *Service) Overview(ctx context.Context, serverID string) (Overview, erro
 	out.Disks = parseDisks(cmd(`df -P -h -x tmpfs -x devtmpfs 2>/dev/null || df -P -h 2>/dev/null`))
 	networkOut := cmd(`ip -o -4 addr show 2>/dev/null || ifconfig -a 2>/dev/null`)
 	out.Network = parseNetwork(networkOut)
-	out.Services = parseServices(cmd(`for svc in nginx apache2 postgresql mysql mariadb docker redis-server ssh cron; do a=$(systemctl is-active "$svc" 2>/dev/null); [ -n "$a" ] && printf '%s=%s\n' "$svc" "$a"; done`))
+	out.Services = parseServices(cmd(serviceProbe))
 	if out.Disks == nil {
 		out.Disks = []DiskInfo{}
 	}
@@ -121,8 +125,10 @@ func (s *Service) LocalOverview() (Overview, error) {
 
 	if goruntime.GOOS == "darwin" {
 		out.OS = strings.TrimSpace(cmd(`sw_vers -productName 2>/dev/null`) + " " + cmd(`sw_vers -productVersion 2>/dev/null`))
+		out.CPUPercent = parseCPUPercent(cmd(`top -l 1 -n 0 2>/dev/null | grep "CPU usage"`))
 	} else {
 		out.OS = cmd(`. /etc/os-release 2>/dev/null; printf '%s' "$PRETTY_NAME"`)
+		out.CPUPercent = parseCPUPercent(cmd(`top -bn1 2>/dev/null | grep -E 'Cpu|CPU' | head -1`))
 	}
 
 	memTotal, memUsed, swapTotal, swapUsed := parseFree(cmd(`free -b 2>/dev/null`))
@@ -142,7 +148,7 @@ func (s *Service) LocalOverview() (Overview, error) {
 
 	out.Disks = parseDisks(cmd(`df -P -h 2>/dev/null`))
 	out.Network = parseNetwork(cmd(`ip -o -4 addr show 2>/dev/null || ifconfig -a 2>/dev/null`))
-	out.Services = parseServices(cmd(`for svc in nginx apache2 postgresql mysql mariadb docker redis-server ssh cron; do a=$(systemctl is-active "$svc" 2>/dev/null); [ -n "$a" ] && printf '%s=%s\n' "$svc" "$a"; done`))
+	out.Services = parseServices(cmd(serviceProbe))
 	if out.Disks == nil {
 		out.Disks = []DiskInfo{}
 	}
@@ -348,6 +354,38 @@ func parseNetwork(out string) []NetInfo {
 		}
 	}
 	return networks
+}
+
+func parseCPUPercent(out string) float64 {
+	for _, line := range strings.Split(out, "\n") {
+		if !strings.Contains(strings.ToLower(line), "cpu") {
+			continue
+		}
+		fields := strings.FieldsFunc(line, func(r rune) bool {
+			return r == ' ' || r == '\t' || r == ','
+		})
+		for i, field := range fields {
+			key := strings.ToLower(strings.TrimSuffix(field, "%"))
+			if key != "id" && key != "idle" {
+				continue
+			}
+			if i == 0 {
+				continue
+			}
+			value, err := strconv.ParseFloat(strings.TrimSuffix(fields[i-1], "%"), 64)
+			if err != nil {
+				continue
+			}
+			if value > 100 {
+				value = 100
+			}
+			if value < 0 {
+				value = 0
+			}
+			return 100 - value
+		}
+	}
+	return 0
 }
 
 func parseServices(out string) []ServiceInfo {

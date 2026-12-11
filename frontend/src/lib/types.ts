@@ -418,6 +418,7 @@ export interface ServerOverview {
   load: string;
   cores: string;
   cpuModel: string;
+  cpuPercent: number;
   memoryTotal: string;
   memoryUsed: string;
   memoryPercent: number;

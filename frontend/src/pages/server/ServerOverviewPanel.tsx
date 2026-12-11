@@ -39,13 +39,39 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
     return <p className="loading-line">Connecting and reading system status…</p>;
   }
 
+  const serviceGroups = [
+    { label: "Web server", names: ["nginx", "apache2", "httpd", "caddy"] },
+    { label: "Database", names: ["postgresql", "mysql", "mariadb", "mongod", "redis-server"] },
+    { label: "Docker", names: ["docker"] },
+    { label: "Firewall", names: ["ufw", "firewalld", "nftables"] },
+  ].map((group) => {
+    const found = overview.services.filter((service) => group.names.includes(service.name));
+    const active = found.filter((service) => service.active);
+    return {
+      ...group,
+      found,
+      active: active.length > 0,
+      detail:
+        found.length === 0
+          ? "Not installed"
+          : active.length > 0
+            ? active.map((service) => service.name).join(", ")
+            : found.map((service) => service.name).join(", "),
+    };
+  });
+
   return (
     <>
       <div className="metric-grid">
         <div className="metric">
-          <div className="metric-label">CPU load</div>
-          <div className="metric-value">{overview.load || "—"}</div>
-          <div className="metric-bar text-faint text-small">{overview.cores || "—"} cores</div>
+          <div className="metric-label">CPU</div>
+          <div className="metric-value">{overview.cpuPercent.toFixed(1)}%</div>
+          <div className="metric-bar">
+            <Progress value={overview.cpuPercent} />
+          </div>
+          <div className="metric-bar text-faint text-small">
+            {overview.cores || "—"} cores · load {overview.load || "—"}
+          </div>
         </div>
         <div className="metric">
           <div className="metric-label">Memory</div>
@@ -76,27 +102,27 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
         </div>
       </div>
 
-      {overview.services.length > 0 && (
-        <div className="card" style={{ marginBottom: 12 }}>
-          <div className="card-head">
-            <div className="panel-title" style={{ margin: 0 }}>
-              Service status
-            </div>
-            <button className="btn ghost small" onClick={load}>
-              <Icon name="refresh" size={12} /> Refresh
-            </button>
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="card-head">
+          <div className="panel-title" style={{ margin: 0 }}>
+            Service status
           </div>
-          <div className="service-status-row">
-            {overview.services.map((service) => (
-              <span className="status-chip" key={service.name}>
-                <span className={`status-dot ${service.active ? "" : "off"}`} />
-                {service.name}
-                <span className="text-faint">{service.active ? "active" : "inactive"}</span>
-              </span>
-            ))}
-          </div>
+          <button className="btn ghost small" onClick={load}>
+            <Icon name="refresh" size={12} /> Refresh
+          </button>
         </div>
-      )}
+        <div className="service-grid">
+          {serviceGroups.map((group) => (
+            <div className={`service-card ${group.active ? "active" : ""}`} key={group.label}>
+              <div className="service-card-head">
+                <span className={`status-dot ${group.active ? "" : "off"}`} />
+                <span>{group.label}</span>
+              </div>
+              <div className="service-card-detail">{group.detail}</div>
+            </div>
+          ))}
+        </div>
+      </div>
 
       <div className="two-col-even">
         <div className="card">
@@ -109,6 +135,7 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
                 <thead>
                   <tr>
                     <th>Mount</th>
+                    <th className="num">Size</th>
                     <th className="num">Used</th>
                     <th className="num">Free</th>
                     <th className="num">Use</th>
@@ -121,6 +148,7 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
                         <div className="mono">{disk.mount}</div>
                         <div className="row-meta mono">{disk.filesystem}</div>
                       </td>
+                      <td className="num">{disk.size}</td>
                       <td className="num">{disk.used}</td>
                       <td className="num">{disk.available}</td>
                       <td className="num">{disk.percent}</td>
