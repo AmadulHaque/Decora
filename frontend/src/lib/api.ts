@@ -39,6 +39,8 @@ import type {
   TransactionInput,
 } from "./types";
 
+import { noteSaved } from "./saved";
+
 declare global {
   interface Window {
     go?: {
@@ -49,12 +51,68 @@ declare global {
   }
 }
 
+const WRITE_METHODS = new Set([
+  "CreateAccount",
+  "UpdateAccount",
+  "SetAccountArchived",
+  "DeleteAccount",
+  "CreateCategory",
+  "ArchiveCategory",
+  "CreateTransaction",
+  "UpdateTransaction",
+  "DeleteTransaction",
+  "DeleteTransactions",
+  "RestoreTransaction",
+  "RestoreTransactions",
+  "PurgeTransaction",
+  "PurgeTransactions",
+  "CreateBudget",
+  "UpdateBudget",
+  "DeleteBudget",
+  "RestoreBudget",
+  "CreateBill",
+  "UpdateBill",
+  "DeleteBill",
+  "PayBill",
+  "CreateGoal",
+  "UpdateGoal",
+  "DeleteGoal",
+  "AddGoalContribution",
+  "WithdrawGoalContribution",
+  "CreatePerson",
+  "CreateLoan",
+  "AddLoanPayment",
+  "WriteOffLoan",
+  "DeleteLoan",
+  "CreateTask",
+  "SetTaskDone",
+  "DeleteTask",
+  "SetSetting",
+  "CreateServer",
+  "UpdateServer",
+  "DeleteServer",
+  "ReorderServers",
+  "ResetHostKey",
+  "ServerWriteFile",
+  "CreateDatabase",
+  "UpdateDatabase",
+  "DeleteDatabase",
+  "ImportDatabaseCSV",
+  "CreateDatabaseTable",
+  "CreateNote",
+  "UpdateNote",
+  "DeleteNote",
+  "BackupNow",
+]);
+
 async function call<T>(method: string, ...args: unknown[]): Promise<T> {
   const app = window.go?.main?.App;
   if (!app || typeof app[method] !== "function") {
     throw new Error("backend_unavailable");
   }
-  return (await app[method](...args)) as T;
+  const result = (await app[method](...args)) as T;
+  if (WRITE_METHODS.has(method)) noteSaved();
+  return result;
 }
 
 export const api = {
@@ -212,6 +270,8 @@ export const api = {
   deleteNote: (id: string) => call<void>("DeleteNote", id),
 
   setOpenTabCount: (count: number) => call<void>("SetOpenTabCount", count),
+  logClientError: (message: string, stack = "") =>
+    call<void>("LogClientError", message, stack),
   quitApp: () => call<void>("QuitApp"),
   backupNow: () => call<BackupInfo>("BackupNow"),
   listBackups: () => call<BackupInfo[]>("ListBackups"),

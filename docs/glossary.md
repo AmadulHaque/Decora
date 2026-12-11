@@ -35,7 +35,7 @@
 | মডিউল | Module | `accounts`, `transactions`, `loans` ইত্যাদি |
 | সার্ভিস ম্যানিফেস্ট | Service manifest | নাম, আইকন, মেনু, default route |
 | আবর্জনা | Trash | `deleted_at`, ৩০ দিন |
-| ব্যাকআপ | Backup | `backups/hisab-YYYY-MM-DD.db` |
+| ব্যাকআপ | Backup | `backups/Daystack-YYYY-MM-DD.db` |
 | পুনরুদ্ধার | Restore | ব্যাকআপ ফাইল থেকে ডেটা ফেরানো |
 | হাইব্রিড মোড | Hybrid mode | লোকাল মূল ডেটা + ঐচ্ছিক সার্ভার সিঙ্ক |
 | পয়সা | Poisha | টাকার ১/১০০; DB-তে integer |

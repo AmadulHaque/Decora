@@ -1,4 +1,4 @@
--- 0001_init.sql — core schema for আমার হিসাব
+-- 0001_init.sql — core schema for Daystack
 -- Amounts: INTEGER poisha. Dates: TEXT YYYY-MM-DD. Timestamps: TEXT ISO-8601 UTC.
 
 CREATE TABLE accounts (

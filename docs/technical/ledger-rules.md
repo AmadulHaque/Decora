@@ -215,7 +215,7 @@ overdue = due_date < আজ এবং এখনো paid নয়
 - এনকোডিং **UTF-8 BOM** (Excel-এ বাংলা ঠিক দেখানোর জন্য)।
 - প্রথম লাইনে হেডার, বাংলা ও ইংরেজি দুই ভাষায় কলাম নাম (সেটিংস অনুযায়ী)।
 - তারিখ `YYYY-MM-DD`, টাকা দুই দশমিক ছাড়া পূর্ণ সংখ্যা (টাকা, পয়সা নয়)।
-- ফাইল নাম: `hisab-transactions-2026-01.csv`, `hisab-statement-rafiq-2026-01-31.csv`।
+- ফাইল নাম: `daystack-transactions-2026-01.csv`, `daystack-statement-rafiq-2026-01-31.csv`।
 
 ### লেনদেন শিটের কলাম
 

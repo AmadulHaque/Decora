@@ -81,6 +81,12 @@ branch until the owner reviews the screenshots and the real-app check.
    period monthly/weekly/yearly budgets with edit; Reports trend, account-wise and loan
    summaries; Dashboard loan cards; transaction search/filters. Also on
    `feature/finance-delete-trash-loans-smoothness`, one commit per item, not merged.
+8. **Daystack shell round** — Daystack rename with safe legacy data copy; Your services
+   enable/disable with a Home service hub and migration by used data; proper Settings cog;
+   blank-app root cause (nil dashboard slices) plus error boundary/recovery and client
+   error log; native window title bar/resize/fullscreen options; Saved indicator and
+   saving facts in Settings. On `feature/daystack-name-service-toggles-settings-gear`,
+   one commit per item, awaiting Muse verification.
 
 ## Real and tested
 
@@ -98,6 +104,14 @@ branch until the owner reviews the screenshots and the real-app check.
 - Reports: six-month trend, per-account monthly income/expense/net, loan summary.
 - Transactions: search by note/category/account, kind, category, account, and date range
   (tested).
+- Daystack rename: Wails bundle/app name, default brand, docs and release naming; legacy
+  `AmarHisab/data` is copied (never deleted) and `hisab.db` is retained for compatibility.
+- Your services: enable/disable persisted in settings, last-service guard, Home cards and
+  collapsible sections; migration enables Finance plus services with existing data.
+- Blank-app fix: Dashboard nil slices now encode as arrays; React error boundary + global
+  recovery bar; client errors append to `client-errors.log`.
+- Saving: immediate writes, WAL/synchronous NORMAL, top-bar Saved time, Notes 700 ms
+  debounce + blur save. Backups and restore remain manual.
 - SQLite and markdown helpers, remote overview parsers, local terminal cwd persistence.
 - Settings persistence, theme cache, app name/icon application, confirm-quit modal.
 - Screenshot harness injects a fake `window.go.main.App` with realistic data; it never
@@ -143,8 +157,9 @@ cd frontend && npm run build
 cd frontend && node scripts/screenshots.mjs final
 ```
 
-`docs/screenshots/finance-2026-12-11` contains the finance captures in light and dark.
-`docs/screenshots/final` contains the phase 5 capture set.
+`docs/screenshots/finance-2026-12-11` contains the finance/Home/settings captures in light
+and dark. `docs/verification/window-behavior-2026-12-11.txt` records the native window
+bounds checks. `docs/screenshots/final` contains the earlier phase 5 capture set.
 
 ## Known limitations / next steps
 

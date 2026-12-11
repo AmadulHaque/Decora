@@ -3,7 +3,7 @@ import type { SettingsMap } from "./lib/types";
 type Dict = Record<string, string>;
 
 const en: Dict = {
-  "app.name": "daystack",
+  "app.name": "Daystack",
   "app.tagline": "Your day, one stack",
   "service.finance": "Finance",
   "nav.home": "Home",

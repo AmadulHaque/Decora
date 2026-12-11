@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ShellTab } from "../lib/types";
 import { Icon } from "./ui";
+import SavedIndicator from "./SavedIndicator";
 
 export interface NewTabItem {
   key: string;
@@ -82,6 +83,7 @@ export default function TabBar(props: {
       </div>
 
       <div className="topbar-actions" ref={menuRef} style={{ position: "relative" }}>
+        <SavedIndicator />
         <button
           className="topbar-button"
           type="button"

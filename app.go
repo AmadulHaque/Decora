@@ -88,6 +88,10 @@ func (a *App) shutdown(ctx context.Context) {
 }
 
 func (a *App) ensureDefaults(ctx context.Context) error {
+	if err := a.migrateSettings(ctx); err != nil {
+		return err
+	}
+
 	list, err := a.accounts.List(ctx, true)
 	if err != nil {
 		return err
@@ -101,18 +105,19 @@ func (a *App) ensureDefaults(ctx context.Context) error {
 	}
 
 	defaults := map[string]string{
-		"language":         "en",
-		"numerals":         "latin",
-		"theme":            "system",
-		"brand_name":       "daystack",
-		"brand_icon":       "",
-		"confirm_quit":     "true",
-		"lock_timeout":     "15",
-		"backup_enabled":   "true",
-		"backup_keep":      "30",
-		"sync_enabled":     "false",
-		"enabled_services": `["finance"]`,
-		"onboarding_done":  "true",
+		"language":             "en",
+		"numerals":             "latin",
+		"theme":                "system",
+		"brand_name":           "Daystack",
+		"brand_icon":           "",
+		"confirm_quit":         "true",
+		"lock_timeout":         "15",
+		"backup_enabled":       "true",
+		"backup_keep":          "30",
+		"sync_enabled":         "false",
+		"enabled_services":     `["finance"]`,
+		"services_initialized": "true",
+		"onboarding_done":      "true",
 	}
 	for k, v := range defaults {
 		if _, ok, err := a.settings.Get(ctx, k); err != nil {
@@ -124,6 +129,92 @@ func (a *App) ensureDefaults(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// migrateSettings upgrades legacy defaults without touching user choices.
+// The old lowercase default brand becomes Daystack; a custom name such as
+// "Test" is preserved. The old finance-only enabled_services value was never
+// exposed in the UI, so on first run with this build we enable Finance plus
+// every service that already has data. That keeps existing Home pages,
+// servers, databases and notes visible instead of hiding them.
+func (a *App) migrateSettings(ctx context.Context) error {
+	if value, ok, err := a.settings.Get(ctx, "brand_name"); err != nil {
+		return err
+	} else if ok && value == "daystack" {
+		if err := a.settings.Set(ctx, "brand_name", "Daystack"); err != nil {
+			return err
+		}
+	}
+
+	if _, ok, err := a.settings.Get(ctx, "services_initialized"); err != nil {
+		return err
+	} else if ok {
+		return nil
+	}
+
+	enabled := map[string]bool{"finance": true}
+	if raw, ok, err := a.settings.Get(ctx, "enabled_services"); err != nil {
+		return err
+	} else if ok {
+		var list []string
+		if json.Unmarshal([]byte(raw), &list) == nil {
+			for _, id := range list {
+				if validService(id) {
+					enabled[id] = true
+				}
+			}
+		}
+	}
+	for _, id := range []string{"servers", "databases", "notes"} {
+		used, err := a.serviceHasData(ctx, id)
+		if err != nil {
+			return err
+		}
+		if used {
+			enabled[id] = true
+		}
+	}
+	list := []string{}
+	for _, id := range []string{"finance", "servers", "databases", "notes"} {
+		if enabled[id] {
+			list = append(list, id)
+		}
+	}
+	raw, err := json.Marshal(list)
+	if err != nil {
+		return err
+	}
+	if err := a.settings.Set(ctx, "enabled_services", string(raw)); err != nil {
+		return err
+	}
+	return a.settings.Set(ctx, "services_initialized", "true")
+}
+
+func validService(id string) bool {
+	switch id {
+	case "finance", "servers", "databases", "notes":
+		return true
+	}
+	return false
+}
+
+func (a *App) serviceHasData(ctx context.Context, id string) (bool, error) {
+	var query string
+	switch id {
+	case "servers":
+		query = `SELECT COUNT(*) FROM servers`
+	case "databases":
+		query = `SELECT COUNT(*) FROM databases`
+	case "notes":
+		query = `SELECT COUNT(*) FROM notes WHERE deleted_at IS NULL`
+	default:
+		return false, nil
+	}
+	var count int
+	if err := a.store.DB.QueryRowContext(ctx, query).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
 }
 
 // GetVersion returns the build version injected with -ldflags "-X main.version=...".
@@ -583,7 +674,7 @@ func (a *App) BackupNow() (BackupInfo, error) {
 		return BackupInfo{}, fmt.Errorf("create backup folder: %w", err)
 	}
 	now := time.Now()
-	name := "daystack-" + now.Format("20060102-150405") + fmt.Sprintf("-%03d", now.Nanosecond()/1e6) + ".db"
+	name := "Daystack-" + now.Format("20060102-150405") + fmt.Sprintf("-%03d", now.Nanosecond()/1e6) + ".db"
 	dest := filepath.Join(dir, name)
 	if _, err := a.store.DB.Exec(`VACUUM INTO ?`, dest); err != nil {
 		return BackupInfo{}, fmt.Errorf("backup database: %w", err)
@@ -633,6 +724,30 @@ func (a *App) DataFolder() string {
 	return filepath.Dir(a.store.Path)
 }
 
+// LogClientError appends a frontend crash/rejection report to client-errors.log
+// next to the database. It never includes credentials or ledger data.
+func (a *App) LogClientError(message, stack string) error {
+	dir := a.DataFolder()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if len(message) > 2000 {
+		message = message[:2000]
+	}
+	if len(stack) > 8000 {
+		stack = stack[:8000]
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "client-errors.log"),
+		os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = fmt.Fprintf(f, "%s\t%s\n%s\n---\n",
+		time.Now().UTC().Format(time.RFC3339), message, stack)
+	return err
+}
+
 func (a *App) RevealDataFolder() error {
 	dir := a.DataFolder()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -660,11 +775,11 @@ func (a *App) GetEnabledServices() ([]string, error) {
 		return nil, err
 	}
 	if !ok {
-		return []string{"finance"}, nil
+		return []string{"finance", "servers", "databases", "notes"}, nil
 	}
 	var ids []string
 	if err := json.Unmarshal([]byte(raw), &ids); err != nil {
-		return []string{"finance"}, nil
+		return []string{"finance", "servers", "databases", "notes"}, nil
 	}
 	return ids, nil
 }

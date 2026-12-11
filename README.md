@@ -1,4 +1,4 @@
-# daystack
+# Daystack
 
 A calm, local desktop workspace for servers, databases, personal finance and notes — one
 app, one window, one stack.
@@ -12,7 +12,7 @@ app, one window, one stack.
 
 ## What it is
 
-daystack is a Wails desktop app. Everything is stored in a local SQLite database: no
+Daystack is a Wails desktop app. Everything is stored in a local SQLite database: no
 account, no cloud, no network calls unless you explicitly connect to a server or a
 database.
 
@@ -30,9 +30,12 @@ The shell follows the Serverias-inspired design language:
 ### Shell
 
 - Top tab bar with Home, Finance, per-server tabs, per-database tabs, Notes, a `+` menu
-  and the settings gear. No title row above the tabs.
+  and a proper Settings gear. No title row above the tabs.
 - Tabs close individually; closing the window with tabs open can ask for confirmation.
-- Home is the service list: Servers, Databases, Finance, Notes.
+- Home is a "Your services" hub: only enabled services get a card and a full section;
+  Services can be enabled/disabled in Settings (at least one stays on), and existing
+  servers/databases/notes are enabled automatically on upgrade.
+- Home sections collapse, and a subtle Saved indicator shows the last successful write.
 
 ### Servers
 
@@ -160,14 +163,24 @@ node scripts/screenshots.mjs final
 
 ## Data & privacy
 
-- macOS: `~/Library/Application Support/AmarHisab/data/hisab.db`
-- Windows: `%APPDATA%\AmarHisab\data\hisab.db`
+- macOS: `~/Library/Application Support/Daystack/data/hisab.db`
+- Windows: `%APPDATA%\Daystack\data\hisab.db`
+- Linux: `~/.config/Daystack/data/hisab.db`
 - Set `DAYSTACK_DATA_DIR` to use another folder during development.
+
+On first launch, if a legacy `AmarHisab/data` folder with `hisab.db` exists and the
+Daystack folder does not, the app copies it to `Daystack/data` before opening it. The old
+folder is left untouched. The database filename remains `hisab.db` for compatibility.
 
 SSH and database credentials are stored in that local SQLite file and are never returned
 by the app API. There is no encryption-at-rest and no PIN lock in this build; the file is
 protected by your operating-system user account. Backups are local files in
 `<data>/backups`.
+
+Actions write immediately to SQLite (WAL journal, synchronous NORMAL) before their toast;
+Notes use a 700 ms typing debounce and save on blur. The top bar shows the last successful
+save. Backup-now and restore are manual in this build. A render or unhandled error shows a
+recovery screen/bar with Go Home and Reload instead of leaving a blank window.
 
 ## Project layout
 

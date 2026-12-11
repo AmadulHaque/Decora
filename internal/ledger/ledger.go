@@ -599,8 +599,11 @@ func (s *Service) summaryBetween(ctx context.Context, start, end string) (Summar
 }
 
 func (s *Service) Dashboard(ctx context.Context) (Dashboard, error) {
-	var out Dashboard
-	out.ExpenseByCategory = map[string]int64{}
+	out := Dashboard{
+		Accounts:          []AccountView{},
+		Recent:            []Transaction{},
+		ExpenseByCategory: map[string]int64{},
+	}
 
 	balances, err := s.Balances(ctx, "")
 	if err != nil {

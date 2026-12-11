@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-APP_NAME="AmarHisab"
+APP_NAME="Daystack"
 PRODUCT_VERSION="$(python3 -c 'import json;print(json.load(open("wails.json"))["info"]["productVersion"])')"
 VERSION="${1:-$PRODUCT_VERSION}"
 APP="build/bin/$APP_NAME.app"
@@ -17,7 +17,7 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 
 if command -v wails >/dev/null 2>&1; then
-  WAILS="wails"
+  WAILS="$(command -v wails)"
 else
   WAILS="$(go env GOPATH)/bin/wails"
 fi

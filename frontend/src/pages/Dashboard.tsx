@@ -125,6 +125,8 @@ export default function Dashboard(props: {
   const savingsRate =
     data && data.monthIncome > 0 ? (data.monthSavings / data.monthIncome) * 100 : 0;
   const savingsPct = Math.max(0, Math.min(100, savingsRate));
+  const dashboardAccounts = data?.accounts ?? [];
+  const dashboardRecent = data?.recent ?? [];
   const maxFlow = Math.max(1, ...cashflow.flatMap((p) => [p.income, p.expense]));
   const budgetsToShow = [...budgets].sort((a, b) => b.percent - a.percent).slice(0, 4);
   const dueBills = bills.filter(
@@ -208,7 +210,7 @@ export default function Dashboard(props: {
                 <Money amount={data.totalBalance} bengali={bengaliNumerals} />
               </div>
               <div className="stat-hint">
-                {data.accounts.length} {t("dashboard.accounts").toLowerCase()}
+                {dashboardAccounts.length} {t("dashboard.accounts").toLowerCase()}
               </div>
             </div>
 
@@ -354,14 +356,14 @@ export default function Dashboard(props: {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.recent.length === 0 ? (
+                  {dashboardRecent.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="table-empty">
                         No transactions yet. Add your first entry.
                       </td>
                     </tr>
                   ) : (
-                    data.recent.map((tx) => {
+                    dashboardRecent.map((tx) => {
                       const sign = txSign(tx);
                       const category = tx.categoryId ? categoriesById[tx.categoryId] : undefined;
                       return (
@@ -431,10 +433,10 @@ export default function Dashboard(props: {
                 </button>
               </div>
               <div className="tx-list">
-                {data.accounts.length === 0 ? (
+                {dashboardAccounts.length === 0 ? (
                   <p className="text-muted text-small">No accounts yet.</p>
                 ) : (
-                  data.accounts.map((account) => (
+                  dashboardAccounts.map((account) => (
                     <button
                       key={account.id}
                       className="ledger-row"

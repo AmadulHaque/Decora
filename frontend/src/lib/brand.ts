@@ -21,7 +21,7 @@ function runtime(): WailsRuntime | undefined {
 
 /** Applies the brand name to the window title and the icon to the favicon. */
 export function applyBrand(name: string, icon?: string) {
-  const title = name || "daystack";
+  const title = name || "Daystack";
   document.title = title;
   runtime()?.WindowSetTitle?.(title);
 
