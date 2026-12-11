@@ -216,7 +216,7 @@ export default function Home(props: {
         <div className="home-inner">
           <div className="home-hero">
             <div>
-              <div className="home-title">{props.brandName || "daystack"}</div>
+              <div className="home-title">{props.brandName || "Daystack"}</div>
               <div className="home-subtitle">
                 Servers, databases, finance and notes — one calm workspace.
               </div>

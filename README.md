@@ -1,4 +1,4 @@
-# daystack
+# Daystack
 
 A calm, local desktop workspace for servers, databases, personal finance and notes — one
 app, one window, one stack.
@@ -12,7 +12,7 @@ app, one window, one stack.
 
 ## What it is
 
-daystack is a Wails desktop app. Everything is stored in a local SQLite database: no
+Daystack is a Wails desktop app. Everything is stored in a local SQLite database: no
 account, no cloud, no network calls unless you explicitly connect to a server or a
 database.
 
@@ -160,9 +160,14 @@ node scripts/screenshots.mjs final
 
 ## Data & privacy
 
-- macOS: `~/Library/Application Support/AmarHisab/data/hisab.db`
-- Windows: `%APPDATA%\AmarHisab\data\hisab.db`
+- macOS: `~/Library/Application Support/Daystack/data/hisab.db`
+- Windows: `%APPDATA%\Daystack\data\hisab.db`
+- Linux: `~/.config/Daystack/data/hisab.db`
 - Set `DAYSTACK_DATA_DIR` to use another folder during development.
+
+On first launch, if a legacy `AmarHisab/data` folder with `hisab.db` exists and the
+Daystack folder does not, the app copies it to `Daystack/data` before opening it. The old
+folder is left untouched. The database filename remains `hisab.db` for compatibility.
 
 SSH and database credentials are stored in that local SQLite file and are never returned
 by the app API. There is no encryption-at-rest and no PIN lock in this build; the file is

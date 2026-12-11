@@ -77,17 +77,17 @@ function General(props: {
 }) {
   const { t } = props.i18n;
   const settings = props.settings;
-  const brandName = settings.brand_name || "daystack";
+  const brandName = settings.brand_name || "Daystack";
   const brandIcon = settings.brand_icon || "";
 
   const [name, setName] = useState(brandName);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
 
-  useEffect(() => setName(settings.brand_name || "daystack"), [settings.brand_name]);
+  useEffect(() => setName(settings.brand_name || "Daystack"), [settings.brand_name]);
 
   async function saveName() {
-    const next = name.trim() || "daystack";
+    const next = name.trim() || "Daystack";
     if (next === brandName) return;
     try {
       await props.onChange("brand_name", next);
@@ -464,8 +464,9 @@ function Backup(props: { i18n: I18n }) {
         <div className="panel-title">Restore</div>
         <p className="text-muted text-small">
           Restore is manual in this build: quit the app, replace{" "}
-          <span className="mono">hisab.db</span> in the data folder with a backup file, then
-          relaunch. The automatic restore picker is still pending.
+          <span className="mono">hisab.db</span> (the database filename kept for data
+          compatibility) in the data folder with a backup file, then relaunch. The automatic
+          restore picker is still pending.
         </p>
       </div>
     </>

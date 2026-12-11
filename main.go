@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"embed"
+	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -32,7 +34,7 @@ func main() {
 	app := newApp(st)
 
 	err = wails.Run(&options.App{
-		Title:            "daystack",
+		Title:            "Daystack",
 		Width:            1280,
 		Height:           800,
 		MinWidth:         960,
@@ -63,5 +65,88 @@ func dataDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, "AmarHisab", "data"), nil
+	return resolveDataDir(base)
+}
+
+// resolveDataDir prefers Daystack, but safely copies a legacy AmarHisab data
+// directory on first launch. The legacy folder is never modified or deleted.
+func resolveDataDir(base string) (string, error) {
+	dir := filepath.Join(base, "Daystack", "data")
+	legacy := filepath.Join(base, "AmarHisab", "data")
+	if err := migrateLegacyData(dir, legacy); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+func migrateLegacyData(dir, legacy string) error {
+	if _, err := os.Stat(filepath.Join(dir, "hisab.db")); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(legacy, "hisab.db")); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("create Daystack data dir: %w", err)
+	}
+	if err := copyTree(legacy, dir); err != nil {
+		return fmt.Errorf("copy legacy AmarHisab data: %w", err)
+	}
+	println("data: copied legacy AmarHisab data to", dir)
+	return nil
+}
+
+// copyTree copies files and folders without overwriting existing destination
+// files, so a partially migrated Daystack folder is never damaged.
+func copyTree(src, dst string) error {
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		source := filepath.Join(src, entry.Name())
+		target := filepath.Join(dst, entry.Name())
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if err := os.MkdirAll(target, info.Mode().Perm()); err != nil {
+				return err
+			}
+			if err := copyTree(source, target); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := os.Stat(target); err == nil {
+			continue
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+		in, err := os.Open(source)
+		if err != nil {
+			return err
+		}
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm())
+		if err != nil {
+			in.Close()
+			return err
+		}
+		_, copyErr := io.Copy(out, in)
+		closeErr := out.Close()
+		in.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+	}
+	return nil
 }

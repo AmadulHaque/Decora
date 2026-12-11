@@ -11,10 +11,10 @@
 
 সব ডেটা একটি **SQLite ফাইলে** থাকে, ব্যবহারকারীর নিজের কম্পিউটারের নির্দিষ্ট ফোল্ডারে:
 
-- Windows: `%APPDATA%\AmarHisab\data\hisab.db`
-- macOS: `~/Library/Application Support/AmarHisab/data/hisab.db`
-- Linux: `~/.config/AmarHisab/data/hisab.db`
-- ব্যাকআপ: একই ডেটা ফোল্ডারের পাশে `backups/` — `hisab-YYYY-MM-DD.db`
+- Windows: `%APPDATA%\Daystack\data\hisab.db`
+- macOS: `~/Library/Application Support/Daystack/data/hisab.db`
+- Linux: `~/.config/Daystack/data/hisab.db`
+- ব্যাকআপ: একই ডেটা ফোল্ডারের পাশে `backups/` — `Daystack-YYYY-MM-DD.db`
 
 এটাই ডিফল্ট ও মূল জায়গা — সেটিংসে “সার্ভার ব্যাকআপ ও সিঙ্ক” টগলটি (ডিফল্টে বন্ধ) চালু না করলে ডেটা এই কম্পিউটারের বাইরে যাবে না।
 
@@ -73,7 +73,7 @@
 
 1. **টেক স্ট্যাক:** Go + Wails (ডেস্কটপ ও ব্যাকএন্ড) + React JS + TypeScript (ফ্রন্টএন্ড) + SQLite (লোকাল ডেটা)।
 2. **ডেটা রাখা:** হাইব্রিড, ব্যবহারকারীর পছন্দে — মূল ডেটা সবসময় লোকালে (SQLite), মূল অ্যাপ অফলাইনেই চলবে। সার্ভার (আগেই আছে বলে ধরা হয়েছে) শুধু ব্যাকআপ ও সিঙ্কের জন্য — সেটিংসের টগল দিয়ে Enable / Disable, ডিফল্টে বন্ধ।
-3. **অ্যাপের নাম:** আপাতত **“আমার হিসাব”** — এটাই একমাত্র খোলা সিদ্ধান্ত।
+3. **অ্যাপের নাম:** **“Daystack”** — ব্র্যান্ড নাম সেটিংস থেকে পরিবর্তনযোগ্য।
 
 ## পরবর্তী ধাপ
 

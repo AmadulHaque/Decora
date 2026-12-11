@@ -19,11 +19,11 @@ bash scripts/release-macos.sh 0.2.0
 Output:
 
 ```
-release/AmarHisab-0.2.0-macos-universal.dmg
-release/AmarHisab-0.2.0-macos-universal.dmg.sha256
+release/Daystack-0.2.0-macos-universal.dmg
+release/Daystack-0.2.0-macos-universal.dmg.sha256
 ```
 
-The DMG contains `AmarHisab.app` and an `Applications` shortcut. Without signing
+The DMG contains `Daystack.app` and an `Applications` shortcut. Without signing
 credentials the app is **unsigned**; see Gatekeeper below.
 
 ## 3. Apple Developer ID signing + notarization (recommended for distribution)
@@ -57,7 +57,7 @@ On another Mac, an unsigned app downloaded from a browser shows
 “Apple cannot check it for malicious software”. Either:
 
 - Right-click the app → **Open** → **Open** again, or
-- `xattr -dr com.apple.quarantine /Applications/AmarHisab.app`
+- `xattr -dr com.apple.quarantine /Applications/Daystack.app`
 
 This is only acceptable for personal/testing builds.
 
@@ -103,14 +103,14 @@ Without these secrets the workflow still produces an unsigned DMG.
 - [ ] `make test` passes
 - [ ] `make release-macos` succeeds and DMG opens
 - [ ] Launch on a clean macOS user account; verify the DB is created under
-      `~/Library/Application Support/AmarHisab/data/hisab.db`
+      `~/Library/Application Support/Daystack/data/hisab.db`
 - [ ] Tag and push (`git tag vX.Y.Z && git push origin vX.Y.Z`)
 - [ ] Verify the GitHub Release assets and SHA-256
-- [ ] If signed: `spctl --assess --type execute -vv AmarHisab.app` succeeds
+- [ ] If signed: `spctl --assess --type execute -vv Daystack.app` succeeds
 
 ## Notes
 
-- Bundle identifier: `com.amadulhaque.amarhisab` (set in
+- Bundle identifier: `com.amadulhaque.daystack` (set in
   `build/darwin/Info.plist`). Change it before the first public release if you
   use a different domain.
 - Minimum macOS: 11.0 (`LSMinimumSystemVersion`).

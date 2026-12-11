@@ -59,7 +59,7 @@ export default function App() {
   const [notesSelectedId, setNotesSelectedId] = useState<string | undefined>();
 
   const i18n = useMemo(() => makeI18n(settings), [settings]);
-  const brandName = settings.brand_name || "daystack";
+  const brandName = settings.brand_name || "Daystack";
   const brandIcon = settings.brand_icon || undefined;
 
   // Home is a singleton: if any restore path brings duplicates, collapse them.

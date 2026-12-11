@@ -57,7 +57,7 @@ function mockBackend({ theme }) {
   const settings = {
     theme,
     numerals: "latin",
-    brand_name: "daystack",
+    brand_name: "Daystack",
     brand_icon: "",
     confirm_quit: "true",
     language: "en",
@@ -721,6 +721,10 @@ async function run(theme) {
   await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: "networkidle" });
   await page.waitForSelector(".topbar", { timeout: 8000 });
   await page.waitForTimeout(300);
+  const pageTitle = await page.title();
+  if (pageTitle !== "Daystack") {
+    console.log(`[${theme}] unexpected page title: ${pageTitle}`);
+  }
 
   await shot(page, `home-${theme}`);
 

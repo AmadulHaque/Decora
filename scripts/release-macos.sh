@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-APP_NAME="AmarHisab"
+APP_NAME="Daystack"
 PRODUCT_VERSION="$(python3 -c 'import json;print(json.load(open("wails.json"))["info"]["productVersion"])')"
 VERSION="${1:-$PRODUCT_VERSION}"
 APP="build/bin/$APP_NAME.app"

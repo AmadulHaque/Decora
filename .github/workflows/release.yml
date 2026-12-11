@@ -84,7 +84,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AmarHisab-macos-universal
+          name: Daystack-macos-universal
           path: |
             release/*.dmg
             release/*.sha256
