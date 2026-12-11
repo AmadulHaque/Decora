@@ -676,6 +676,7 @@ function mockBackend({ theme }) {
     DataFolder: async () => "/Users/me/Library/Application Support/daystack/data",
     RevealDataFolder: async () => {},
     SetOpenTabCount: async () => {},
+    LogClientError: async () => {},
     QuitApp: async () => {},
   };
 
@@ -770,6 +771,23 @@ async function run(theme) {
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
   await shot(page, `home-all-enabled-${theme}`);
+
+  // Recovery UI: an uncaught runtime error should never blank the app.
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new ErrorEvent("error", {
+        message: "Simulated page crash",
+        error: new Error("Simulated page crash"),
+      }),
+    );
+  });
+  await page.waitForTimeout(350);
+  await shot(page, `recovery-${theme}`);
+  const dismissRecovery = page.getByRole("button", { name: "Dismiss" });
+  if (await dismissRecovery.count()) {
+    await dismissRecovery.click();
+    await page.waitForTimeout(250);
+  }
 
   await page.getByRole("button", { name: "Add server" }).click();
   await page.waitForTimeout(200);

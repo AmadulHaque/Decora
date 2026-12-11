@@ -23,6 +23,7 @@ import SettingsModal, { type SettingsSection } from "./components/SettingsModal"
 import TransactionForm from "./components/TransactionForm";
 import { Modal } from "./components/ui";
 import ToastHost from "./components/ToastHost";
+import RecoveryOverlay from "./components/RecoveryOverlay";
 import { applyBrand, onConfirmQuit } from "./lib/brand";
 import {
   ALL_SERVICES,
@@ -212,6 +213,17 @@ export default function App() {
   const closeTransactionForm = useCallback(() => {
     setTxKind(null);
     setEditingTx(null);
+  }, []);
+
+  const resetToHome = useCallback(() => {
+    setTabs([HOME_TAB]);
+    setActiveId("home");
+    setFinanceRoute("dashboard");
+    setAccountFilter(undefined);
+    setTxKind(null);
+    setEditingTx(null);
+    setSettingsOpen(false);
+    setConfirmQuitOpen(false);
   }, []);
 
   const changeSetting = useCallback(async (key: string, value: string) => {
@@ -486,7 +498,7 @@ export default function App() {
               <button
                 className="btn primary"
                 onClick={() => {
-                  void api.quitApp();
+                  api.quitApp().catch(() => undefined);
                 }}
               >
                 Quit anyway
@@ -502,6 +514,7 @@ export default function App() {
       )}
 
       <ToastHost />
+      <RecoveryOverlay onGoHome={resetToHome} />
     </div>
   );
 }

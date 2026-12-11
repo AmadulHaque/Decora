@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"daystack/internal/store"
@@ -59,6 +60,27 @@ func TestResolveDataDirMigratesLegacyData(t *testing.T) {
 	}
 	if string(body) != "new-db" {
 		t.Errorf("new db was overwritten: %q", body)
+	}
+}
+
+func TestLogClientErrorWritesFile(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	app := newApp(st)
+	if err := app.LogClientError("render crash", "Error: boom\n  at Page"); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(filepath.Join(dir, "client-errors.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "render crash") ||
+		!strings.Contains(string(body), "Error: boom") {
+		t.Errorf("client error log = %q", body)
 	}
 }
 

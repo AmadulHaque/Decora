@@ -750,7 +750,9 @@ export default function Home(props: {
                       <div className="row-title">{note.title || "Untitled"}</div>
                       <div className="row-meta">
                         {note.preview || "Empty page"} ·{" "}
-                        {formatDate(note.updatedAt.slice(0, 10), bengaliNumerals)}
+                        {note.updatedAt
+                          ? formatDate(note.updatedAt.slice(0, 10), bengaliNumerals)
+                          : "—"}
                       </div>
                     </div>
                     <div className="row-actions">

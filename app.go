@@ -724,6 +724,30 @@ func (a *App) DataFolder() string {
 	return filepath.Dir(a.store.Path)
 }
 
+// LogClientError appends a frontend crash/rejection report to client-errors.log
+// next to the database. It never includes credentials or ledger data.
+func (a *App) LogClientError(message, stack string) error {
+	dir := a.DataFolder()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if len(message) > 2000 {
+		message = message[:2000]
+	}
+	if len(stack) > 8000 {
+		stack = stack[:8000]
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "client-errors.log"),
+		os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = fmt.Fprintf(f, "%s\t%s\n%s\n---\n",
+		time.Now().UTC().Format(time.RFC3339), message, stack)
+	return err
+}
+
 func (a *App) RevealDataFolder() error {
 	dir := a.DataFolder()
 	if err := os.MkdirAll(dir, 0o755); err != nil {

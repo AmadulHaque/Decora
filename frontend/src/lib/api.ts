@@ -212,6 +212,8 @@ export const api = {
   deleteNote: (id: string) => call<void>("DeleteNote", id),
 
   setOpenTabCount: (count: number) => call<void>("SetOpenTabCount", count),
+  logClientError: (message: string, stack = "") =>
+    call<void>("LogClientError", message, stack),
   quitApp: () => call<void>("QuitApp"),
   backupNow: () => call<BackupInfo>("BackupNow"),
   listBackups: () => call<BackupInfo[]>("ListBackups"),

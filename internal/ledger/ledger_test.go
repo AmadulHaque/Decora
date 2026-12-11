@@ -2,7 +2,9 @@ package ledger_test
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -281,6 +283,39 @@ func TestTransactionFilters(t *testing.T) {
 		if len(got) != c.want {
 			t.Errorf("%s: got %d, want %d", c.name, len(got), c.want)
 		}
+	}
+}
+
+func TestDashboardWithoutAccountsReturnsArrays(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	dash, err := ledger.New(s.DB).Dashboard(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dash.Accounts == nil {
+		t.Error("Accounts is nil; JSON would be null")
+	}
+	if dash.Recent == nil {
+		t.Error("Recent is nil; JSON would be null")
+	}
+	body, err := json.Marshal(dash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !json.Valid(body) {
+		t.Fatal("dashboard JSON is invalid")
+	}
+	if string(body) == "" {
+		t.Fatal("empty dashboard JSON")
+	}
+	if !strings.Contains(string(body), `"accounts":[]`) ||
+		!strings.Contains(string(body), `"recent":[]`) {
+		t.Errorf("dashboard JSON still has null arrays: %s", body)
 	}
 }
 
