@@ -781,6 +781,21 @@ async function run(theme) {
     }
   }
 
+  // Home is a singleton: clicking the Home menu item focuses the existing tab.
+  for (let i = 0; i < 3; i += 1) {
+    await page.locator(".topbar-actions").getByRole("button", { name: "New tab" }).click();
+    await page.getByRole("menuitem", { name: "Home", exact: true }).click();
+    await page.waitForTimeout(150);
+  }
+  await page.waitForTimeout(250);
+  const homeTabCount = await page.getByRole("tab", { name: "Home", exact: true }).count();
+  if (homeTabCount !== 1) {
+    throw new Error(`Home singleton failed: found ${homeTabCount} Home tabs`);
+  }
+  await shot(page, `home-singleton-${theme}`);
+  await page.getByRole("tab", { name: "Finance" }).click();
+  await page.waitForTimeout(300);
+
   await page.locator(".finance-sidebar").getByRole("button", { name: "Dashboard" }).click();
   await page.waitForTimeout(250);
   await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();

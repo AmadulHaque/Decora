@@ -24,13 +24,12 @@ import TransactionForm from "./components/TransactionForm";
 import { Modal } from "./components/ui";
 import ToastHost from "./components/ToastHost";
 import { applyBrand, onConfirmQuit } from "./lib/brand";
+import { HOME_TAB, normalizeTabs, sameTabs } from "./lib/tabs";
 import Home from "./pages/Home";
 import FinanceTab from "./pages/FinanceTab";
 import ServerTab from "./pages/ServerTab";
 import DatabaseTab from "./pages/DatabaseTab";
 import NotesTab from "./pages/NotesTab";
-
-const HOME_TAB: ShellTab = { id: "home", kind: "home", title: "Home" };
 
 function newId(prefix: string): string {
   const rand =
@@ -44,7 +43,7 @@ export default function App() {
   const [settings, setSettings] = useState<SettingsMap>({});
   const [version, setVersion] = useState("");
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readCachedTheme());
-  const [tabs, setTabs] = useState<ShellTab[]>([HOME_TAB]);
+  const [tabs, setTabs] = useState<ShellTab[]>(() => normalizeTabs([HOME_TAB]));
   const [activeId, setActiveId] = useState("home");
   const [financeRoute, setFinanceRoute] = useState<FinanceRoute>("dashboard");
   const [accountFilter, setAccountFilter] = useState<string | undefined>();
@@ -62,6 +61,20 @@ export default function App() {
   const i18n = useMemo(() => makeI18n(settings), [settings]);
   const brandName = settings.brand_name || "daystack";
   const brandIcon = settings.brand_icon || undefined;
+
+  // Home is a singleton: if any restore path brings duplicates, collapse them.
+  useEffect(() => {
+    const normalized = normalizeTabs(tabs);
+    if (!sameTabs(normalized, tabs)) setTabs(normalized);
+  }, [tabs]);
+
+  // If the active tab was a duplicate Home that got collapsed, fall back to
+  // the surviving Home rather than whichever tab happens to be first.
+  useEffect(() => {
+    if (tabs.some((tab) => tab.id === activeId)) return;
+    const home = tabs.find((tab) => tab.kind === "home");
+    setActiveId((home ?? tabs[0] ?? HOME_TAB).id);
+  }, [tabs, activeId]);
 
   useEffect(() => {
     applyTheme(readCachedTheme());
@@ -92,27 +105,29 @@ export default function App() {
         setDatabases(databaseList);
         setNotes(noteList);
         setTabs((prev) =>
-          prev
-            .filter((tab) => {
-              if (tab.kind === "server") {
-                return tab.refId === "local" || serverList.some((s) => s.id === tab.refId);
-              }
-              if (tab.kind === "database") {
-                return databaseList.some((d) => d.id === tab.refId);
-              }
-              return true;
-            })
-            .map((tab) => {
-              if (tab.kind === "server" && tab.refId !== "local") {
-                const server = serverList.find((s) => s.id === tab.refId);
-                return server ? { ...tab, title: server.name } : tab;
-              }
-              if (tab.kind === "database") {
-                const db = databaseList.find((d) => d.id === tab.refId);
-                return db ? { ...tab, title: db.name } : tab;
-              }
-              return tab;
-            }),
+          normalizeTabs(
+            prev
+              .filter((tab) => {
+                if (tab.kind === "server") {
+                  return tab.refId === "local" || serverList.some((s) => s.id === tab.refId);
+                }
+                if (tab.kind === "database") {
+                  return databaseList.some((d) => d.id === tab.refId);
+                }
+                return true;
+              })
+              .map((tab) => {
+                if (tab.kind === "server" && tab.refId !== "local") {
+                  const server = serverList.find((s) => s.id === tab.refId);
+                  return server ? { ...tab, title: server.name } : tab;
+                }
+                if (tab.kind === "database") {
+                  const db = databaseList.find((d) => d.id === tab.refId);
+                  return db ? { ...tab, title: db.name } : tab;
+                }
+                return tab;
+              }),
+          ),
         );
 
         const current = tabs.find((t) => t.id === activeId);
@@ -194,7 +209,7 @@ export default function App() {
         return;
       }
       const tab: ShellTab = { id: newId(kind), kind, refId, title };
-      setTabs((prev) => [...prev, tab]);
+      setTabs((prev) => normalizeTabs([...prev, tab]));
       setActiveId(tab.id);
     },
     [tabs],
@@ -209,7 +224,7 @@ export default function App() {
         return;
       }
       const tab: ShellTab = { id: newId("finance"), kind: "finance", title: "Finance" };
-      setTabs((prev) => [...prev, tab]);
+      setTabs((prev) => normalizeTabs([...prev, tab]));
       setActiveId(tab.id);
     },
     [tabs],
@@ -225,7 +240,7 @@ export default function App() {
       }
       setNotesSelectedId(noteId);
       const tab: ShellTab = { id: newId("notes"), kind: "notes", title: "Notes" };
-      setTabs((prev) => [...prev, tab]);
+      setTabs((prev) => normalizeTabs([...prev, tab]));
       setActiveId(tab.id);
     },
     [tabs],
@@ -236,7 +251,7 @@ export default function App() {
       const tab = tabs.find((t) => t.id === id);
       if (!tab || tab.kind === "home") return;
       const idx = tabs.findIndex((t) => t.id === id);
-      const next = tabs.filter((t) => t.id !== id);
+      const next = normalizeTabs(tabs.filter((t) => t.id !== id));
       setTabs(next);
       if (activeId === id) {
         setActiveId((next[idx] ?? next[idx - 1] ?? HOME_TAB).id);
@@ -253,14 +268,15 @@ export default function App() {
     [openFinance],
   );
 
-  const newTabHome = useCallback(() => {
-    const tab: ShellTab = { ...HOME_TAB, id: newId("home") };
-    setTabs((prev) => [...prev, tab]);
-    setActiveId(tab.id);
-  }, []);
+  const focusHome = useCallback(() => {
+    const normalized = normalizeTabs(tabs);
+    const home = normalized.find((tab) => tab.kind === "home") ?? HOME_TAB;
+    if (!sameTabs(normalized, tabs)) setTabs(normalized);
+    setActiveId(home.id);
+  }, [tabs]);
 
   const newTabItems: NewTabItem[] = [
-    { key: "home", label: "Home", icon: "home", onSelect: newTabHome },
+    { key: "home", label: "Home", icon: "home", onSelect: focusHome },
     { key: "finance", label: "Finance", icon: "wallet", onSelect: () => openFinance("dashboard") },
     { key: "notes", label: "Notes", icon: "notes", onSelect: () => openNotes() },
     {
