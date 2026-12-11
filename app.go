@@ -385,6 +385,10 @@ func (a *App) ServerTest(id string) (string, error) {
 	return strings.TrimSpace(result.Output), nil
 }
 
+func (a *App) ServerProbe(id string) (remote.Probe, error) {
+	return a.remote.Probe(context.Background(), id)
+}
+
 func (a *App) ServerOverview(id string) (remote.Overview, error) {
 	return a.remote.Overview(context.Background(), id)
 }

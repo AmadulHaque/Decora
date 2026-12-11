@@ -2055,6 +2055,49 @@ textarea.text-input {
   background: var(--warning);
 }
 
+.status-dot.error {
+  background: var(--expense);
+}
+
+.connection-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.connection-pill.ok {
+  border-color: transparent;
+  background: var(--income-soft);
+  color: var(--income);
+}
+
+.connection-pill.error {
+  border-color: transparent;
+  background: var(--expense-soft);
+  color: var(--expense);
+}
+
+.connection-pill.checking .status-dot {
+  background: var(--warning);
+}
+
+.connection-error {
+  max-width: 280px;
+  overflow: hidden;
+  color: var(--expense);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .terminal {
   display: flex;
   flex-direction: column;

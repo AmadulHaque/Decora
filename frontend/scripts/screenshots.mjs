@@ -577,6 +577,12 @@ function mockBackend({ theme, brandName }) {
     DeleteServer: async () => {},
     ReorderServers: async () => {},
     ServerOverview: async () => overview,
+    ServerProbe: async () => ({
+      hostname: "prod-01",
+      os: "Ubuntu 24.04.1 LTS",
+      kernel: "6.8.0-45-generic",
+      latencyMs: 42,
+    }),
     ServerTest: async () => "connected\nLinux prod-01 6.8.0-45-generic x86_64 GNU/Linux",
     ServerSection: async (id, section) => {
       const outputs = {
@@ -850,6 +856,11 @@ async function run(theme) {
     .getByRole("button", { name: "Connect" })
     .click();
   await page.waitForTimeout(250);
+  await page.waitForSelector(".connection-pill.ok", { timeout: 2000 });
+  const connectionText = (await page.locator(".connection-pill").first().textContent()) ?? "";
+  if (!connectionText.includes("Connected")) {
+    throw new Error(`server connection pill did not report connected: ${connectionText}`);
+  }
   await shot(page, `server-tab-${theme}`);
 
   const serverNav = page.locator(".service-sidebar");

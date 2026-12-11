@@ -353,6 +353,13 @@ export type FinanceRoute =
 
 export type ServerAuthType = "password" | "key";
 
+export interface ServerProbe {
+  hostname: string;
+  os: string;
+  kernel: string;
+  latencyMs: number;
+}
+
 export interface ServerRecord {
   id: string;
   name: string;

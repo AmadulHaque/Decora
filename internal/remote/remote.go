@@ -73,6 +73,44 @@ func (s *Service) hostKeyCallback(ctx context.Context, creds servers.Credentials
 	}
 }
 
+type Probe struct {
+	Hostname  string `json:"hostname"`
+	OS        string `json:"os"`
+	Kernel    string `json:"kernel"`
+	LatencyMS int64  `json:"latencyMs"`
+}
+
+// Probe opens a fresh SSH connection and reports its auth/connect latency
+// plus a little read-only host identity. It never runs a mutating command.
+func (s *Service) Probe(ctx context.Context, serverID string) (Probe, error) {
+	started := time.Now()
+	client, err := s.dial(ctx, serverID)
+	if err != nil {
+		return Probe{}, err
+	}
+	defer client.Close()
+	probe := Probe{LatencyMS: time.Since(started).Milliseconds()}
+
+	out, code, err := runScript(client, `hostname; . /etc/os-release 2>/dev/null; printf '%s\n' "$PRETTY_NAME"; uname -r`)
+	if err != nil {
+		return Probe{}, err
+	}
+	if code != 0 {
+		return Probe{}, fmt.Errorf("host identity command exited with %d", code)
+	}
+	lines := strings.Split(strings.TrimRight(out, "\r\n"), "\n")
+	if len(lines) > 0 {
+		probe.Hostname = strings.TrimSpace(lines[0])
+	}
+	if len(lines) > 1 {
+		probe.OS = strings.TrimSpace(lines[1])
+	}
+	if len(lines) > 2 {
+		probe.Kernel = strings.TrimSpace(lines[2])
+	}
+	return probe, nil
+}
+
 func authMethods(creds servers.Credentials) ([]ssh.AuthMethod, func(), error) {
 	if creds.UseAgent {
 		socket := strings.TrimSpace(os.Getenv("SSH_AUTH_SOCK"))
