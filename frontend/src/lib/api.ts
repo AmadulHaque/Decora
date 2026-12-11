@@ -11,9 +11,13 @@ import type {
   DatabaseInfo,
   DatabaseRecord,
   FileEntry,
+  LoanDetail,
+  LoanInput,
+  LoanPaymentInput,
   LoanView,
   Note,
   NoteMeta,
+  Person,
   QueryResult,
   ServerInput,
   ServerOverview,
@@ -58,6 +62,7 @@ export const api = {
     call<Account>("UpdateAccount", id, input),
   setAccountArchived: (id: string, archived: boolean) =>
     call<void>("SetAccountArchived", id, archived),
+  deleteAccount: (id: string) => call<void>("DeleteAccount", id),
 
   getCategories: (kind = "") => call<Category[]>("GetCategories", kind),
   createCategory: (input: Pick<Category, "name" | "kind" | "icon" | "color">) =>
@@ -71,13 +76,27 @@ export const api = {
   updateTransaction: (id: string, input: TransactionInput) =>
     call<Transaction>("UpdateTransaction", id, input),
   deleteTransaction: (id: string) => call<void>("DeleteTransaction", id),
+  deleteTransactions: (ids: string[]) => call<void>("DeleteTransactions", ids),
   restoreTransaction: (id: string) => call<void>("RestoreTransaction", id),
+  restoreTransactions: (ids: string[]) => call<void>("RestoreTransactions", ids),
+  purgeTransaction: (id: string) => call<void>("PurgeTransaction", id),
+  purgeTransactions: (ids: string[]) => call<void>("PurgeTransactions", ids),
 
   getDashboard: () => call<Dashboard>("GetDashboard"),
   getCashFlow: (months = 6) => call<CashFlowPoint[]>("GetCashFlow", months),
   getMonthlySummary: (year: number, month: number) =>
     call<Summary>("GetMonthlySummary", year, month),
   getLoans: () => call<LoanView[]>("GetLoans"),
+  getLoan: (id: string) => call<LoanDetail>("GetLoan", id),
+  getPeople: (search = "") => call<Person[]>("GetPeople", search),
+  createPerson: (name: string, phone = "", note = "") =>
+    call<Person>("CreatePerson", name, phone, note),
+  createLoan: (input: LoanInput) => call<LoanView>("CreateLoan", input),
+  addLoanPayment: (input: LoanPaymentInput) =>
+    call<LoanView>("AddLoanPayment", input),
+  writeOffLoan: (id: string, reason = "") =>
+    call<void>("WriteOffLoan", id, reason),
+  deleteLoan: (id: string) => call<void>("DeleteLoan", id),
   getBudgets: () => call<BudgetProgress[]>("GetBudgets"),
   createBudget: (input: {
     name: string;
@@ -88,6 +107,7 @@ export const api = {
     endDate?: string;
   }) => call<BudgetProgress>("CreateBudget", input),
   deleteBudget: (id: string) => call<void>("DeleteBudget", id),
+  restoreBudget: (id: string) => call<void>("RestoreBudget", id),
   getTasks: () => call<Task[]>("GetTasks"),
   createTask: (title: string) => call<Task>("CreateTask", title),
   setTaskDone: (id: string, done: boolean) => call<void>("SetTaskDone", id, done),

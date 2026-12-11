@@ -20,6 +20,8 @@ export interface AccountView {
   type: AccountType;
   provider?: string;
   identifier?: string;
+  openingBalance: number;
+  sortOrder: number;
   isArchived: boolean;
   balance: number;
 }
@@ -149,6 +151,7 @@ export interface BudgetProgress {
 
 export interface LoanView {
   id: string;
+  personId: string;
   personName: string;
   direction: "receivable" | "payable";
   principal: number;
@@ -156,7 +159,58 @@ export interface LoanView {
   remaining: number;
   status: string;
   date: string;
+  accountId: string;
   dueDate?: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  phone?: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface LoanPayment {
+  id: string;
+  loanId: string;
+  amount: number;
+  date: string;
+  accountId: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface LoanDetail extends LoanView {
+  payments: LoanPayment[];
+  installments: {
+    id: string;
+    loanId: string;
+    seq: number;
+    dueDate: string;
+    amount: number;
+  }[];
+}
+
+export interface LoanInput {
+  personId?: string;
+  personName?: string;
+  phone?: string;
+  direction: "receivable" | "payable";
+  principal: number;
+  date: string;
+  accountId: string;
+  dueDate?: string;
+  note?: string;
+}
+
+export interface LoanPaymentInput {
+  loanId: string;
+  amount: number;
+  date: string;
+  accountId: string;
   note?: string;
 }
 
@@ -192,6 +246,7 @@ export interface ShellTab {
 export type FinanceRoute =
   | "dashboard"
   | "transactions"
+  | "trash"
   | "accounts"
   | "loans"
   | "budgets"
