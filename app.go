@@ -81,6 +81,9 @@ func (a *App) startup(ctx context.Context) {
 	if err := a.ensureDefaults(ctx); err != nil {
 		println("startup defaults:", err.Error())
 	}
+	if err := a.servers.MigrateSecrets(ctx); err != nil {
+		println("server secret migration:", err.Error())
+	}
 }
 
 func (a *App) shutdown(ctx context.Context) {

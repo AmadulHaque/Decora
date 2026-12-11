@@ -361,6 +361,7 @@ export interface ServerRecord {
   username: string;
   authType: ServerAuthType;
   keyPath?: string;
+  useAgent: boolean;
   groupName?: string;
   sortOrder: number;
   hasSecret: boolean;
@@ -378,6 +379,7 @@ export interface ServerInput {
   password?: string;
   keyPath?: string;
   keyPassphrase?: string;
+  useAgent?: boolean;
   groupName?: string;
 }
 

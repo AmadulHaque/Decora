@@ -14,6 +14,7 @@ import (
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
 
 	"daystack/internal/servers"
 )
@@ -37,10 +38,11 @@ func (s *Service) dial(ctx context.Context, serverID string) (*ssh.Client, error
 	if err != nil {
 		return nil, err
 	}
-	auth, err := authMethods(creds)
+	auth, cleanup, err := authMethods(creds)
 	if err != nil {
 		return nil, err
 	}
+	defer cleanup()
 	addr := net.JoinHostPort(creds.Host, strconv.Itoa(creds.Port))
 	config := &ssh.ClientConfig{
 		User:            creds.Username,
@@ -71,21 +73,33 @@ func (s *Service) hostKeyCallback(ctx context.Context, creds servers.Credentials
 	}
 }
 
-func authMethods(creds servers.Credentials) ([]ssh.AuthMethod, error) {
+func authMethods(creds servers.Credentials) ([]ssh.AuthMethod, func(), error) {
+	if creds.UseAgent {
+		socket := strings.TrimSpace(os.Getenv("SSH_AUTH_SOCK"))
+		if socket == "" {
+			return nil, func() {}, errors.New("SSH_AUTH_SOCK is not set; start ssh-agent or choose key/password authentication")
+		}
+		conn, err := net.Dial("unix", socket)
+		if err != nil {
+			return nil, func() {}, fmt.Errorf("connect SSH agent: %w", err)
+		}
+		client := agent.NewClient(conn)
+		return []ssh.AuthMethod{ssh.PublicKeysCallback(client.Signers)}, func() { _ = conn.Close() }, nil
+	}
 	if creds.AuthType == "password" {
 		if creds.Password == "" {
-			return nil, errors.New("no password stored for this server")
+			return nil, func() {}, errors.New("no password stored for this server")
 		}
-		return []ssh.AuthMethod{ssh.Password(creds.Password)}, nil
+		return []ssh.AuthMethod{ssh.Password(creds.Password)}, func() {}, nil
 	}
 
 	path, err := expandPath(creds.KeyPath)
 	if err != nil {
-		return nil, err
+		return nil, func() {}, err
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read private key %s: %w", path, err)
+		return nil, func() {}, fmt.Errorf("read private key %s: %w", path, err)
 	}
 	var signer ssh.Signer
 	if creds.KeyPassphrase != "" {
@@ -94,9 +108,9 @@ func authMethods(creds servers.Credentials) ([]ssh.AuthMethod, error) {
 		signer, err = ssh.ParsePrivateKey(raw)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("parse private key: %w", err)
+		return nil, func() {}, fmt.Errorf("parse private key: %w", err)
 	}
-	return []ssh.AuthMethod{ssh.PublicKeys(signer)}, nil
+	return []ssh.AuthMethod{ssh.PublicKeys(signer)}, func() {}, nil
 }
 
 func expandPath(path string) (string, error) {

@@ -832,6 +832,9 @@ async function run(theme) {
   await page.getByRole("button", { name: "Add server" }).click();
   await page.waitForTimeout(200);
   await shot(page, `add-server-${theme}`);
+  await page.locator("label").filter({ hasText: "Authentication" }).locator("select").selectOption("agent");
+  await page.waitForTimeout(150);
+  await shot(page, `server-auth-agent-${theme}`);
   await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "Add database" }).click();

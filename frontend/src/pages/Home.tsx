@@ -29,6 +29,7 @@ function serverInput(server: ServerRecord, groupName?: string): ServerInput {
     username: server.username,
     authType: server.authType,
     keyPath: server.keyPath || undefined,
+    useAgent: server.useAgent || undefined,
     groupName: groupName === undefined ? server.groupName : groupName,
   };
 }
