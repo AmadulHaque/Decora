@@ -709,6 +709,22 @@ async function run(theme) {
       await page.getByRole("button", { name: "New entry" }).click();
       await page.waitForTimeout(300);
       await shot(page, `entry-form-${theme}`);
+      await page.locator(".entry-form .combobox input").click();
+      await page.locator(".entry-form .combobox input").fill("বাজ");
+      await page.waitForTimeout(250);
+      await shot(page, `category-search-${theme}`);
+      await page.locator(".entry-form .combobox input").fill("ছাতা");
+      await page.waitForTimeout(250);
+      await shot(page, `category-create-${theme}`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(150);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+
+      // Edit mode reuses the same form with values prefilled.
+      await page.locator(".tx-row").first().getByRole("button", { name: /Edit/ }).click();
+      await page.waitForTimeout(350);
+      await shot(page, `entry-edit-${theme}`);
       await page.keyboard.press("Escape");
       await page.waitForTimeout(300);
 
