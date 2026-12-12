@@ -242,6 +242,43 @@ func TestKeychainMigrationIntegration(t *testing.T) {
 	}
 }
 
+func TestDeleteServerPersistsAcrossReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	secrets := newFakeSecrets()
+	svc := servers.NewWithSecrets(st.DB, secrets)
+	created, err := svc.Create(ctx, servers.Input{
+		Name: "DELETE-TEST", Host: "127.0.0.1", Port: 22,
+		Username: "test", AuthType: "password", Password: "throwaway",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Delete(ctx, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	list, err := servers.NewWithSecrets(reopened.DB, secrets).List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Errorf("server came back after reopen: %+v", list)
+	}
+}
+
 func TestServerValidationAndReorder(t *testing.T) {
 	svc, _, _, closeStore := newService(t)
 	defer closeStore()

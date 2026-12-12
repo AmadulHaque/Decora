@@ -167,6 +167,34 @@ func TestMonthlyPaymentAdvancesNextDue(t *testing.T) {
 	}
 }
 
+func TestPayBillWithoutCategoryAfterFallbackDeleted(t *testing.T) {
+	s, svc, cash := setup(t)
+	ctx := context.Background()
+	today := todayOnly()
+
+	if _, err := s.DB.Exec(`DELETE FROM categories WHERE id = 'cat-exp-other'`); err != nil {
+		t.Fatal(err)
+	}
+	bill, err := svc.Create(ctx, Input{
+		Name: "Uncategorised", Amount: 5000, AccountID: cash, Recurrence: "once",
+		DueDate: today.Format("2006-01-02"), ReminderDays: 3,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Pay(ctx, bill.ID); err != nil {
+		t.Fatalf("pay bill without category: %v", err)
+	}
+	var nullCategory int
+	if err := s.DB.QueryRow(`SELECT category_id IS NULL FROM transactions WHERE bill_id = ?`, bill.ID).
+		Scan(&nullCategory); err != nil {
+		t.Fatal(err)
+	}
+	if nullCategory != 1 {
+		t.Error("bill payment should store a NULL category when the bill has none")
+	}
+}
+
 func setup(t *testing.T) (*store.Store, *Service, string) {
 	t.Helper()
 	s, err := store.Open(filepath.Join(t.TempDir(), "test.db"))

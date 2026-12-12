@@ -227,6 +227,7 @@ export default function ServerQuickActions(props: { server?: ServerRecord }) {
       );
     } catch (e) {
       setError(errorMessage(e));
+      throw e;
     } finally {
       setRunning(null);
     }
@@ -237,7 +238,7 @@ export default function ServerQuickActions(props: { server?: ServerRecord }) {
       setPending(action);
       return;
     }
-    void execute(action);
+    void execute(action).catch(() => undefined);
   }
 
   return (
@@ -247,7 +248,6 @@ export default function ServerQuickActions(props: { server?: ServerRecord }) {
         Diagnostic actions are read-only; restart actions ask for confirmation first.
       </p>
       {error && <div className="form-error">{error}</div>}
-
       {GROUPS.map((group) => {
         const actions = ACTIONS.filter((action) => action.group === group);
         if (actions.length === 0) return null;

@@ -11,10 +11,11 @@ import type {
   ServerRecord,
 } from "../lib/types";
 import { Icon, Money } from "../components/ui";
+import ConfirmDialog from "../components/ConfirmDialog";
 import { SERVICE_META, type ServiceId } from "../lib/services";
+import { toast } from "../lib/toast";
 import ServerForm from "../components/ServerForm";
 import DatabaseForm from "../components/DatabaseForm";
-import ConfirmDialog from "../components/ConfirmDialog";
 
 const ENGINE_LABEL: Record<string, string> = {
   postgresql: "PostgreSQL",
@@ -65,6 +66,17 @@ export default function Home(props: {
   const [editingDatabase, setEditingDatabase] = useState<DatabaseRecord | undefined>();
   const [pendingServerDelete, setPendingServerDelete] = useState<ServerRecord | null>(null);
   const [pendingDatabaseDelete, setPendingDatabaseDelete] = useState<DatabaseRecord | null>(null);
+  const [hiddenServerIds, setHiddenServerIds] = useState<Set<string>>(new Set());
+  const [hiddenDatabaseIds, setHiddenDatabaseIds] = useState<Set<string>>(new Set());
+
+  const visibleServers = useMemo(
+    () => props.servers.filter((server) => !hiddenServerIds.has(server.id)),
+    [props.servers, hiddenServerIds],
+  );
+  const visibleDatabases = useMemo(
+    () => props.databases.filter((database) => !hiddenDatabaseIds.has(database.id)),
+    [props.databases, hiddenDatabaseIds],
+  );
 
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropRow, setDropRow] = useState<string | null>(null);
@@ -111,9 +123,9 @@ export default function Home(props: {
           </>
         );
       case "servers":
-        return `${props.servers.length} saved · Local terminal`;
+        return `${visibleServers.length} saved · Local terminal`;
       case "databases":
-        return `${props.databases.length} connections`;
+        return `${visibleDatabases.length} connections`;
       case "notes":
         return `${props.notes.length} pages`;
     }
@@ -144,7 +156,7 @@ export default function Home(props: {
 
   const groups = useMemo(() => {
     const q = serverFilter.trim().toLowerCase();
-    const filtered = props.servers.filter((s) =>
+    const filtered = visibleServers.filter((s) =>
       !q
         ? true
         : s.name.toLowerCase().includes(q) ||
@@ -166,18 +178,18 @@ export default function Home(props: {
       return a.localeCompare(b);
     });
     return entries;
-  }, [props.servers, serverFilter]);
+  }, [visibleServers, serverFilter]);
 
   const groupNames = useMemo(
-    () => [...new Set(props.servers.map((s) => s.groupName).filter(Boolean))] as string[],
-    [props.servers],
+    () => [...new Set(visibleServers.map((s) => s.groupName).filter(Boolean))] as string[],
+    [visibleServers],
   );
 
   const serversById = useMemo(() => {
     const map: Record<string, ServerRecord> = {};
-    for (const s of props.servers) map[s.id] = s;
+    for (const s of visibleServers) map[s.id] = s;
     return map;
-  }, [props.servers]);
+  }, [visibleServers]);
 
   async function dropOnRow(target: ServerRecord) {
     const dragged = draggingId ? serversById[draggingId] : undefined;
@@ -189,7 +201,7 @@ export default function Home(props: {
       if ((dragged.groupName ?? "") !== (target.groupName ?? "")) {
         await api.updateServer(dragged.id, serverInput(dragged, target.groupName ?? ""));
       }
-      const order = props.servers.filter((s) => s.id !== dragged.id);
+      const order = visibleServers.filter((s) => s.id !== dragged.id);
       const index = order.findIndex((s) => s.id === target.id);
       order.splice(Math.max(0, index), 0, dragged);
       await api.reorderServers(order.map((s) => s.id));
@@ -215,11 +227,15 @@ export default function Home(props: {
 
   async function deleteServer(server: ServerRecord) {
     await api.deleteServer(server.id);
+    setHiddenServerIds((prev) => new Set(prev).add(server.id));
+    toast(`Deleted “${server.name}” — saved connection removed`);
     props.onDataChanged();
   }
 
   async function deleteDatabase(db: DatabaseRecord) {
     await api.deleteDatabase(db.id);
+    setHiddenDatabaseIds((prev) => new Set(prev).add(db.id));
+    toast(`Deleted “${db.name}” — saved connection removed`);
     props.onDataChanged();
   }
 
@@ -376,7 +392,7 @@ export default function Home(props: {
                 </button>
                 <Icon name="server" size={15} />
                 Servers
-                <span className="home-section-count">{props.servers.length}</span>
+                <span className="home-section-count">{visibleServers.length}</span>
               </div>
               <div className="home-section-actions">
                 <div className="filter-search">
@@ -416,7 +432,7 @@ export default function Home(props: {
             </div>
 
             <div className="service-card">
-              {props.servers.length === 0 ? (
+              {visibleServers.length === 0 ? (
                 <div className="home-empty">
                   No servers yet. Add one to open SSH terminals, files and service status.
                 </div>
@@ -487,12 +503,17 @@ export default function Home(props: {
                           </div>
                         </div>
                         <div className="row-actions">
-                          <button className="btn small" onClick={() => props.onOpenServer(server)}>
+                          <button
+                            className="btn small"
+                            title={`Connect to ${server.name}`}
+                            onClick={() => props.onOpenServer(server)}
+                          >
                             Connect
                           </button>
                           <button
                             className="icon-button small"
                             title="Edit server"
+                            aria-label={`Edit ${server.name}`}
                             onClick={() => {
                               setEditingServer(server);
                               setServerFormOpen(true);
@@ -501,7 +522,7 @@ export default function Home(props: {
                             <Icon name="edit" size={14} />
                           </button>
                           <button
-                            className="icon-button small"
+                            className="icon-button small danger"
                             title="Delete server"
                             aria-label={`Delete ${server.name}`}
                             onClick={() => setPendingServerDelete(server)}
@@ -537,7 +558,7 @@ export default function Home(props: {
                 </button>
                 <Icon name="database" size={15} />
                 Databases
-                <span className="home-section-count">{props.databases.length}</span>
+                <span className="home-section-count">{visibleDatabases.length}</span>
               </div>
               <div className="home-section-actions">
                 <button
@@ -553,13 +574,13 @@ export default function Home(props: {
             </div>
 
             <div className="service-card">
-              {props.databases.length === 0 ? (
+              {visibleDatabases.length === 0 ? (
                 <div className="home-empty">
                   No database connections yet. PostgreSQL, MySQL/MariaDB and SQLite are
                   supported, direct or through a saved server.
                 </div>
               ) : (
-                props.databases.map((db) => {
+                visibleDatabases.map((db) => {
                   const via = db.serverId ? serversById[db.serverId] : undefined;
                   const meta =
                     db.engine === "sqlite"
@@ -578,12 +599,17 @@ export default function Home(props: {
                         </div>
                       </div>
                       <div className="row-actions">
-                        <button className="btn small" onClick={() => props.onOpenDatabase(db)}>
+                        <button
+                          className="btn small"
+                          title={`Connect to ${db.name}`}
+                          onClick={() => props.onOpenDatabase(db)}
+                        >
                           Connect
                         </button>
                         <button
                           className="icon-button small"
                           title="Edit database"
+                          aria-label={`Edit ${db.name}`}
                           onClick={() => {
                             setEditingDatabase(db);
                             setDatabaseFormOpen(true);
@@ -592,7 +618,7 @@ export default function Home(props: {
                           <Icon name="edit" size={14} />
                         </button>
                         <button
-                          className="icon-button small"
+                          className="icon-button small danger"
                           title="Delete database"
                           aria-label={`Delete ${db.name}`}
                           onClick={() => setPendingDatabaseDelete(db)}
@@ -662,6 +688,7 @@ export default function Home(props: {
                   ["dashboard", "dashboard", "Summary, cash flow and recent entries"],
                   ["transactions", "list", "Income and expense ledger"],
                   ["accounts", "wallet", "Balances and account details"],
+                  ["categories", "layers", "Expense, income and transfer categories"],
                 ] as [FinanceRoute, string, string][]
               ).map(([route, icon, hint]) => (
                 <div className="service-row" key={route}>
@@ -759,7 +786,7 @@ export default function Home(props: {
       {databaseFormOpen && (
         <DatabaseForm
           editing={editingDatabase}
-          servers={props.servers}
+          servers={visibleServers}
           onClose={() => setDatabaseFormOpen(false)}
           onSaved={() => {
             setDatabaseFormOpen(false);
@@ -770,15 +797,9 @@ export default function Home(props: {
       {pendingServerDelete && (
         <ConfirmDialog
           title="Delete server?"
-          message={
-            <>
-              <p>
-                Delete <strong>{pendingServerDelete.name}</strong>?
-              </p>
-              <p className="text-muted text-small">The saved connection is removed from Daystack.</p>
-            </>
-          }
-          confirmLabel="Delete"
+          message={`Delete “${pendingServerDelete.name}”? This removes the saved SSH connection. Nothing on the server itself is changed.`}
+          warning="This cannot be undone."
+          confirmLabel="Delete server"
           danger
           onConfirm={() => deleteServer(pendingServerDelete)}
           onClose={() => setPendingServerDelete(null)}
@@ -788,15 +809,9 @@ export default function Home(props: {
       {pendingDatabaseDelete && (
         <ConfirmDialog
           title="Delete database connection?"
-          message={
-            <>
-              <p>
-                Delete <strong>{pendingDatabaseDelete.name}</strong>?
-              </p>
-              <p className="text-muted text-small">The saved connection is removed from Daystack.</p>
-            </>
-          }
-          confirmLabel="Delete"
+          message={`Delete “${pendingDatabaseDelete.name}”? This removes the saved connection only; the database itself is not touched.`}
+          warning="This cannot be undone."
+          confirmLabel="Delete database"
           danger
           onConfirm={() => deleteDatabase(pendingDatabaseDelete)}
           onClose={() => setPendingDatabaseDelete(null)}

@@ -46,6 +46,11 @@ export interface Category {
   isSystem: boolean;
   isArchived: boolean;
   sortOrder: number;
+  transactionCount: number;
+  budgetCount: number;
+  billCount: number;
+  canDelete: boolean;
+  deleteBlockedReason?: string;
 }
 
 export type TransactionKind =
@@ -342,6 +347,7 @@ export type FinanceRoute =
   | "transactions"
   | "trash"
   | "accounts"
+  | "categories"
   | "loans"
   | "budgets"
   | "bills"

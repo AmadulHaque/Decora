@@ -84,6 +84,7 @@ function mockBackend({ theme, brandName }) {
     { id: "cat-freelance", name: "ফ্রিল্যান্সিং", kind: "income", icon: "laptop", color: "#0284c7", isSystem: true, isArchived: false, sortOrder: 3 },
     { id: "cat-tr", name: "নিজের অ্যাকাউন্টে স্থানান্তর", kind: "transfer", icon: "transfer", color: "#0f766e", isSystem: true, isArchived: false, sortOrder: 1 },
     { id: "cat-util", name: "বিদ্যুৎ / গ্যাস / পানি", kind: "expense", icon: "bolt", color: "#ca8a04", isSystem: true, isArchived: false, sortOrder: 5 },
+    { id: "cat-unused", name: "Unused category", kind: "expense", icon: "dots", color: "#64748b", isSystem: false, isArchived: false, sortOrder: 99 },
   ];
 
   const tx = (id, kind, amount, date, accountId, categoryId, note) => ({
@@ -171,8 +172,8 @@ function mockBackend({ theme, brandName }) {
   ];
 
   let loans = [
-    { id: "l1", personId: "p1", personName: "রফিক", direction: "receivable", principal: 500000, paid: 200000, remaining: 300000, status: "partial", date: "2026-11-05", accountId: "acc-cash", dueDate: "2026-12-20", note: "Lent for hospital bill", createdAt: now },
-    { id: "l2", personId: "p2", personName: "সুমি", direction: "payable", principal: 210000, paid: 0, remaining: 210000, status: "active", date: "2026-12-01", accountId: "acc-bkkash", note: "Borrowed for rent", createdAt: now },
+    { id: "l1", personId: "p1", personName: "রফিক", direction: "receivable", principal: 500000, paid: 200000, remaining: 300000, status: "partial", date: "2026-11-05", accountId: "acc-cash", dueDate: "2026-12-20", note: "Hospital bill", createdAt: now },
+    { id: "l2", personId: "p2", personName: "সুমি", direction: "payable", principal: 210000, paid: 0, remaining: 210000, status: "active", date: "2026-12-01", accountId: "acc-bkkash", note: "Rent", createdAt: now },
   ];
   loans[1].accountId = "acc-bkash";
 
@@ -190,19 +191,19 @@ function mockBackend({ theme, brandName }) {
     { id: "task-3", title: "Send rent receipt to landlord", done: true, sortOrder: 3, createdAt: now, updatedAt: now },
   ];
 
-  const servers = [
+  let servers = [
     { id: "srv-1", name: "Production VPS", host: "168.144.65.12", port: 22, username: "root", authType: "key", keyPath: "~/.ssh/id_ed25519", groupName: "Production", sortOrder: 1, hasSecret: true, createdAt: now, updatedAt: now },
     { id: "srv-2", name: "Staging", host: "10.0.0.24", port: 22, username: "deploy", authType: "password", groupName: "Production", sortOrder: 2, hasSecret: true, createdAt: now, updatedAt: now },
     { id: "srv-3", name: "Home NAS", host: "192.168.0.18", port: 22, username: "admin", authType: "key", groupName: "Home", sortOrder: 3, hasSecret: true, createdAt: now, updatedAt: now },
   ];
 
-  const databases = [
+  let databases = [
     { id: "db-1", name: "Prod PostgreSQL", engine: "postgresql", host: "127.0.0.1", port: 5432, username: "app", databaseName: "daystack", serverId: "srv-1", sortOrder: 1, hasSecret: true, createdAt: now, updatedAt: now },
     { id: "db-2", name: "Local SQLite", engine: "sqlite", host: "", port: 0, username: "", databaseName: "", filePath: "~/Projects/daystack/data.db", sortOrder: 2, hasSecret: false, createdAt: now, updatedAt: now },
     { id: "db-3", name: "MariaDB", engine: "mysql", host: "10.0.0.24", port: 3306, username: "root", databaseName: "analytics", serverId: "srv-2", sortOrder: 3, hasSecret: true, createdAt: now, updatedAt: now },
   ];
 
-  const notes = [
+  let notes = [
     { id: "note-1", title: "Runbook — production", icon: "server", preview: "Restart nginx, check certificates, tail the app log…", createdAt: now, updatedAt: now },
     { id: "note-2", title: "December budget notes", icon: "wallet", preview: "Keep groceries under ৳8,000. Rent is paid on the 2nd.", createdAt: now, updatedAt: now },
     { id: "note-3", title: "Reading list", icon: "notes", preview: "Designing Data-Intensive Applications — chapter 5", createdAt: now, updatedAt: now },
@@ -403,7 +404,26 @@ function mockBackend({ theme, brandName }) {
       accounts.filter((a) => includeArchived || !a.isArchived),
     GetAccounts: async (includeArchived) =>
       accounts.filter((a) => includeArchived || !a.isArchived),
-    GetCategories: async (kind) => categories.filter((c) => !kind || c.kind === kind),
+    GetCategories: async (kind) => categories
+      .filter((c) => !kind || c.kind === kind)
+      .map((c) => {
+        const transactionCount = transactions.filter((t) => t.categoryId === c.id).length;
+        const budgetCount = budgets.filter((b) => b.categoryId === c.id && b.isActive !== false).length;
+        const billCount = bills.filter((b) => b.categoryId === c.id && b.isActive !== false).length;
+        const usage = [
+          transactionCount ? `${transactionCount} transaction${transactionCount === 1 ? "" : "s"}` : "",
+          budgetCount ? `${budgetCount} budget${budgetCount === 1 ? "" : "s"}` : "",
+          billCount ? `${billCount} bill${billCount === 1 ? "" : "s"}` : "",
+        ].filter(Boolean);
+        return {
+          ...c,
+          transactionCount,
+          budgetCount,
+          billCount,
+          canDelete: usage.length === 0,
+          deleteBlockedReason: usage.length ? `${usage.join(", ")} — cannot delete` : undefined,
+        };
+      }),
     GetTransactions: async (filter = {}) => {
       let list = transactions.filter((t) => Boolean(t.deletedAt) === Boolean(filter.trash));
       if (filter.from) list = list.filter((t) => t.date >= filter.from);
@@ -485,6 +505,10 @@ function mockBackend({ theme, brandName }) {
       const created = { id: `cat-${categories.length + 1}`, ...input, color: input.color || "#64748b", isSystem: false, isArchived: false, sortOrder: 100 };
       categories.push(created);
       return created;
+    },
+    DeleteCategory: async (id) => {
+      const index = categories.findIndex((c) => c.id === id);
+      if (index >= 0) categories.splice(index, 1);
     },
     ArchiveCategory: async () => {},
 
@@ -569,14 +593,16 @@ function mockBackend({ theme, brandName }) {
       loans = loans.filter((l) => l.id !== id);
     },
 
-    GetServers: async () => servers,
+    GetServers: async () => servers.map((server) => ({ ...server })),
     CreateServer: async (input) => {
       const s = { ...servers[0], ...input, id: "srv-new", hasSecret: Boolean(input.password), createdAt: now, updatedAt: now };
       servers.push(s);
       return s;
     },
     UpdateServer: async (id, input) => ({ ...servers[0], ...input, id }),
-    DeleteServer: async () => {},
+    DeleteServer: async (id) => {
+      servers = servers.filter((server) => server.id !== id);
+    },
     ReorderServers: async () => {},
     ServerOverview: async () => overview,
     ServerProbe: async () => ({
@@ -634,10 +660,20 @@ function mockBackend({ theme, brandName }) {
     }),
     LocalExec: async (termId, command) => ({ output: command === "pwd" ? "~\n" : `ran: ${command}\n`, cwd: "~", exitCode: 0 }),
 
-    GetDatabases: async () => databases,
-    CreateDatabase: async (input) => ({ ...databases[0], ...input, id: "db-new", hasSecret: Boolean(input.password), createdAt: now, updatedAt: now }),
-    UpdateDatabase: async (id, input) => ({ ...databases[0], ...input, id }),
-    DeleteDatabase: async () => {},
+    GetDatabases: async () => databases.map((database) => ({ ...database })),
+    CreateDatabase: async (input) => {
+      const created = { ...databases[0], ...input, id: `db-${databases.length + 1}`, hasSecret: Boolean(input.password), createdAt: now, updatedAt: now };
+      databases.push(created);
+      return created;
+    },
+    UpdateDatabase: async (id, input) => {
+      const found = databases.find((database) => database.id === id);
+      if (found) Object.assign(found, input, { updatedAt: now });
+      return found;
+    },
+    DeleteDatabase: async (id) => {
+      databases = databases.filter((database) => database.id !== id);
+    },
     DatabaseConnect: async () => ({ engine: "postgresql", database: "daystack", schema: "public", databases: ["daystack", "postgres"], schemas: ["public", "audit"], tables }),
     GetDatabaseInfo: async () => ({ engine: "postgresql", database: "daystack", schema: "public", databases: ["daystack", "postgres"], schemas: ["public", "audit"], tables }),
     GetDatabaseSchemas: async (id, db) => (db === "postgres" ? ["public"] : ["public", "audit"]),
@@ -672,7 +708,7 @@ function mockBackend({ theme, brandName }) {
       return { columns: [], rows: [], rowsAffected: 1, message: "Query OK", durationMs: 4 };
     },
 
-    GetNotes: async () => notes,
+    GetNotes: async () => notes.map((note) => ({ ...note })),
     GetNote: async (id) => ({ id, title: notes.find((n) => n.id === id)?.title || "Untitled", content: noteContent[id] || "", createdAt: now, updatedAt: now }),
     CreateNote: async (title) => {
       const n = { id: "note-new", title: title || "Untitled", content: "", createdAt: now, updatedAt: now };
@@ -680,7 +716,9 @@ function mockBackend({ theme, brandName }) {
       return n;
     },
     UpdateNote: async (id, title, content) => ({ id, title, content, createdAt: now, updatedAt: now }),
-    DeleteNote: async () => {},
+    DeleteNote: async (id) => {
+      notes = notes.filter((note) => note.id !== id);
+    },
 
     // Settings modal helpers used in later phases.
     BackupNow: async () => ({ name: "Daystack-2026-12-10-120000-000.db", path: "/Users/me/Library/Application Support/Daystack/data/backups/Daystack-2026-12-10-120000-000.db", size: 48210, modTime: new Date().toISOString() }),
@@ -773,6 +811,84 @@ async function run(theme) {
   if (STOP_AFTER_HOME) {
     await context.close();
     return;
+  }
+
+  // Create a throwaway server through the UI, verify row/button affordances,
+  // cancel once, then delete it for real. Existing mock servers stay intact.
+  await page.getByRole("button", { name: "Add server" }).click();
+  await page.waitForTimeout(200);
+  {
+    const form = page.locator("#server-form");
+    await form.getByLabel("Name", { exact: true }).fill("DELETE-TEST");
+    await form.getByLabel("Group", { exact: true }).fill("Test");
+    await form.getByLabel("Host", { exact: true }).fill("127.0.0.1");
+    await form.getByLabel("Username", { exact: true }).fill("test");
+    await page.locator(".modal-footer").getByRole("button", { name: "Add server" }).click();
+  }
+  const throwaway = page.locator(".service-row").filter({ hasText: "DELETE-TEST" });
+  await throwaway.waitFor({ state: "visible", timeout: 5000 });
+  await throwaway.scrollIntoViewIfNeeded();
+  await throwaway.screenshot({ path: join(OUT, `server-row-rest-${theme}.png`) });
+  await throwaway.getByRole("button", { name: "Connect", exact: true }).hover();
+  await page.waitForTimeout(200);
+  await throwaway.screenshot({ path: join(OUT, `server-row-connect-hover-${theme}.png`) });
+  await throwaway.getByRole("button", { name: "Delete DELETE-TEST" }).hover();
+  await page.waitForTimeout(200);
+  await throwaway.screenshot({ path: join(OUT, `server-row-delete-hover-${theme}.png`) });
+
+  await throwaway.getByRole("button", { name: "Delete DELETE-TEST" }).click();
+  await page.waitForTimeout(300);
+  await shot(page, `server-delete-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel" }).click();
+  await page.waitForTimeout(300);
+  if ((await page.locator(".service-row").filter({ hasText: "DELETE-TEST" }).count()) !== 1) {
+    throw new Error("Cancel removed the server row");
+  }
+
+  await throwaway.getByRole("button", { name: "Delete DELETE-TEST" }).click();
+  await page.waitForTimeout(300);
+  await page.locator(".modal-footer").getByRole("button", { name: "Delete server" }).click();
+  await page.waitForTimeout(600);
+  await shot(page, `server-list-after-delete-${theme}`);
+  if ((await page.locator(".service-row").filter({ hasText: "DELETE-TEST" }).count()) !== 0) {
+    throw new Error("Server row still present after delete");
+  }
+  const deleteToast = page.locator(".toast-close").first();
+  if (await deleteToast.count()) {
+    await deleteToast.click();
+    await page.waitForTimeout(200);
+  }
+
+  // Same delete contract for a throwaway database.
+  await page.locator(".scroll-page").evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await page.getByRole("button", { name: "Add database" }).click();
+  await page.waitForTimeout(400);
+  {
+    const form = page.locator("#database-form");
+    await form.getByLabel("Name", { exact: true }).fill("DELETE-DB-TEST");
+    await form.locator("select").first().selectOption("sqlite");
+    await form.getByLabel("Database file path", { exact: true }).fill("/tmp/delete-test.db");
+    await page.locator(".modal-footer").getByRole("button", { name: "Add database" }).click();
+  }
+  const throwawayDb = page.locator(".service-row").filter({ hasText: "DELETE-DB-TEST" });
+  await throwawayDb.waitFor({ state: "visible", timeout: 5000 });
+  await throwawayDb.getByRole("button", { name: "Delete DELETE-DB-TEST" }).click();
+  await page.waitForTimeout(300);
+  await shot(page, `database-delete-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Delete database" }).click();
+  await page.waitForTimeout(600);
+  if ((await page.locator(".service-row").filter({ hasText: "DELETE-DB-TEST" }).count()) !== 0) {
+    throw new Error("Database row still present after delete");
+  }
+  await page.locator(".scroll-page").evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  const dbToast = page.locator(".toast-close").first();
+  if (await dbToast.count()) {
+    await dbToast.click();
+    await page.waitForTimeout(200);
   }
 
   // Service toggles: Home only shows enabled services; Finance must remain on.
@@ -1014,7 +1130,8 @@ async function run(theme) {
     ["Transactions", "finance-transactions"],
     ["Trash", "finance-trash"],
     ["Accounts", "finance-accounts"],
-    ["Loans", "finance-loans"],
+    ["Categories", "finance-categories"],
+    ["Given & taken", "finance-loans"],
     ["Budgets", "finance-budgets"],
     ["Bills", "finance-bills"],
     ["Goals", "finance-goals"],
@@ -1085,14 +1202,82 @@ async function run(theme) {
       await page.waitForTimeout(300);
     }
 
-    if (label === "Loans") {
-      await page.getByRole("button", { name: "New loan" }).click();
+    if (label === "Categories") {
+      const rows = page.locator(".category-list-row");
+      const rowCount = await rows.count();
+      if (rowCount === 0) throw new Error("categories page has no rows");
+      for (let i = 0; i < rowCount; i += 1) {
+        const row = rows.nth(i);
+        const box = await row.boundingBox();
+        const main = await row.locator(".category-list-main").boundingBox();
+        const side = await row.locator(".category-list-side").boundingBox();
+        if (!box || !main || !side) throw new Error("category row has no layout box");
+        if (main.x > box.x + 60) {
+          throw new Error(`category name is not left-aligned in row ${i}`);
+        }
+        if (side.x < box.x + box.width / 2) {
+          throw new Error(`category actions are not right-aligned in row ${i}`);
+        }
+        if (side.x + side.width > box.x + box.width + 1) {
+          throw new Error(`category actions overflow the row ${i}`);
+        }
+        if (box.height > 56) {
+          throw new Error(`category row ${i} is too tall: ${box.height}px`);
+        }
+        const overflow = await row.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+        if (overflow) throw new Error(`category row ${i} overflows horizontally`);
+      }
+      if ((await page.locator(".category-reason").count()) === 0) {
+        throw new Error("categories page has no disabled delete reason");
+      }
+      const unused = page.locator(".category-list-row").filter({ hasText: "Unused category" });
+      if (await unused.getByRole("button", { name: /Delete/ }).isDisabled()) {
+        throw new Error("unused category delete should be enabled");
+      }
+      await page.getByRole("button", { name: "New category" }).click();
+      await page.waitForTimeout(250);
+      await shot(page, `category-new-${theme}`);
+      await page.locator(".modal-footer").getByRole("button", { name: "Cancel" }).click();
+      await page.waitForTimeout(200);
+      await unused.getByRole("button", { name: /Delete/ }).click();
+      await page.waitForTimeout(250);
+      await shot(page, `category-delete-confirm-${theme}`);
+      await page.locator(".modal-footer").getByRole("button", { name: "Delete", exact: true }).click();
+      await page.waitForTimeout(400);
+      if ((await page.locator(".category-list-row").filter({ hasText: "Unused category" }).count()) !== 0) {
+        throw new Error("unused category remained after delete");
+      }
+      await shot(page, `finance-categories-deleted-${theme}`);
+    }
+
+    if (label === "Given & taken") {
+      const loanText = await page.locator(".finance-main").innerText();
+      for (const old of ["Owed to me", "I owe", "I lent", "I borrowed", "Repayment"]) {
+        if (loanText.includes(old)) {
+          throw new Error(`old loan wording still visible: ${old}`);
+        }
+      }
+      if (!loanText.includes("Money I will get back") || !loanText.includes("Money I have to pay back")) {
+        throw new Error("new loan totals are missing");
+      }
+      if (!loanText.includes("will pay me")) {
+        throw new Error("per-person receivable wording is missing");
+      }
+      await page.getByRole("button", { name: "New record" }).click();
       await page.waitForTimeout(300);
+      const formText = await page.locator('[role="dialog"]').innerText();
+      if (!formText.includes("I gave money") || !formText.includes("I took money")) {
+        throw new Error("loan form direction labels are missing");
+      }
       await shot(page, `loan-form-${theme}`);
       await page.keyboard.press("Escape");
+      await page.waitForTimeout(250);
+      await page.locator(".loan-card").first().getByRole("button", { name: /Record money back/ }).click();
       await page.waitForTimeout(300);
-      await page.locator(".loan-card").first().getByRole("button", { name: "Add repayment" }).click();
-      await page.waitForTimeout(400);
+      const repayText = await page.locator('[role="dialog"]').innerText();
+      if (!repayText.includes("Got money back?")) {
+        throw new Error("receivable payment wording is missing");
+      }
       await shot(page, `loan-repay-${theme}`);
       await page.keyboard.press("Escape");
       await page.waitForTimeout(300);

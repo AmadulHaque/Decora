@@ -5,6 +5,7 @@ import Dashboard from "./Dashboard";
 import Transactions from "./Transactions";
 import Trash from "./Trash";
 import Accounts from "./Accounts";
+import Categories from "./Categories";
 import Loans from "./Loans";
 import Budgets from "./Budgets";
 import Bills from "./Bills";
@@ -16,6 +17,7 @@ const ITEMS: { id: FinanceRoute; icon: string }[] = [
   { id: "dashboard", icon: "dashboard" },
   { id: "transactions", icon: "list" },
   { id: "accounts", icon: "wallet" },
+  { id: "categories", icon: "layers" },
   { id: "loans", icon: "users" },
   { id: "budgets", icon: "chart" },
   { id: "bills", icon: "receipt" },
@@ -111,6 +113,13 @@ export default function FinanceTab(props: {
                 onChanged={props.onChanged}
                 onTransfer={() => props.onNewTransaction("transfer")}
                 onOpenAccount={props.onOpenAccount}
+              />
+            )}
+            {props.route === "categories" && (
+              <Categories
+                i18n={props.i18n}
+                refreshKey={props.refreshKey}
+                onChanged={props.onChanged}
               />
             )}
             {props.route === "loans" && (

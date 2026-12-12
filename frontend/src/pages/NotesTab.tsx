@@ -6,6 +6,7 @@ import { formatDate } from "../lib/money";
 import type { Note, NoteMeta } from "../lib/types";
 import { EmptyState, Icon, Spinner } from "../components/ui";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { toast } from "../lib/toast";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -113,6 +114,7 @@ export default function NotesTab(props: {
   async function deleteNote() {
     if (!note) return;
     await api.deleteNote(note.id);
+    toast(`Deleted “${note.title || "Untitled"}”`);
     props.onDataChanged();
     props.onSelect("");
     setDeleteOpen(false);
@@ -243,7 +245,12 @@ export default function NotesTab(props: {
                   Preview
                 </button>
               </div>
-              <button className="icon-button" title="Delete page" onClick={() => setDeleteOpen(true)}>
+              <button
+                className="icon-button"
+                title="Delete page"
+                aria-label={`Delete ${note.title || "Untitled"}`}
+                onClick={() => setDeleteOpen(true)}
+              >
                 <Icon name="trash" size={15} />
               </button>
             </div>
@@ -319,19 +326,13 @@ export default function NotesTab(props: {
           </>
         )}
       </div>
+
       {deleteOpen && note && (
         <ConfirmDialog
-          title="Delete page?"
-          message={
-            <>
-              <p>
-                Delete <strong>{note.title || "Untitled"}</strong>?
-              </p>
-              <p className="text-muted text-small">This page will be removed.</p>
-            </>
-          }
+          title="Delete this page?"
+          message={`Delete “${note.title || "Untitled"}”? The page is removed from this device.`}
           warning="This cannot be undone."
-          confirmLabel="Delete"
+          confirmLabel="Delete page"
           danger
           onConfirm={deleteNote}
           onClose={() => setDeleteOpen(false)}
