@@ -1,321 +1,265 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
-import type { ServerRecord } from "../../lib/types";
-import { Icon, Spinner } from "../../components/ui";
+import { toast } from "../../lib/toast";
+import type {
+  QuickActionResult,
+  QuickActionsStatus,
+  ServerRecord,
+} from "../../lib/types";
+import { Icon } from "../../components/ui";
 import ConfirmDialog from "../../components/ConfirmDialog";
+import { QuickActionDialog } from "./QuickActionDialogs";
+import type { QuickDialogKind, QuickRun } from "./QuickActionDialogs";
 
-interface Action {
-  label: string;
-  hint: string;
-  icon: string;
-  group: string;
-  command: string;
-  confirm?: boolean;
-  danger?: boolean;
+interface ToggleSpec {
+  action: string;
+  title: string;
+  message: (nextEnabled: boolean) => string;
+  warning?: string;
+  dangerWhenDisabling?: boolean;
 }
 
-const GROUPS = ["Updates & restarts", "Security", "Performance", "Disk space", "General"];
+interface RowSpec {
+  id: string;
+  label: string;
+  icon: string;
+  button?: string;
+  dialog?: QuickDialogKind;
+  toggle?: ToggleSpec;
+}
 
-const ACTIONS: Action[] = [
+interface GroupSpec {
+  title: string;
+  rows: RowSpec[];
+}
+
+const GROUPS: GroupSpec[] = [
   {
-    label: "Check updates",
-    hint: "Pending package updates",
-    icon: "refresh",
-    group: "Updates & restarts",
-    command:
-      "apt list --upgradable 2>/dev/null || dnf check-update 2>/dev/null || yum check-update 2>/dev/null || apk version -l '<' 2>/dev/null || echo 'Package manager not detected'",
+    title: "Updates & restarts",
+    rows: [
+      { id: "updates", label: "Package updates", icon: "package", button: "Review", dialog: "updates" },
+      {
+        id: "auto_updates",
+        label: "Automatic updates",
+        icon: "shield",
+        toggle: {
+          action: "auto_updates",
+          title: "Automatic updates",
+          message: (nextEnabled) =>
+            nextEnabled
+              ? "Security updates will install daily in the background."
+              : "Security updates will have to be installed manually.",
+        },
+      },
+      { id: "services", label: "Service restarts", icon: "refresh", button: "Restart…", dialog: "services" },
+      { id: "power", label: "Power", icon: "power", button: "Reboot…", dialog: "power" },
+    ],
   },
   {
-    label: "Failed services",
-    hint: "systemctl --failed",
-    icon: "warning",
-    group: "Updates & restarts",
-    command: "systemctl --failed --no-pager",
+    title: "Security",
+    rows: [
+      {
+        id: "firewall",
+        label: "Firewall",
+        icon: "shield",
+        toggle: {
+          action: "firewall",
+          title: "Firewall",
+          message: (nextEnabled) =>
+            nextEnabled
+              ? "Turn the firewall back on? Only allowed ports will be reachable."
+              : "Turn the firewall off? Every port will be reachable from the network.",
+          warning: "Turning the firewall off exposes every listening service to the internet.",
+          dangerWhenDisabling: true,
+        },
+      },
+      { id: "ssh_login", label: "SSH login", icon: "key", button: "Change", dialog: "ssh_login" },
+      { id: "ssh_port", label: "SSH port", icon: "network", button: "Change", dialog: "ssh_port" },
+      { id: "fail2ban", label: "Fail2ban", icon: "lock", button: "Manage", dialog: "fail2ban" },
+      { id: "malware", label: "Malware scan", icon: "activity", button: "Scan now", dialog: "malware" },
+      {
+        id: "ping",
+        label: "Ping replies",
+        icon: "globe",
+        toggle: {
+          action: "ping",
+          title: "Ping replies",
+          message: (nextEnabled) =>
+            nextEnabled
+              ? "The server will answer ICMP echo requests again."
+              : "The server will ignore ICMP echo requests and look offline to ping and network scans.",
+        },
+      },
+    ],
   },
   {
-    label: "Kernel and uptime",
-    hint: "uname -r; uptime",
-    icon: "activity",
-    group: "Updates & restarts",
-    command: "uname -r; uptime",
+    title: "Performance",
+    rows: [
+      { id: "swap", label: "Swap", icon: "cpu", button: "Configure", dialog: "swap" },
+      {
+        id: "oom",
+        label: "Out-of-memory guard",
+        icon: "activity",
+        toggle: {
+          action: "oom",
+          title: "Out-of-memory guard",
+          message: (nextEnabled) =>
+            nextEnabled
+              ? "systemd-oomd will kill the worst memory cgroup before the server freezes."
+              : "Without the guard the server can freeze when memory runs out.",
+        },
+      },
+      {
+        id: "network",
+        label: "Network speed",
+        icon: "network",
+        toggle: {
+          action: "network",
+          title: "Network speed",
+          message: (nextEnabled) =>
+            nextEnabled
+              ? "Enable BBR and the fq queue discipline for faster long-distance transfers?"
+              : "Restore the standard cubic congestion control?",
+        },
+      },
+      { id: "open_files", label: "Open files limit", icon: "file", button: "Change", dialog: "open_files" },
+      { id: "file_watch", label: "File watch limit", icon: "eye", button: "Change", dialog: "file_watch" },
+    ],
   },
   {
-    label: "Restart nginx",
-    hint: "nginx -t && restart",
-    icon: "refresh",
-    group: "Updates & restarts",
-    command: "nginx -t && systemctl restart nginx",
-    confirm: true,
-    danger: true,
+    title: "Disk space",
+    rows: [
+      { id: "cleanup", label: "Disk cleanup", icon: "trash", button: "Scan…", dialog: "cleanup" },
+      { id: "log_size", label: "Log size limit", icon: "file", button: "Change", dialog: "log_size" },
+    ],
   },
   {
-    label: "Firewall status",
-    hint: "ufw / firewalld / nft",
-    icon: "shield",
-    group: "Security",
-    command:
-      "ufw status verbose 2>/dev/null || firewall-cmd --state 2>/dev/null || nft list ruleset 2>/dev/null | head -120 || iptables -S 2>/dev/null | head -120",
-  },
-  {
-    label: "SSH auth log",
-    hint: "Recent login attempts",
-    icon: "key",
-    group: "Security",
-    command:
-      "journalctl -u ssh --no-pager -n 40 2>/dev/null || journalctl -u sshd --no-pager -n 40 2>/dev/null || tail -n 40 /var/log/auth.log 2>/dev/null",
-  },
-  {
-    label: "Fail2ban",
-    hint: "Jail and ban status",
-    icon: "lock",
-    group: "Security",
-    command: "fail2ban-client status 2>/dev/null || echo 'fail2ban is not installed'",
-  },
-  {
-    label: "Listening ports",
-    hint: "ss -tulpn",
-    icon: "network",
-    group: "Security",
-    command: "ss -tulpn 2>/dev/null || netstat -tulpn 2>/dev/null",
-  },
-  {
-    label: "Ping Cloudflare",
-    hint: "3 packets to 1.1.1.1",
-    icon: "globe",
-    group: "Security",
-    command: "ping -c 3 -W 2 1.1.1.1 2>/dev/null || ping -c 3 1.1.1.1",
-  },
-  {
-    label: "ClamAV status",
-    hint: "Installation and version",
-    icon: "shield",
-    group: "Security",
-    command: "command -v clamscan >/dev/null 2>&1 && clamscan --version || echo 'ClamAV is not installed'",
-  },
-  {
-    label: "Swap",
-    hint: "Devices and usage",
-    icon: "cpu",
-    group: "Performance",
-    command: "swapon --show 2>/dev/null; free -h 2>/dev/null",
-  },
-  {
-    label: "OOM guard",
-    hint: "Overcommit and recent kills",
-    icon: "activity",
-    group: "Performance",
-    command: "sysctl vm.overcommit_memory 2>/dev/null; dmesg 2>/dev/null | grep -i 'killed process' | tail -20",
-  },
-  {
-    label: "TCP BBR",
-    hint: "Congestion control",
-    icon: "network",
-    group: "Performance",
-    command: "sysctl net.ipv4.tcp_congestion_control net.core.default_qdisc 2>/dev/null",
-  },
-  {
-    label: "Open files",
-    hint: "Limits and global file count",
-    icon: "file",
-    group: "Performance",
-    command: "ulimit -n; cat /proc/sys/fs/file-nr 2>/dev/null",
-  },
-  {
-    label: "File watch",
-    hint: "inotify limits",
-    icon: "eye",
-    group: "Performance",
-    command: "sysctl fs.inotify.max_user_watches fs.inotify.max_user_instances 2>/dev/null",
-  },
-  {
-    label: "Disk usage",
-    hint: "df -h",
-    icon: "disk",
-    group: "Disk space",
-    command: "df -h",
-  },
-  {
-    label: "Largest directories",
-    hint: "Top-level usage on /",
-    icon: "folder",
-    group: "Disk space",
-    command: "du -xhd1 / 2>/dev/null | sort -h | tail -12",
-  },
-  {
-    label: "Journal size",
-    hint: "journalctl --disk-usage",
-    icon: "file",
-    group: "Disk space",
-    command: "journalctl --disk-usage 2>/dev/null || echo 'journalctl not available'",
-  },
-  {
-    label: "Inode usage",
-    hint: "df -i",
-    icon: "layers",
-    group: "Disk space",
-    command: "df -i -h 2>/dev/null",
-  },
-  {
-    label: "System info",
-    hint: "hostnamectl / uname",
-    icon: "info",
-    group: "General",
-    command: "hostnamectl 2>/dev/null || uname -a",
-  },
-  {
-    label: "Hostname",
-    hint: "Static hostname",
-    icon: "server",
-    group: "General",
-    command: "hostname; hostnamectl --static 2>/dev/null",
-  },
-  {
-    label: "Time zone",
-    hint: "timedatectl / date",
-    icon: "clock",
-    group: "General",
-    command: "timedatectl 2>/dev/null || date",
-  },
-  {
-    label: "Login message",
-    hint: "/etc/motd",
-    icon: "file",
-    group: "General",
-    command: "cat /etc/motd 2>/dev/null | head -40",
-  },
-  {
-    label: "Memory",
-    hint: "free -h",
-    icon: "cpu",
-    group: "General",
-    command: "free -h 2>/dev/null || vm_stat",
+    title: "General",
+    rows: [
+      { id: "hostname", label: "Hostname", icon: "server", button: "Change", dialog: "hostname" },
+      { id: "timezone", label: "Time zone", icon: "clock", button: "Change", dialog: "timezone" },
+      {
+        id: "ntp",
+        label: "Clock sync",
+        icon: "refresh",
+        toggle: {
+          action: "ntp",
+          title: "Clock sync",
+          message: (nextEnabled) =>
+            nextEnabled
+              ? "Enable automatic NTP synchronization?"
+              : "Disable automatic NTP synchronization?",
+        },
+      },
+    ],
   },
 ];
 
-interface LogEntry {
-  id: string;
-  label: string;
-  command: string;
-  output: string;
-  exitCode: number;
-}
-
 export default function ServerQuickActions(props: { server?: ServerRecord }) {
-  const [running, setRunning] = useState<string | null>(null);
-  const [log, setLog] = useState<LogEntry[]>([]);
+  const [status, setStatus] = useState<QuickActionsStatus | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [pending, setPending] = useState<Action | null>(null);
+  const [dialog, setDialog] = useState<QuickDialogKind | null>(null);
+  const [confirm, setConfirm] = useState<RowSpec | null>(null);
+  const serverId = props.server?.id ?? "";
 
-  async function execute(action: Action) {
-    setRunning(action.label);
+  const load = useCallback(async () => {
+    setLoading(true);
     setError("");
     try {
-      const result = props.server
-        ? await api.serverExec(props.server.id, action.command)
-        : await api.localExec("quick-actions", action.command);
-      setLog((prev) =>
-        [
-          {
-            id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-            label: action.label,
-            command: action.command,
-            output: result.output,
-            exitCode: result.exitCode,
-          },
-          ...prev,
-        ].slice(0, 6),
-      );
+      setStatus(await api.quickActionsStatus(serverId));
     } catch (e) {
       setError(errorMessage(e));
-      throw e;
     } finally {
-      setRunning(null);
+      setLoading(false);
     }
-  }
+  }, [serverId]);
 
-  function run(action: Action) {
-    if (action.confirm) {
-      setPending(action);
-      return;
-    }
-    void execute(action).catch(() => undefined);
-  }
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const run: QuickRun = useCallback(
+    async (action: string, params: Record<string, string> = {}): Promise<QuickActionResult> => {
+      const result = await api.quickAction(serverId, action, params);
+      toast(result.message || "Done");
+      await load();
+      return result;
+    },
+    [serverId, load],
+  );
+
+  const confirmState = confirm ? status?.actions[confirm.id] : undefined;
+  const confirmNext = !confirmState?.enabled;
 
   return (
     <>
-      <p className="text-faint text-small" style={{ marginBottom: 12 }}>
-        These run real commands {props.server ? "over SSH on this server" : "on this computer"}.
-        Diagnostic actions are read-only; restart actions ask for confirmation first.
-      </p>
-      {error && <div className="form-error">{error}</div>}
-      {GROUPS.map((group) => {
-        const actions = ACTIONS.filter((action) => action.group === group);
-        if (actions.length === 0) return null;
-        return (
-          <section className="quick-group" key={group}>
-            <div className="quick-group-title">{group}</div>
-            <div className="action-grid">
-              {actions.map((action) => (
-                <button
-                  key={action.label}
-                  className="action-card"
-                  onClick={() => run(action)}
-                  disabled={running !== null}
-                >
-                  {running === action.label ? (
-                    <Spinner size={14} />
-                  ) : (
-                    <Icon name={action.icon} size={15} />
-                  )}
-                  <span>
-                    <span className="row-title">{action.label}</span>
-                    <span className="row-meta mono">{action.hint}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-        );
-      })}
-
-      {log.length > 0 && (
-        <div className="section-gap">
-          <div className="panel-title">Results</div>
-          {log.map((entry) => (
-            <div className="card" key={entry.id} style={{ marginBottom: 10 }}>
-              <div className="card-head">
-                <div className="mono text-small">
-                  $ {entry.command}
-                  {entry.exitCode !== 0 && (
-                    <span className="amount-negative"> · exit {entry.exitCode}</span>
-                  )}
-                </div>
-                <span className="badge">{entry.label}</span>
-              </div>
-              <pre className="code-block">{entry.output.trim() || "No output."}</pre>
-            </div>
-          ))}
+      {error && (
+        <div className="form-error" style={{ marginBottom: 12 }}>
+          {error}
         </div>
       )}
 
-      {pending && (
+      <div className="qa-groups">
+        {GROUPS.map((group) => (
+          <section className="qa-group" key={group.title}>
+            <div className="qa-group-head">{group.title}</div>
+            <div className="qa-group-body">
+              {group.rows.map((row) => {
+                const state = status?.actions[row.id];
+                const value = state?.value ?? (loading ? "Checking…" : "Unavailable");
+                const button = row.button ?? (state?.enabled ? "Turn off" : "Turn on");
+                return (
+                  <div className="qa-row" key={row.id}>
+                    <span className="qa-icon">
+                      <Icon name={row.icon} size={16} />
+                    </span>
+                    <div className="qa-label">{row.label}</div>
+                    <div className="qa-readout">
+                      <span className="qa-value">{value}</span>
+                      <span className="qa-detail">{state?.detail ?? ""}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn secondary small qa-button"
+                      disabled={loading || !state?.available}
+                      onClick={() => {
+                        if (row.toggle) setConfirm(row);
+                        else if (row.dialog) setDialog(row.dialog);
+                      }}
+                    >
+                      {button}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        ))}
+      </div>
+
+      {dialog && status && (
+        <QuickActionDialog
+          kind={dialog}
+          status={status}
+          run={run}
+          onClose={() => setDialog(null)}
+        />
+      )}
+
+      {confirm?.toggle && (
         <ConfirmDialog
-          title="Run quick action?"
+          title={confirm.toggle.title}
           message={
-            <>
-              <p>{pending.label}</p>
-              <pre className="code-block">{pending.command}</pre>
-            </>
+            <p>{confirm.toggle.message(confirmNext)}</p>
           }
-          warning={
-            pending.danger
-              ? "This changes the running server. Make sure you are not working on production without a backup."
-              : undefined
-          }
-          confirmLabel="Run action"
-          danger={pending.danger}
-          onConfirm={() => execute(pending)}
-          onClose={() => setPending(null)}
+          warning={confirmNext ? undefined : confirm.toggle.warning}
+          confirmLabel={confirmNext ? "Turn on" : "Turn off"}
+          danger={Boolean(confirm.toggle.dangerWhenDisabling && !confirmNext)}
+          onConfirm={async () => {
+            await run(confirm.toggle!.action, { enabled: confirmNext ? "1" : "0" });
+          }}
+          onClose={() => setConfirm(null)}
         />
       )}
     </>

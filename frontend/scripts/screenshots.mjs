@@ -627,6 +627,62 @@ function mockBackend({ theme, brandName }) {
       return outputs[section] || `No ${section} data in the mock backend.`;
     },
     ServerExec: async (id, command) => ({ output: `$ ${command}\n(real output would appear here)\n`, cwd: "~", exitCode: 0 }),
+    QuickActionsStatus: async () => ({
+      actions: {
+        updates: { value: "18 pending", detail: "5 security updates", tone: "warn", enabled: false, available: true },
+        auto_updates: { value: "On", detail: "Security updates install daily", tone: "", enabled: true, available: true },
+        services: { value: "None needed", detail: "Services run the latest installed code", tone: "", enabled: false, available: true },
+        power: { value: "Running", detail: "Reboot or shut down", tone: "ok", enabled: true, available: true },
+        firewall: { value: "On (UFW)", detail: "Only allowed ports are reachable", tone: "", enabled: true, available: true },
+        ssh_login: { value: "Root login allowed", detail: "Password logins allowed", tone: "warn", enabled: true, available: true },
+        ssh_port: { value: "22", detail: "sshd listens on this port", tone: "", enabled: false, available: true },
+        fail2ban: { value: "Active", detail: "0 IPs banned", tone: "ok", enabled: true, available: true },
+        malware: { value: "Never scanned", detail: "Installs rkhunter on the first scan", tone: "", enabled: false, available: true },
+        ping: { value: "On", detail: "Visible to ping and network scans", tone: "", enabled: true, available: true },
+        swap: { value: "2.0 GB", detail: "Swappiness 60", tone: "", enabled: true, available: true },
+        oom: { value: "Off", detail: "The server can freeze when memory runs out", tone: "", enabled: false, available: true },
+        network: { value: "Standard (cubic)", detail: "Enable BBR for faster transfers", tone: "", enabled: false, available: true },
+        open_files: { value: "1,024 per process", detail: "Low for busy web and database servers", tone: "", enabled: false, available: true },
+        file_watch: { value: "61,287", detail: "For dev servers, sync and backup tools", tone: "", enabled: false, available: true },
+        cleanup: { value: "Caches, logs, old packages", detail: "Shows sizes before deleting", tone: "", enabled: false, available: true },
+        log_size: { value: "Default", detail: "135.6 MB used, up to 10.0 GB of the disk", tone: "", enabled: false, available: true },
+        hostname: { value: "my-server", detail: "System hostname", tone: "", enabled: false, available: true },
+        timezone: { value: "Etc/UTC", detail: "System time zone", tone: "", enabled: false, available: true },
+        ntp: { value: "On", detail: "Clock is synchronized automatically", tone: "", enabled: true, available: true },
+      },
+      details: {
+        updates: [
+          { name: "linux-image-generic", current: "6.8.0-45.46", candidate: "6.8.0-49.53", security: true },
+          { name: "openssl", current: "3.0.13-0ubuntu3.4", candidate: "3.0.13-0ubuntu3.5", security: true },
+          { name: "curl", current: "8.5.0-2ubuntu10.4", candidate: "8.5.0-2ubuntu10.5", security: false },
+          { name: "containerd.io", current: "1.7.22-1", candidate: "1.7.24-1", security: false },
+        ],
+        failedServices: [],
+        fail2banJails: [{ name: "sshd", banned: 0, total: 12 }],
+        cleanup: [
+          { key: "cache", label: "Package cache", detail: "Downloaded package files; re-downloaded if needed", bytes: 293912576, human: "280.3 MB", count: 0 },
+          { key: "unused", label: "Unused packages & old kernels", detail: "apt-get autoremove --purge", bytes: 0, human: "0 pkg", count: 0 },
+          { key: "journal", label: "System journal", detail: "Shrink to the newest 200 MB", bytes: 167772160, human: "160.0 MB", count: 0 },
+          { key: "rotated", label: "Rotated log files", detail: "Old compressed / numbered logs in /var/log", bytes: 13421772, human: "12.8 MB", count: 0 },
+          { key: "temp", label: "Old temporary files", detail: "Files in /tmp and /var/tmp not used for 7 days", bytes: 0, human: "0 B", count: 0 },
+          { key: "crash", label: "Crash reports", detail: "/var/crash", bytes: 0, human: "0 B", count: 0 },
+        ],
+        rootFree: "88.6 GB",
+        swapSizeMb: 2048,
+        swappiness: 60,
+        openFiles: 1024,
+        fileWatches: 61287,
+        journalMaxUse: "",
+        hostname: "my-server",
+        timezone: "Etc/UTC",
+        sshPort: 22,
+        permitRootLogin: true,
+        passwordAuth: true,
+        packageManager: "apt",
+        firewallBackend: "ufw",
+      },
+    }),
+    QuickAction: async () => ({ output: "done", message: "Done", exitCode: 0 }),
     TerminalRun: async (id, termId, command) => ({ output: command === "pwd" ? "/root\n" : `ran: ${command}\n`, cwd: "/root", exitCode: 0 }),
     ServerFiles: async () => [
       { name: "etc", path: "/etc", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x", modeOctal: "0755", owner: "root", group: "root" },
@@ -1020,21 +1076,26 @@ async function run(theme) {
   await page.keyboard.press("Escape");
 
   await serverNav.getByRole("button", { name: "Quick actions" }).click();
-  await page.waitForTimeout(200);
-  if ((await page.locator(".quick-group").count()) !== 5) {
+  await page.waitForTimeout(300);
+  if ((await page.locator(".qa-group").count()) !== 5) {
     throw new Error("quick actions did not render all five groups");
   }
-  await page.locator(".action-card").filter({ hasText: "Restart nginx" }).click();
-  await page.waitForSelector(".confirm-body");
-  await shot(page, `server-quick-confirm-${theme}`);
-  await page.getByRole("button", { name: "Cancel" }).click();
-  await page.waitForTimeout(200);
-  if ((await page.locator(".confirm-body").count()) !== 0) {
-    throw new Error("quick action cancel did not close the confirm dialog");
-  }
-  await page.locator(".action-card").filter({ hasText: "Disk usage" }).click();
-  await page.waitForTimeout(250);
   await shot(page, `server-quick-actions-${theme}`);
+  await page.locator(".qa-row").filter({ hasText: "Package updates" }).getByRole("button", { name: "Review" }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await shot(page, `server-quick-updates-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+  await page.locator(".qa-row").filter({ hasText: "Swap" }).getByRole("button", { name: "Configure" }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await shot(page, `server-quick-swap-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+  await page.locator(".qa-row").filter({ hasText: "Disk cleanup" }).getByRole("button", { name: "Scan…" }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await shot(page, `server-quick-cleanup-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
 
   for (const [label, slug] of [
     ["Docker", "docker"],

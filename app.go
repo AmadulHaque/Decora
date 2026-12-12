@@ -410,6 +410,14 @@ func (a *App) ServerExec(id, command string) (remote.TerminalResult, error) {
 	return a.remote.Exec(context.Background(), id, command)
 }
 
+func (a *App) QuickActionsStatus(serverID string) (remote.QuickActionsStatus, error) {
+	return a.remote.QuickActionsStatus(context.Background(), serverID)
+}
+
+func (a *App) QuickAction(serverID, action string, params map[string]string) (remote.QuickActionResult, error) {
+	return a.remote.QuickAction(context.Background(), serverID, action, params)
+}
+
 func (a *App) TerminalRun(serverID, termID, command string) (remote.TerminalResult, error) {
 	return a.remote.TerminalRun(context.Background(), serverID, termID, command)
 }

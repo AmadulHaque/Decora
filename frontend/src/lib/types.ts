@@ -442,6 +442,67 @@ export interface TerminalResult {
   exitCode: number;
 }
 
+export interface QuickActionState {
+  value: string;
+  detail: string;
+  tone: string;
+  enabled: boolean;
+  available: boolean;
+}
+
+export interface PackageUpdate {
+  name: string;
+  current: string;
+  candidate: string;
+  security: boolean;
+}
+
+export interface Fail2banJail {
+  name: string;
+  banned: number;
+  total: number;
+}
+
+export interface CleanupItem {
+  key: string;
+  label: string;
+  detail: string;
+  bytes: number;
+  human: string;
+  count: number;
+}
+
+export interface QuickActionDetails {
+  updates: PackageUpdate[];
+  failedServices: string[];
+  fail2banJails: Fail2banJail[];
+  cleanup: CleanupItem[];
+  rootFree: string;
+  swapSizeMb: number;
+  swappiness: number;
+  openFiles: number;
+  fileWatches: number;
+  journalMaxUse: string;
+  hostname: string;
+  timezone: string;
+  sshPort: number;
+  permitRootLogin: boolean;
+  passwordAuth: boolean;
+  packageManager: string;
+  firewallBackend: string;
+}
+
+export interface QuickActionsStatus {
+  actions: Record<string, QuickActionState>;
+  details: QuickActionDetails;
+}
+
+export interface QuickActionResult {
+  output: string;
+  message: string;
+  exitCode: number;
+}
+
 export interface FileEntry {
   name: string;
   path: string;

@@ -26,6 +26,8 @@ import type {
   NoteMeta,
   Person,
   QueryResult,
+  QuickActionResult,
+  QuickActionsStatus,
   ServerInput,
   ServerOverview,
   ServerProbe,
@@ -96,6 +98,7 @@ const WRITE_METHODS = new Set([
   "ReorderServers",
   "ResetHostKey",
   "ServerWriteFile",
+  "QuickAction",
   "CreateDatabase",
   "UpdateDatabase",
   "DeleteDatabase",
@@ -215,6 +218,10 @@ export const api = {
     call<string>("ServerSection", id, section),
   serverExec: (id: string, command: string) =>
     call<TerminalResult>("ServerExec", id, command),
+  quickActionsStatus: (serverId = "") =>
+    call<QuickActionsStatus>("QuickActionsStatus", serverId),
+  quickAction: (serverId: string, action: string, params: Record<string, string> = {}) =>
+    call<QuickActionResult>("QuickAction", serverId, action, params),
   terminalRun: (serverId: string, termId: string, command: string) =>
     call<TerminalResult>("TerminalRun", serverId, termId, command),
   localExec: (termId: string, command: string) =>

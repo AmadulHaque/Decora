@@ -48,8 +48,12 @@ The shell follows the Serverias-inspired design language:
 - Command terminal with multiple independent terminals and a persisted working directory
   per terminal.
 - SFTP file browser with navigation, text preview and save.
-- Quick actions plus read-only Docker, web server, databases, runtimes, cron, processes,
-  users and firewall sections.
+- Quick actions for package updates, automatic updates, service restarts, power, firewall,
+  SSH login/port, fail2ban, malware scans, ICMP, swap, OOM guard, BBR, open-file and
+  inotify limits, disk cleanup, journal size, hostname, time zone and clock sync — every
+  control runs a real command with confirmation for destructive changes.
+- Read-only Docker, web server, databases, runtimes, cron, processes, users and firewall
+  sections.
 
 ### Databases
 
@@ -109,6 +113,7 @@ The shell follows the Serverias-inspired design language:
 | Finance ledger, trash, loans, bills, goals, budgets, reports, tasks, notes, backups, settings | Real and exercised by tests |
 | Local terminal and SSH parsers | Real; unit tested |
 | SSH server operations | Implemented with `x/crypto/ssh`; needs a reachable host to verify end-to-end |
+| Server quick actions | Real read/write commands over SSH; privileged actions need root or passwordless sudo |
 | SFTP files | Implemented; needs a reachable host |
 | SQLite database workspace | Real and end-to-end tested |
 | PostgreSQL / MySQL workspace and SSH tunnels | Implemented; needs live servers to verify |

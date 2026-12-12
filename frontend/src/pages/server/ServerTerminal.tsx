@@ -36,7 +36,10 @@ function newTerm(name: string): Term {
   return { id: uid(), name, cwd: "~", lines: [], input: "", history: [], historyIndex: -1 };
 }
 
-export default function ServerTerminal(props: { server?: ServerRecord }) {
+export default function ServerTerminal(props: {
+  server?: ServerRecord;
+  hostname?: string;
+}) {
   const [terms, setTerms] = useState<Term[]>([newTerm("Terminal 1")]);
   const [activeId, setActiveId] = useState<string>(() => terms[0].id);
   const outputRef = useRef<HTMLDivElement | null>(null);
@@ -67,18 +70,22 @@ export default function ServerTerminal(props: { server?: ServerRecord }) {
 
   function closeTerm(id: string) {
     setTerms((prev) => {
-      if (prev.length === 1) return prev;
       const next = prev.filter((term) => term.id !== id);
       if (id === activeId) {
-        setActiveId(next[next.length - 1].id);
+        setActiveId(next.length > 0 ? next[next.length - 1].id : "");
       }
       return next;
     });
   }
 
   function promptFor(term: Term): string {
-    const who = props.server ? `${props.server.username}@${props.server.host}` : "local";
-    return `${who} ${term.cwd} $`;
+    if (!props.server) {
+      return `local:${term.cwd}$`;
+    }
+    const host = props.hostname || props.server.host;
+    const path = term.cwd === "~" ? "/" : term.cwd;
+    const sigil = props.server.username === "root" ? "#" : "$";
+    return `${props.server.username}@${host}:${path}${sigil}`;
   }
 
   async function submit(e: FormEvent) {
@@ -158,72 +165,87 @@ export default function ServerTerminal(props: { server?: ServerRecord }) {
     }
   }
 
-  if (!active) return null;
+  if (!active) {
+    return (
+      <div className="terminal">
+        <div className="terminal-tabs">
+          <button
+            className="term-tab term-tab-add"
+            type="button"
+            onClick={addTerm}
+            title="New terminal"
+            aria-label="New terminal"
+          >
+            <Icon name="plus" size={12} />
+          </button>
+        </div>
+        <div className="terminal-empty">No terminal open. Press + to start one.</div>
+      </div>
+    );
+  }
 
   return (
     <div className="terminal">
       <div className="terminal-tabs">
         {terms.map((term) => (
-          <span key={term.id} className="term-tab-wrap">
+          <div
+            key={term.id}
+            className={`term-tab ${term.id === activeId ? "active" : ""}`}
+          >
             <button
-              className={`term-tab ${term.id === activeId ? "active" : ""}`}
+              className="term-tab-select"
               onClick={() => setActiveId(term.id)}
               type="button"
+              title={term.name}
+              aria-label={term.name}
             >
-              {term.name}
-              {terms.length > 1 && (
-                <span
-                  className="tab-close"
-                  role="button"
-                  aria-label={`Close ${term.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    closeTerm(term.id);
-                  }}
-                >
-                  <Icon name="close" size={10} />
-                </span>
-              )}
+              <Icon name="terminal" size={13} />
             </button>
-          </span>
+            <button
+              className="tab-close"
+              type="button"
+              aria-label={`Close ${term.name}`}
+              onClick={() => closeTerm(term.id)}
+            >
+              <Icon name="close" size={10} />
+            </button>
+          </div>
         ))}
-        <button className="term-tab" type="button" onClick={addTerm} title="New terminal">
+        <button
+          className="term-tab term-tab-add"
+          type="button"
+          onClick={addTerm}
+          title="New terminal"
+          aria-label="New terminal"
+        >
           <Icon name="plus" size={12} />
         </button>
-        <span className="text-faint text-small" style={{ marginLeft: "auto", paddingRight: 6 }}>
-          each tab keeps its own shell state · Ctrl+L clears
-        </span>
       </div>
 
-      <div className="terminal-output" ref={outputRef}>
-        {active.lines.length === 0 ? (
-          <div className="term-line-muted">
-            {props.server
-              ? `Persistent shell on ${props.server.username}@${props.server.host}. Type a command below.`
-              : "Commands run on this computer. Type a command below."}
+      <div
+        className="terminal-output"
+        ref={outputRef}
+        onClick={() => inputRef.current?.focus()}
+      >
+        {active.lines.map((line) => (
+          <div key={line.id} className={`term-line-${line.kind}`}>
+            {line.text}
           </div>
-        ) : (
-          active.lines.map((line) => (
-            <div key={line.id} className={`term-line-${line.kind}`}>
-              {line.text}
-            </div>
-          ))
-        )}
+        ))}
+        <form className="terminal-input" onSubmit={submit}>
+          <span className="terminal-prompt">{promptFor(active)}</span>
+          <input
+            ref={inputRef}
+            value={active.input}
+            onChange={(e) => updateTerm(active.id, (t) => ({ ...t, input: e.target.value }))}
+            onKeyDown={onInputKey}
+            spellCheck={false}
+            autoComplete="off"
+            autoCapitalize="off"
+            aria-label="Terminal command"
+          />
+        </form>
       </div>
-
-      <form className="terminal-input" onSubmit={submit}>
-        <span className="terminal-prompt">{promptFor(active)}</span>
-        <input
-          ref={inputRef}
-          value={active.input}
-          onChange={(e) => updateTerm(active.id, (t) => ({ ...t, input: e.target.value }))}
-          onKeyDown={onInputKey}
-          spellCheck={false}
-          autoComplete="off"
-          autoCapitalize="off"
-          placeholder="Type a command and press Enter"
-        />
-      </form>
     </div>
   );
 }

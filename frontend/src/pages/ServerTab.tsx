@@ -151,6 +151,7 @@ export default function ServerTab(props: { server?: ServerRecord }) {
       <aside className="service-sidebar">
         <div className="service-sidebar-title">{title}</div>
         <div className="service-sidebar-sub">{subtitle}</div>
+        {server && probe?.os && <div className="service-sidebar-os">{probe.os}</div>}
         <nav className="sidebar-nav" aria-label="Server workspace">
           {nav.map((item) => (
             <button
@@ -167,70 +168,71 @@ export default function ServerTab(props: { server?: ServerRecord }) {
       </aside>
 
       <div className="service-main">
-        <div className="toolbar">
-          <span className="toolbar-title">
-            {section === "overview" && "Overview"}
-            {section === "quick" && "Quick actions"}
-            {section === "terminal" && "Terminal"}
-            {section === "files" && "Files"}
-            {meta?.title}
-          </span>
-          {server && (
-            <span className="mono text-faint text-small">
-              {server.username}@{server.host}:{server.port}
+        {section !== "terminal" && (
+          <div className="toolbar">
+            <span className="toolbar-title">
+              {section === "overview" && "Overview"}
+              {section === "quick" && "Quick actions"}
+              {section === "files" && "Files"}
+              {meta?.title}
             </span>
-          )}
-          <div className="toolbar-spacer" />
-          {server && (
-            <span
-              className={`connection-pill ${connection}`}
-              title={
-                connection === "error"
-                  ? connectionError
-                  : probe
-                    ? `${probe.hostname} · ${probe.os} · ${probe.kernel}`
-                    : "Connection not checked yet"
-              }
-            >
+            {server && (
+              <span className="mono text-faint text-small">
+                {server.username}@{server.host}:{server.port}
+              </span>
+            )}
+            <div className="toolbar-spacer" />
+            {server && (
               <span
-                className={`status-dot ${
-                  connection === "ok" ? "" : connection === "error" ? "error" : "off"
-                }`}
-              />
-              {connection === "checking"
-                ? "Checking…"
-                : connection === "ok"
-                  ? `Connected · ${probe?.latencyMs ?? 0} ms`
-                  : connection === "error"
-                    ? "Offline"
-                    : "Not checked"}
-            </span>
-          )}
-          {connectionError && (
-            <span className="connection-error text-small" title={connectionError}>
-              {connectionError}
-            </span>
-          )}
-          {notice && <span className="text-small amount-positive">{notice}</span>}
-          {server && (
-            <button
-              className="btn secondary"
-              onClick={checkConnection}
-              disabled={connection === "checking"}
-            >
-              {connection === "checking" ? <Spinner size={13} /> : <Icon name="bolt" size={13} />}{" "}
-              Test connection
-            </button>
-          )}
-          {server && connection === "error" && connectionError.includes("host key changed") && (
-            <button className="btn danger" onClick={resetHostKey}>
-              Forget host key
-            </button>
-          )}
-        </div>
+                className={`connection-pill ${connection}`}
+                title={
+                  connection === "error"
+                    ? connectionError
+                    : probe
+                      ? `${probe.hostname} · ${probe.os} · ${probe.kernel}`
+                      : "Connection not checked yet"
+                }
+              >
+                <span
+                  className={`status-dot ${
+                    connection === "ok" ? "" : connection === "error" ? "error" : "off"
+                  }`}
+                />
+                {connection === "checking"
+                  ? "Checking…"
+                  : connection === "ok"
+                    ? `Connected · ${probe?.latencyMs ?? 0} ms`
+                    : connection === "error"
+                      ? "Offline"
+                      : "Not checked"}
+              </span>
+            )}
+            {connectionError && (
+              <span className="connection-error text-small" title={connectionError}>
+                {connectionError}
+              </span>
+            )}
+            {notice && <span className="text-small amount-positive">{notice}</span>}
+            {server && (
+              <button
+                className="btn secondary"
+                onClick={checkConnection}
+                disabled={connection === "checking"}
+              >
+                {connection === "checking" ? <Spinner size={13} /> : <Icon name="bolt" size={13} />}{" "}
+                Test connection
+              </button>
+            )}
+            {server && connection === "error" && connectionError.includes("host key changed") && (
+              <button className="btn danger" onClick={resetHostKey}>
+                Forget host key
+              </button>
+            )}
+          </div>
+        )}
 
         {section === "terminal" ? (
-          <ServerTerminal server={server} />
+          <ServerTerminal server={server} hostname={probe?.hostname} />
         ) : (
           <div className="content-scroll">
             {section === "overview" && <ServerOverviewPanel serverId={server?.id} />}
