@@ -1154,10 +1154,34 @@ async function run(theme) {
     }
 
     if (label === "Categories") {
+      const rows = page.locator(".category-list-row");
+      const rowCount = await rows.count();
+      if (rowCount === 0) throw new Error("categories page has no rows");
+      for (let i = 0; i < rowCount; i += 1) {
+        const row = rows.nth(i);
+        const box = await row.boundingBox();
+        const main = await row.locator(".category-list-main").boundingBox();
+        const side = await row.locator(".category-list-side").boundingBox();
+        if (!box || !main || !side) throw new Error("category row has no layout box");
+        if (main.x > box.x + 60) {
+          throw new Error(`category name is not left-aligned in row ${i}`);
+        }
+        if (side.x < box.x + box.width / 2) {
+          throw new Error(`category actions are not right-aligned in row ${i}`);
+        }
+        if (side.x + side.width > box.x + box.width + 1) {
+          throw new Error(`category actions overflow the row ${i}`);
+        }
+        if (box.height > 56) {
+          throw new Error(`category row ${i} is too tall: ${box.height}px`);
+        }
+        const overflow = await row.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+        if (overflow) throw new Error(`category row ${i} overflows horizontally`);
+      }
       if ((await page.locator(".category-reason").count()) === 0) {
         throw new Error("categories page has no disabled delete reason");
       }
-      const unused = page.locator(".category-row").filter({ hasText: "Unused category" });
+      const unused = page.locator(".category-list-row").filter({ hasText: "Unused category" });
       if (await unused.getByRole("button", { name: /Delete/ }).isDisabled()) {
         throw new Error("unused category delete should be enabled");
       }
@@ -1171,7 +1195,7 @@ async function run(theme) {
       await shot(page, `category-delete-confirm-${theme}`);
       await page.locator(".modal-footer").getByRole("button", { name: "Delete", exact: true }).click();
       await page.waitForTimeout(400);
-      if ((await page.locator(".category-row").filter({ hasText: "Unused category" }).count()) !== 0) {
+      if ((await page.locator(".category-list-row").filter({ hasText: "Unused category" }).count()) !== 0) {
         throw new Error("unused category remained after delete");
       }
       await shot(page, `finance-categories-deleted-${theme}`);
