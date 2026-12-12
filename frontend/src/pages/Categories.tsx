@@ -132,34 +132,59 @@ export default function Categories(props: {
               </div>
               <div className="card flush">
                 {items.map((category) => (
-                  <div className="category-row" key={category.id}>
+                  <div className="category-list-row" key={category.id}>
                     <span
-                      className="category-swatch"
+                      className="category-list-swatch"
                       style={{ background: category.color }}
                       aria-hidden="true"
                     />
-                    <div className="category-main">
+                    <div className="category-list-main">
                       <div className="row-title">{category.name}</div>
                       <div className="row-meta">
-                        {countText(t("categories.transactions"), category.transactionCount)}
+                        {countText(
+                          t(
+                            category.transactionCount === 1
+                              ? "categories.transactionOne"
+                              : "categories.transactions",
+                          ),
+                          category.transactionCount,
+                        )}
                         {category.budgetCount > 0 &&
-                          ` · ${countText(t("categories.usage.budget"), category.budgetCount)}`}
+                          ` · ${countText(
+                            t(
+                              category.budgetCount === 1
+                                ? "categories.usage.budgetOne"
+                                : "categories.usage.budget",
+                            ),
+                            category.budgetCount,
+                          )}`}
                         {category.billCount > 0 &&
-                          ` · ${countText(t("categories.usage.bill"), category.billCount)}`}
+                          ` · ${countText(
+                            t(
+                              category.billCount === 1
+                                ? "categories.usage.billOne"
+                                : "categories.usage.bill",
+                            ),
+                            category.billCount,
+                          )}`}
                       </div>
-                      {!category.canDelete && category.deleteBlockedReason && (
-                        <div className="category-reason">{category.deleteBlockedReason}</div>
-                      )}
                     </div>
-                    <button
-                      className="icon-button small danger"
-                      title={category.canDelete ? t("common.delete") : category.deleteBlockedReason}
-                      aria-label={`${t("common.delete")} ${category.name}`}
-                      disabled={!category.canDelete}
-                      onClick={() => setPendingDelete(category)}
-                    >
-                      <Icon name="trash" size={15} />
-                    </button>
+                    <div className="category-list-side">
+                      {!category.canDelete && category.deleteBlockedReason && (
+                        <span className="category-reason" title={category.deleteBlockedReason}>
+                          {category.deleteBlockedReason}
+                        </span>
+                      )}
+                      <button
+                        className="icon-button small danger"
+                        title={category.canDelete ? t("common.delete") : category.deleteBlockedReason}
+                        aria-label={`${t("common.delete")} ${category.name}`}
+                        disabled={!category.canDelete}
+                        onClick={() => setPendingDelete(category)}
+                      >
+                        <Icon name="trash" size={15} />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>

@@ -93,8 +93,11 @@ const en: Dict = {
   "categories.created": "Category created",
   "categories.deleted": "Category deleted",
   "categories.transactions": "{count} transactions",
+  "categories.transactionOne": "{count} transaction",
   "categories.usage.budget": "{count} budgets",
+  "categories.usage.budgetOne": "{count} budget",
   "categories.usage.bill": "{count} bills",
+  "categories.usage.billOne": "{count} bill",
   "categories.deleteTitle": "Delete this category?",
   "categories.deleteBody":
     "The category is removed permanently. Categories used by transactions, budgets or bills cannot be deleted.",
