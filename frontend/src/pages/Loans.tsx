@@ -161,7 +161,10 @@ export default function Loans(props: {
         />
       ) : (
         <div className="loan-list">
-          {visible.map((loan) => (
+          {visible.map((loan) => {
+            const isReceivable = loan.direction === "receivable";
+            const person = loan.personName || "—";
+            return (
             <div className={`card loan-card ${loan.status}`} key={loan.id}>
               <div className="loan-card-head">
                 <div className="loan-person">
@@ -169,11 +172,16 @@ export default function Loans(props: {
                     <Icon name="users" size={14} />
                   </span>
                   <div>
-                    <div className="loan-name">{loan.personName || "—"}</div>
+                    <div className="loan-name">
+                      {isReceivable
+                        ? t("loans.personWillPay").replace("{name}", person)
+                        : t("loans.iWillPay").replace("{name}", person)}
+                    </div>
                     <div className="row-meta">
-                      {loan.direction === "receivable" ? t("loans.lent") : t("loans.borrowed")}
-                      {" · "}
-                      {formatDate(loan.date, bengaliNumerals)}
+                      {(isReceivable ? t("loans.gaveOn") : t("loans.tookOn")).replace(
+                        "{date}",
+                        formatDate(loan.date, bengaliNumerals),
+                      )}
                       {loan.dueDate
                         ? ` · ${t("loans.dueDate")} ${formatDate(loan.dueDate, bengaliNumerals)}`
                         : ""}
@@ -195,13 +203,17 @@ export default function Loans(props: {
                   </span>
                 </div>
                 <div>
-                  <span className="loan-figure-label">{t("loans.paid")}</span>
+                  <span className="loan-figure-label">
+                    {isReceivable ? t("loans.gotBack") : t("loans.paidBack")}
+                  </span>
                   <span className="loan-figure">
                     <Money amount={loan.paid} bengali={bengaliNumerals} />
                   </span>
                 </div>
                 <div>
-                  <span className="loan-figure-label">{t("loans.remaining")}</span>
+                  <span className="loan-figure-label">
+                    {isReceivable ? t("loans.remainingGet") : t("loans.remainingPay")}
+                  </span>
                   <span className="loan-figure strong">
                     <Money amount={loan.remaining} bengali={bengaliNumerals} />
                   </span>
@@ -219,7 +231,8 @@ export default function Loans(props: {
                   disabled={loan.status === "repaid" || loan.status === "written_off"}
                   onClick={() => setRepayLoan(loan)}
                 >
-                  <Icon name="plus" size={13} /> {t("loans.repay")}
+                  <Icon name="plus" size={13} />{" "}
+                  {isReceivable ? t("loans.recordBack") : t("loans.recordPaid")}
                 </button>
                 <button
                   className="btn ghost small"
@@ -238,7 +251,8 @@ export default function Loans(props: {
                 </button>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -336,7 +350,7 @@ function LoanForm(props: {
     setError("");
     const poisha = parseAmount(principal);
     if (!personId) {
-      setError(t("loans.person"));
+      setError(t("loans.personRequired"));
       return;
     }
     if (!Number.isFinite(poisha) || poisha <= 0) {
@@ -466,6 +480,7 @@ function RepayForm(props: {
   onSaved: () => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
+  const isReceivable = props.loan.direction === "receivable";
   const { closing, close } = useAnimatedClose(props.onClose);
   const [detail, setDetail] = useState<LoanDetail | null>(null);
   const [amount, setAmount] = useState(String(props.loan.remaining / 100).replace(/\.0+$/, ""));
@@ -503,7 +518,7 @@ function RepayForm(props: {
         accountId,
         note: note.trim() || undefined,
       });
-      toast(t("loans.repaidToast"));
+      toast(isReceivable ? t("loans.receivedToast") : t("loans.repaidToast"));
       close(props.onSaved);
     } catch (err) {
       setError(errorMessage(err));
@@ -513,7 +528,7 @@ function RepayForm(props: {
 
   return (
     <Modal
-      title={t("loans.repayTitle")}
+      title={isReceivable ? t("loans.repayTitleGet") : t("loans.repayTitlePay")}
       onClose={close}
       closing={closing}
       footer={
@@ -537,13 +552,17 @@ function RepayForm(props: {
             </span>
           </div>
           <div>
-            <span className="loan-figure-label">{t("loans.paid")}</span>
+            <span className="loan-figure-label">
+              {isReceivable ? t("loans.gotBack") : t("loans.paidBack")}
+            </span>
             <span className="loan-figure">
               <Money amount={props.loan.paid} bengali={bengaliNumerals} />
             </span>
           </div>
           <div>
-            <span className="loan-figure-label">{t("loans.remaining")}</span>
+            <span className="loan-figure-label">
+              {isReceivable ? t("loans.remainingGet") : t("loans.remainingPay")}
+            </span>
             <span className="loan-figure strong">
               <Money amount={props.loan.remaining} bengali={bengaliNumerals} />
             </span>
@@ -552,7 +571,9 @@ function RepayForm(props: {
 
         <div className="form-row">
           <label className="field">
-            <span>{t("loans.repayAmount")}</span>
+            <span>
+              {isReceivable ? t("loans.repayAmountGet") : t("loans.repayAmountPay")}
+            </span>
             <input
               autoFocus
               inputMode="decimal"

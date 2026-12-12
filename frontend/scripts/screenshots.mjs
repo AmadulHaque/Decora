@@ -172,8 +172,8 @@ function mockBackend({ theme, brandName }) {
   ];
 
   let loans = [
-    { id: "l1", personId: "p1", personName: "রফিক", direction: "receivable", principal: 500000, paid: 200000, remaining: 300000, status: "partial", date: "2026-11-05", accountId: "acc-cash", dueDate: "2026-12-20", note: "Lent for hospital bill", createdAt: now },
-    { id: "l2", personId: "p2", personName: "সুমি", direction: "payable", principal: 210000, paid: 0, remaining: 210000, status: "active", date: "2026-12-01", accountId: "acc-bkkash", note: "Borrowed for rent", createdAt: now },
+    { id: "l1", personId: "p1", personName: "রফিক", direction: "receivable", principal: 500000, paid: 200000, remaining: 300000, status: "partial", date: "2026-11-05", accountId: "acc-cash", dueDate: "2026-12-20", note: "Hospital bill", createdAt: now },
+    { id: "l2", personId: "p2", personName: "সুমি", direction: "payable", principal: 210000, paid: 0, remaining: 210000, status: "active", date: "2026-12-01", accountId: "acc-bkkash", note: "Rent", createdAt: now },
   ];
   loans[1].accountId = "acc-bkash";
 
@@ -1082,7 +1082,7 @@ async function run(theme) {
     ["Trash", "finance-trash"],
     ["Accounts", "finance-accounts"],
     ["Categories", "finance-categories"],
-    ["Loans", "finance-loans"],
+    ["Given & taken", "finance-loans"],
     ["Budgets", "finance-budgets"],
     ["Bills", "finance-bills"],
     ["Goals", "finance-goals"],
@@ -1177,14 +1177,34 @@ async function run(theme) {
       await shot(page, `finance-categories-deleted-${theme}`);
     }
 
-    if (label === "Loans") {
-      await page.getByRole("button", { name: "New loan" }).click();
+    if (label === "Given & taken") {
+      const loanText = await page.locator(".finance-main").innerText();
+      for (const old of ["Owed to me", "I owe", "I lent", "I borrowed", "Repayment"]) {
+        if (loanText.includes(old)) {
+          throw new Error(`old loan wording still visible: ${old}`);
+        }
+      }
+      if (!loanText.includes("Money I will get back") || !loanText.includes("Money I have to pay back")) {
+        throw new Error("new loan totals are missing");
+      }
+      if (!loanText.includes("will pay me")) {
+        throw new Error("per-person receivable wording is missing");
+      }
+      await page.getByRole("button", { name: "New record" }).click();
       await page.waitForTimeout(300);
+      const formText = await page.locator('[role="dialog"]').innerText();
+      if (!formText.includes("I gave money") || !formText.includes("I took money")) {
+        throw new Error("loan form direction labels are missing");
+      }
       await shot(page, `loan-form-${theme}`);
       await page.keyboard.press("Escape");
+      await page.waitForTimeout(250);
+      await page.locator(".loan-card").first().getByRole("button", { name: /Record money back/ }).click();
       await page.waitForTimeout(300);
-      await page.locator(".loan-card").first().getByRole("button", { name: "Add repayment" }).click();
-      await page.waitForTimeout(400);
+      const repayText = await page.locator('[role="dialog"]').innerText();
+      if (!repayText.includes("Got money back?")) {
+        throw new Error("receivable payment wording is missing");
+      }
       await shot(page, `loan-repay-${theme}`);
       await page.keyboard.press("Escape");
       await page.waitForTimeout(300);
