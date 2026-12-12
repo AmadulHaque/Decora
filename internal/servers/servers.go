@@ -3,13 +3,17 @@ package servers
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/zalando/go-keyring"
 
 	"daystack/internal/apperr"
 )
+
+const keyringService = "daystack.servers"
 
 type Server struct {
 	ID                 string `json:"id"`
@@ -19,6 +23,7 @@ type Server struct {
 	Username           string `json:"username"`
 	AuthType           string `json:"authType"`
 	KeyPath            string `json:"keyPath,omitempty"`
+	UseAgent           bool   `json:"useAgent"`
 	GroupName          string `json:"groupName,omitempty"`
 	SortOrder          int    `json:"sortOrder"`
 	HasSecret          bool   `json:"hasSecret"`
@@ -36,6 +41,7 @@ type Input struct {
 	Password      string `json:"password,omitempty"`
 	KeyPath       string `json:"keyPath,omitempty"`
 	KeyPassphrase string `json:"keyPassphrase,omitempty"`
+	UseAgent      bool   `json:"useAgent,omitempty"`
 	GroupName     string `json:"groupName,omitempty"`
 }
 
@@ -51,25 +57,55 @@ type Credentials struct {
 	Password           string
 	KeyPath            string
 	KeyPassphrase      string
+	UseAgent           bool
 	HostKeyFingerprint string
 }
 
-type Service struct {
-	db *sql.DB
+// SecretStore abstracts the OS keychain so tests can use an in-memory store.
+type SecretStore interface {
+	Set(service, user, secret string) error
+	Get(service, user string) (string, error)
+	Delete(service, user string) error
 }
 
-func New(db *sql.DB) *Service { return &Service{db: db} }
+type keyringStore struct{}
+
+func (keyringStore) Set(service, user, secret string) error {
+	return keyring.Set(service, user, secret)
+}
+
+func (keyringStore) Get(service, user string) (string, error) {
+	return keyring.Get(service, user)
+}
+
+func (keyringStore) Delete(service, user string) error {
+	return keyring.Delete(service, user)
+}
+
+type Service struct {
+	db      *sql.DB
+	secrets SecretStore
+}
+
+func New(db *sql.DB) *Service {
+	return &Service{db: db, secrets: keyringStore{}}
+}
+
+func NewWithSecrets(db *sql.DB, secrets SecretStore) *Service {
+	return &Service{db: db, secrets: secrets}
+}
 
 const columns = `id, name, host, port, username, auth_type, COALESCE(key_path,''),
-	COALESCE(group_name,''), sort_order, COALESCE(password,'') <> '' OR COALESCE(key_passphrase,'') <> '',
+	use_agent, COALESCE(group_name,''), sort_order, has_secret,
 	COALESCE(host_key_fingerprint,''), created_at, updated_at`
 
 func scan(row interface{ Scan(...any) error }) (Server, error) {
 	var s Server
-	var hasSecret int
+	var useAgent, hasSecret int
 	err := row.Scan(&s.ID, &s.Name, &s.Host, &s.Port, &s.Username, &s.AuthType,
-		&s.KeyPath, &s.GroupName, &s.SortOrder, &hasSecret, &s.HostKeyFingerprint,
-		&s.CreatedAt, &s.UpdatedAt)
+		&s.KeyPath, &useAgent, &s.GroupName, &s.SortOrder, &hasSecret,
+		&s.HostKeyFingerprint, &s.CreatedAt, &s.UpdatedAt)
+	s.UseAgent = useAgent == 1
 	s.HasSecret = hasSecret == 1
 	return s, err
 }
@@ -106,14 +142,36 @@ func (s *Service) Create(ctx context.Context, in Input) (Server, error) {
 	}
 	id := uuid.NewString()
 	now := time.Now().UTC().Format(time.RFC3339)
+
+	if in.AuthType == "password" && in.Password == "" {
+		return Server{}, apperr.New("server_password_required", "password is required for password authentication")
+	}
+
+	hasSecret := false
+	if in.AuthType == "password" && in.Password != "" {
+		if err := s.secrets.Set(keyringService, secretAccount(id, "password"), in.Password); err != nil {
+			return Server{}, apperr.New("keychain_error", "could not save the password to the OS keychain")
+		}
+		hasSecret = true
+	}
+	if in.AuthType == "key" && !in.UseAgent && in.KeyPassphrase != "" {
+		if err := s.secrets.Set(keyringService, secretAccount(id, "passphrase"), in.KeyPassphrase); err != nil {
+			return Server{}, apperr.New("keychain_error", "could not save the key passphrase to the OS keychain")
+		}
+		hasSecret = true
+	}
+
 	_, err := s.db.ExecContext(ctx, `INSERT INTO servers
 		(id, name, host, port, username, auth_type, password, key_path, key_passphrase,
-		 group_name, sort_order, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order),0)+1 FROM servers), ?, ?)`,
+		 use_agent, has_secret, group_name, sort_order, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?, ?, ?, (SELECT COALESCE(MAX(sort_order),0)+1 FROM servers), ?, ?)`,
 		id, strings.TrimSpace(in.Name), strings.TrimSpace(in.Host), in.Port,
-		strings.TrimSpace(in.Username), in.AuthType, nullIfEmpty(in.Password),
-		nullIfEmpty(in.KeyPath), nullIfEmpty(in.KeyPassphrase), nullIfEmpty(in.GroupName), now, now)
+		strings.TrimSpace(in.Username), in.AuthType,
+		nullIfEmpty(in.KeyPath), in.UseAgent, hasSecret,
+		nullIfEmpty(in.GroupName), now, now)
 	if err != nil {
+		s.deleteSecret(id, "password")
+		s.deleteSecret(id, "passphrase")
 		return Server{}, err
 	}
 	return s.Get(ctx, id)
@@ -123,19 +181,60 @@ func (s *Service) Update(ctx context.Context, id string, in Input) (Server, erro
 	if err := validate(in); err != nil {
 		return Server{}, err
 	}
-	// Empty secrets mean "keep the stored value" so editing does not require
-	// re-entering a password.
-	_, err := s.db.ExecContext(ctx, `UPDATE servers SET
+	existing, err := s.Get(ctx, id)
+	if err != nil {
+		return Server{}, err
+	}
+	keepPassword := in.AuthType == "password" && in.Password == "" &&
+		existing.AuthType == "password" && !existing.UseAgent && existing.HasSecret
+	if in.AuthType == "password" && !keepPassword && in.Password == "" {
+		return Server{}, apperr.New("server_password_required", "password is required for password authentication")
+	}
+
+	hasSecret := existing.HasSecret
+	if in.UseAgent {
+		hasSecret = false
+	} else if in.AuthType == "password" {
+		if existing.AuthType != "password" || existing.UseAgent {
+			hasSecret = false
+		}
+		if in.Password != "" {
+			if err := s.secrets.Set(keyringService, secretAccount(id, "password"), in.Password); err != nil {
+				return Server{}, apperr.New("keychain_error", "could not save the password to the OS keychain")
+			}
+			hasSecret = true
+		}
+	} else if in.AuthType == "key" {
+		if existing.AuthType != "key" || existing.UseAgent {
+			hasSecret = false
+		}
+		if in.KeyPassphrase != "" {
+			if err := s.secrets.Set(keyringService, secretAccount(id, "passphrase"), in.KeyPassphrase); err != nil {
+				return Server{}, apperr.New("keychain_error", "could not save the key passphrase to the OS keychain")
+			}
+			hasSecret = true
+		}
+	}
+
+	_, err = s.db.ExecContext(ctx, `UPDATE servers SET
 		name = ?, host = ?, port = ?, username = ?, auth_type = ?, key_path = ?,
-		group_name = ?, password = COALESCE(?, password),
-		key_passphrase = COALESCE(?, key_passphrase), updated_at = ?
+		password = NULL, key_passphrase = NULL, use_agent = ?, has_secret = ?,
+		group_name = ?, updated_at = ?
 		WHERE id = ?`,
 		strings.TrimSpace(in.Name), strings.TrimSpace(in.Host), in.Port,
 		strings.TrimSpace(in.Username), in.AuthType, nullIfEmpty(in.KeyPath),
-		nullIfEmpty(in.GroupName), nullIfEmpty(in.Password), nullIfEmpty(in.KeyPassphrase),
+		in.UseAgent, hasSecret, nullIfEmpty(in.GroupName),
 		time.Now().UTC().Format(time.RFC3339), id)
 	if err != nil {
 		return Server{}, err
+	}
+
+	// Remove keychain entries that the new auth mode can no longer use.
+	if in.UseAgent || in.AuthType != "password" {
+		s.deleteSecret(id, "password")
+	}
+	if in.UseAgent || in.AuthType != "key" {
+		s.deleteSecret(id, "passphrase")
 	}
 	return s.Get(ctx, id)
 }
@@ -147,6 +246,55 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return apperr.New("server_not_found", "server not found")
+	}
+	s.deleteSecret(id, "password")
+	s.deleteSecret(id, "passphrase")
+	return nil
+}
+
+// MigrateSecrets moves any legacy plaintext credentials into the OS keychain
+// and nulls the SQLite columns. It is idempotent and never logs a secret.
+func (s *Service) MigrateSecrets(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, COALESCE(password,''), COALESCE(key_passphrase,'')
+		FROM servers WHERE COALESCE(password,'') <> '' OR COALESCE(key_passphrase,'') <> ''`)
+	if err != nil {
+		return err
+	}
+	type legacy struct {
+		id         string
+		password   string
+		passphrase string
+	}
+	var list []legacy
+	for rows.Next() {
+		var item legacy
+		if err := rows.Scan(&item.id, &item.password, &item.passphrase); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	for _, item := range list {
+		if item.password != "" {
+			if err := s.secrets.Set(keyringService, secretAccount(item.id, "password"), item.password); err != nil {
+				return apperr.New("keychain_error", "could not migrate a server password to the OS keychain")
+			}
+		}
+		if item.passphrase != "" {
+			if err := s.secrets.Set(keyringService, secretAccount(item.id, "passphrase"), item.passphrase); err != nil {
+				return apperr.New("keychain_error", "could not migrate a key passphrase to the OS keychain")
+			}
+		}
+		if _, err := s.db.ExecContext(ctx, `UPDATE servers
+			SET password = NULL, key_passphrase = NULL, has_secret = 1 WHERE id = ?`, item.id); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -169,15 +317,35 @@ func (s *Service) Reorder(ctx context.Context, ids []string) error {
 // Credentials returns the secret material for the SSH layer.
 func (s *Service) Credentials(ctx context.Context, id string) (Credentials, error) {
 	var c Credentials
+	var useAgent, hasSecret int
 	err := s.db.QueryRowContext(ctx, `SELECT id, name, host, port, username, auth_type,
-		COALESCE(password,''), COALESCE(key_path,''), COALESCE(key_passphrase,''),
-		COALESCE(host_key_fingerprint,'') FROM servers WHERE id = ?`, id).Scan(
+		COALESCE(key_path,''), COALESCE(host_key_fingerprint,''), use_agent, has_secret
+		FROM servers WHERE id = ?`, id).Scan(
 		&c.ID, &c.Name, &c.Host, &c.Port, &c.Username, &c.AuthType,
-		&c.Password, &c.KeyPath, &c.KeyPassphrase, &c.HostKeyFingerprint)
+		&c.KeyPath, &c.HostKeyFingerprint, &useAgent, &hasSecret)
 	if err == sql.ErrNoRows {
 		return c, apperr.New("server_not_found", "server not found")
 	}
-	return c, err
+	if err != nil {
+		return c, err
+	}
+	c.UseAgent = useAgent == 1
+
+	if c.AuthType == "password" && hasSecret == 1 {
+		secret, err := s.secrets.Get(keyringService, secretAccount(id, "password"))
+		if err != nil && !errors.Is(err, keyring.ErrNotFound) {
+			return c, apperr.New("keychain_error", "could not read the server password from the OS keychain")
+		}
+		c.Password = secret
+	}
+	if c.AuthType == "key" && !c.UseAgent && hasSecret == 1 {
+		secret, err := s.secrets.Get(keyringService, secretAccount(id, "passphrase"))
+		if err != nil && !errors.Is(err, keyring.ErrNotFound) {
+			return c, apperr.New("keychain_error", "could not read the key passphrase from the OS keychain")
+		}
+		c.KeyPassphrase = secret
+	}
+	return c, nil
 }
 
 // SaveHostKey stores the first-seen SSH host key fingerprint (trust on first use).
@@ -190,8 +358,8 @@ func (s *Service) SaveHostKey(ctx context.Context, id, fingerprint string) error
 // ClearHostKey forgets the pinned fingerprint so the next connection trusts
 // the server again (use after a legitimate server re-key).
 func (s *Service) ClearHostKey(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE servers SET host_key_fingerprint = NULL, updated_at = ? WHERE id = ?`,
-		time.Now().UTC().Format(time.RFC3339), id)
+	res, err := s.db.ExecContext(ctx, `UPDATE servers SET host_key_fingerprint = NULL, updated_at = ?
+		WHERE id = ?`, time.Now().UTC().Format(time.RFC3339), id)
 	if err != nil {
 		return err
 	}
@@ -199,6 +367,14 @@ func (s *Service) ClearHostKey(ctx context.Context, id string) error {
 		return apperr.New("server_not_found", "server not found")
 	}
 	return nil
+}
+
+func (s *Service) deleteSecret(id, kind string) {
+	_ = s.secrets.Delete(keyringService, secretAccount(id, kind))
+}
+
+func secretAccount(id, kind string) string {
+	return "server:" + id + ":" + kind
 }
 
 func validate(in Input) error {
@@ -217,7 +393,10 @@ func validate(in Input) error {
 	if in.AuthType != "password" && in.AuthType != "key" {
 		return apperr.New("server_auth_invalid", "auth type must be password or key")
 	}
-	if in.AuthType == "key" && strings.TrimSpace(in.KeyPath) == "" {
+	if in.UseAgent && in.AuthType != "key" {
+		return apperr.New("server_auth_invalid", "SSH agent requires key authentication")
+	}
+	if in.AuthType == "key" && !in.UseAgent && strings.TrimSpace(in.KeyPath) == "" {
 		return apperr.New("server_key_required", "private key path is required")
 	}
 	return nil

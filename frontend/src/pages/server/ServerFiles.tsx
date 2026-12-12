@@ -3,12 +3,30 @@ import { api, errorMessage } from "../../lib/api";
 import { formatDate } from "../../lib/money";
 import type { FileEntry } from "../../lib/types";
 import { EmptyState, Icon, Modal, Spinner } from "../../components/ui";
+import ConfirmDialog from "../../components/ConfirmDialog";
+import { toast } from "../../lib/toast";
 
 function formatBytes(size: number): string {
   if (size <= 0) return "—";
   if (size < 1024) return `${size} B`;
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  if (size < 1024 * 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(size / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+function siblingPath(filePath: string, name: string): string {
+  const base = filePath.slice(0, filePath.lastIndexOf("/"));
+  return `${base}/${name}`;
+}
+
+type DialogKind = "folder" | "file" | "rename" | "chmod";
+
+interface FileDialog {
+  kind: DialogKind;
+  entry?: FileEntry;
+  value: string;
+  error: string;
+  busy: boolean;
 }
 
 interface EditorState {
@@ -20,12 +38,31 @@ interface EditorState {
   saved: boolean;
 }
 
+const DIALOG_TITLES: Record<DialogKind, string> = {
+  folder: "New folder",
+  file: "New file",
+  rename: "Rename",
+  chmod: "Permissions",
+};
+
+const DIALOG_ACTIONS: Record<DialogKind, string> = {
+  folder: "Create folder",
+  file: "Create file",
+  rename: "Rename",
+  chmod: "Save permissions",
+};
+
 export default function ServerFiles(props: { serverId: string }) {
   const [path, setPath] = useState("");
+  const [pathInput, setPathInput] = useState("~");
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
   const [error, setError] = useState("");
   const [editor, setEditor] = useState<EditorState | null>(null);
+  const [dialog, setDialog] = useState<FileDialog | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<FileEntry | null>(null);
 
   const load = useCallback(
     (dir: string) => {
@@ -36,6 +73,7 @@ export default function ServerFiles(props: { serverId: string }) {
         .then((list) => {
           setEntries(list);
           setPath(dir);
+          setPathInput(dir || "~");
         })
         .catch((e) => setError(errorMessage(e)))
         .finally(() => setLoading(false));
@@ -45,8 +83,11 @@ export default function ServerFiles(props: { serverId: string }) {
 
   useEffect(() => load(""), [load]);
 
+  const visibleEntries = entries.filter((entry) => showHidden || !entry.name.startsWith("."));
+  const hasRootOwned = entries.some((entry) => entry.owner === "root");
+
   function goUp() {
-    if (!path) return;
+    if (!path || path === "~" || path === "/") return;
     const parent = path.replace(/\/+$/, "").split("/").slice(0, -1).join("/") || "/";
     load(parent);
   }
@@ -83,31 +124,152 @@ export default function ServerFiles(props: { serverId: string }) {
     }
   }
 
+  function openDialog(kind: DialogKind, entry?: FileEntry) {
+    setDialog({
+      kind,
+      entry,
+      value: kind === "rename" ? entry?.name ?? "" : kind === "chmod" ? entry?.modeOctal ?? "" : "",
+      error: "",
+      busy: false,
+    });
+  }
+
+  async function submitDialog() {
+    if (!dialog || dialog.busy) return;
+    const value = dialog.value.trim();
+    if (!value) {
+      setDialog({ ...dialog, error: "Enter a value first." });
+      return;
+    }
+    setDialog({ ...dialog, busy: true, error: "" });
+    try {
+      if (dialog.kind === "folder") {
+        await api.createServerFolder(props.serverId, path, value);
+        toast(`Created folder “${value}”`);
+      } else if (dialog.kind === "file") {
+        await api.createServerFile(props.serverId, path, value);
+        toast(`Created file “${value}”`);
+      } else if (dialog.kind === "rename" && dialog.entry) {
+        await api.renameServerFile(
+          props.serverId,
+          dialog.entry.path,
+          siblingPath(dialog.entry.path, value),
+        );
+        toast(`Renamed to “${value}”`);
+      } else if (dialog.kind === "chmod" && dialog.entry) {
+        await api.chmodServerFile(props.serverId, dialog.entry.path, value);
+        toast(`Permissions updated for “${dialog.entry.name}”`);
+      }
+      setDialog(null);
+      load(path);
+    } catch (e) {
+      setDialog((current) =>
+        current ? { ...current, busy: false, error: errorMessage(e) } : current,
+      );
+    }
+  }
+
+  async function upload() {
+    setBusy(true);
+    setError("");
+    try {
+      const target = await api.uploadServerFile(props.serverId, path);
+      if (target) {
+        toast(`Uploaded to ${target}`);
+        load(path);
+      }
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function download(entry: FileEntry) {
+    setBusy(true);
+    setError("");
+    try {
+      const target = await api.downloadServerFile(props.serverId, entry.path);
+      if (target) toast(`Saved to ${target}`);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteEntry(entry: FileEntry) {
+    await api.deleteServerFile(props.serverId, entry.path);
+    toast(`Deleted “${entry.name}”`);
+    load(path);
+  }
+
   return (
     <div>
-      <div className="server-section-toolbar">
-        <button className="btn secondary" onClick={goUp} disabled={!path || loading}>
-          <Icon name="chevronLeft" size={13} /> Up
-        </button>
-        <button className="btn secondary" onClick={() => load("")} disabled={loading}>
-          <Icon name="home" size={13} /> Home
-        </button>
-        <span className="mono text-muted" style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
-          {path || "~"}
-        </span>
-        <button className="btn secondary" onClick={() => load(path)} disabled={loading}>
-          <Icon name="refresh" size={14} /> Refresh
-        </button>
+      <div className="file-toolbar">
+        <div className="file-pathbar">
+          <button className="btn secondary" onClick={goUp} disabled={!path || path === "~" || path === "/"}>
+            <Icon name="chevronLeft" size={13} /> Up
+          </button>
+          <button className="btn secondary" onClick={() => load("")} disabled={loading}>
+            <Icon name="home" size={13} /> Home
+          </button>
+          <form
+            className="file-path-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void load(pathInput);
+            }}
+          >
+            <input
+              className="file-path-input mono"
+              value={pathInput}
+              onChange={(e) => setPathInput(e.target.value)}
+              spellCheck={false}
+              aria-label="Remote path"
+            />
+          </form>
+          {hasRootOwned && (
+            <span className="badge warning" title="Some entries are owned by root">
+              sudo
+            </span>
+          )}
+          <button className="btn secondary" onClick={() => load(path)} disabled={loading}>
+            <Icon name="refresh" size={14} /> Refresh
+          </button>
+        </div>
+        <div className="file-actions">
+          <button className="btn secondary" onClick={() => openDialog("folder")} disabled={loading}>
+            <Icon name="plus" size={13} /> New folder
+          </button>
+          <button className="btn secondary" onClick={() => openDialog("file")} disabled={loading}>
+            <Icon name="file" size={13} /> New file
+          </button>
+          <button className="btn secondary" onClick={() => void upload()} disabled={loading || busy}>
+            {busy ? <Spinner size={13} /> : <Icon name="upload" size={13} />} Upload
+          </button>
+          <button
+            className="btn secondary"
+            aria-pressed={showHidden}
+            onClick={() => setShowHidden((value) => !value)}
+          >
+            <Icon name="eye" size={13} /> Hidden {showHidden ? "on" : "off"}
+          </button>
+        </div>
       </div>
 
       {error && <div className="form-error" style={{ marginBottom: 12 }}>{error}</div>}
 
       {loading ? (
         <p className="loading-line">Reading directory…</p>
-      ) : entries.length === 0 ? (
+      ) : visibleEntries.length === 0 ? (
         <EmptyState
-          title="This folder is empty"
-          hint="Nothing to show here. Use Up to browse another directory."
+          title={entries.length > 0 ? "Only hidden entries here" : "This folder is empty"}
+          hint={
+            entries.length > 0
+              ? "Turn on Hidden to show dotfiles in this folder."
+              : "Nothing to show here. Use Up to browse another directory."
+          }
           mark={<Icon name="folder" size={20} />}
         />
       ) : (
@@ -117,13 +279,15 @@ export default function ServerFiles(props: { serverId: string }) {
               <thead>
                 <tr>
                   <th>Name</th>
+                  <th>Owner</th>
                   <th className="num">Size</th>
                   <th>Mode</th>
                   <th>Modified</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
-                {entries.map((entry) => (
+                {visibleEntries.map((entry) => (
                   <tr
                     key={entry.path}
                     className="clickable"
@@ -135,10 +299,60 @@ export default function ServerFiles(props: { serverId: string }) {
                         {entry.name}
                       </span>
                     </td>
+                    <td>
+                      <span className="mono text-small">
+                        {entry.owner || "—"}
+                        {entry.group ? `:${entry.group}` : ""}
+                      </span>
+                      {entry.owner === "root" && (
+                        <span className="badge warning" style={{ marginLeft: 6 }}>
+                          sudo
+                        </span>
+                      )}
+                    </td>
                     <td className="num muted">{entry.isDir ? "—" : formatBytes(entry.size)}</td>
                     <td className="mono muted">{entry.mode}</td>
                     <td className="muted">
                       {entry.modTime ? formatDate(entry.modTime.slice(0, 10), false) : "—"}
+                    </td>
+                    <td>
+                      <div className="file-row-actions" onClick={(e) => e.stopPropagation()}>
+                        {!entry.isDir && (
+                          <button
+                            className="icon-button small"
+                            title={`Download ${entry.name}`}
+                            aria-label={`Download ${entry.name}`}
+                            onClick={() => void download(entry)}
+                            disabled={busy}
+                          >
+                            <Icon name="download" size={13} />
+                          </button>
+                        )}
+                        <button
+                          className="icon-button small"
+                          title={`Rename ${entry.name}`}
+                          aria-label={`Rename ${entry.name}`}
+                          onClick={() => openDialog("rename", entry)}
+                        >
+                          <Icon name="edit" size={13} />
+                        </button>
+                        <button
+                          className="icon-button small"
+                          title={`Permissions for ${entry.name}`}
+                          aria-label={`Permissions for ${entry.name}`}
+                          onClick={() => openDialog("chmod", entry)}
+                        >
+                          <Icon name="lock" size={13} />
+                        </button>
+                        <button
+                          className="icon-button small danger"
+                          title={`Delete ${entry.name}`}
+                          aria-label={`Delete ${entry.name}`}
+                          onClick={() => setPendingDelete(entry)}
+                        >
+                          <Icon name="trash" size={13} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -188,6 +402,64 @@ export default function ServerFiles(props: { serverId: string }) {
             </>
           )}
         </Modal>
+      )}
+
+      {dialog && (
+        <Modal
+          title={`${DIALOG_TITLES[dialog.kind]}${dialog.entry ? ` — ${dialog.entry.name}` : ""}`}
+          onClose={() => setDialog(null)}
+          footer={
+            <>
+              <button className="btn secondary" onClick={() => setDialog(null)} disabled={dialog.busy}>
+                Cancel
+              </button>
+              <button className="btn primary" onClick={() => void submitDialog()} disabled={dialog.busy}>
+                {dialog.busy && <Spinner size={13} />}
+                {DIALOG_ACTIONS[dialog.kind]}
+              </button>
+            </>
+          }
+        >
+          <label className="field">
+            <span>{dialog.kind === "chmod" ? "Mode (octal)" : "Name"}</span>
+            <input
+              autoFocus
+              value={dialog.value}
+              onChange={(e) => setDialog({ ...dialog, value: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void submitDialog();
+                }
+              }}
+              placeholder={dialog.kind === "chmod" ? "0644" : "name"}
+              spellCheck={false}
+            />
+          </label>
+          {dialog.kind === "chmod" && (
+            <p className="form-note">Use three or four octal digits, for example 0644 or 755.</p>
+          )}
+          {dialog.error && <div className="form-error">{dialog.error}</div>}
+        </Modal>
+      )}
+
+      {pendingDelete && (
+        <ConfirmDialog
+          title={pendingDelete.isDir ? "Delete folder?" : "Delete file?"}
+          message={
+            <>
+              <p>
+                Delete <span className="mono">{pendingDelete.path}</span>?
+              </p>
+              {pendingDelete.isDir && <p className="text-muted text-small">The folder must be empty.</p>}
+            </>
+          }
+          warning="This cannot be undone."
+          confirmLabel="Delete"
+          danger
+          onConfirm={() => deleteEntry(pendingDelete)}
+          onClose={() => setPendingDelete(null)}
+        />
       )}
     </div>
   );

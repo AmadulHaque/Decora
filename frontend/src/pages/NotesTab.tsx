@@ -117,6 +117,7 @@ export default function NotesTab(props: {
     toast(`Deleted “${note.title || "Untitled"}”`);
     props.onDataChanged();
     props.onSelect("");
+    setDeleteOpen(false);
   }
 
   function update(patch: Partial<Pick<Note, "title" | "content">>) {

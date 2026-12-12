@@ -218,6 +218,7 @@ function mockBackend({ theme, brandName }) {
   const overview = {
     hostname: "prod-01", os: "Ubuntu 24.04.1 LTS", kernel: "6.8.0-45-generic", arch: "x86_64",
     uptime: "up 42 days, 6 hours", load: "0.14, 0.22, 0.19", cores: "8", cpuModel: "AMD EPYC 7B12",
+    cpuPercent: 12.5,
     memoryTotal: "16.0 GiB", memoryUsed: "6.4 GiB", memoryPercent: 40,
     swapTotal: "2.0 GiB", swapUsed: "128 MiB", swapPercent: 6,
     disks: [
@@ -232,7 +233,8 @@ function mockBackend({ theme, brandName }) {
       { name: "nginx", active: true },
       { name: "postgresql", active: true },
       { name: "docker", active: true },
-      { name: "redis", active: false },
+      { name: "ufw", active: true },
+      { name: "redis-server", active: false },
     ],
   };
 
@@ -603,6 +605,12 @@ function mockBackend({ theme, brandName }) {
     },
     ReorderServers: async () => {},
     ServerOverview: async () => overview,
+    ServerProbe: async () => ({
+      hostname: "prod-01",
+      os: "Ubuntu 24.04.1 LTS",
+      kernel: "6.8.0-45-generic",
+      latencyMs: 42,
+    }),
     ServerTest: async () => "connected\nLinux prod-01 6.8.0-45-generic x86_64 GNU/Linux",
     ServerSection: async (id, section) => {
       const outputs = {
@@ -621,11 +629,12 @@ function mockBackend({ theme, brandName }) {
     ServerExec: async (id, command) => ({ output: `$ ${command}\n(real output would appear here)\n`, cwd: "~", exitCode: 0 }),
     TerminalRun: async (id, termId, command) => ({ output: command === "pwd" ? "/root\n" : `ran: ${command}\n`, cwd: "/root", exitCode: 0 }),
     ServerFiles: async () => [
-      { name: "etc", path: "/etc", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x" },
-      { name: "var", path: "/var", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x" },
-      { name: "app", path: "/app", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x" },
-      { name: "README.md", path: "/README.md", isDir: false, size: 1240, modTime: now, mode: "-rw-r--r--" },
-      { name: "docker-compose.yml", path: "/docker-compose.yml", isDir: false, size: 892, modTime: now, mode: "-rw-r--r--" },
+      { name: "etc", path: "/etc", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x", modeOctal: "0755", owner: "root", group: "root" },
+      { name: "var", path: "/var", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x", modeOctal: "0755", owner: "root", group: "root" },
+      { name: "app", path: "/app", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x", modeOctal: "0755", owner: "deploy", group: "deploy" },
+      { name: ".env", path: "/.env", isDir: false, size: 320, modTime: now, mode: "-rw-------", modeOctal: "0600", owner: "root", group: "root" },
+      { name: "README.md", path: "/README.md", isDir: false, size: 1240, modTime: now, mode: "-rw-r--r--", modeOctal: "0644", owner: "deploy", group: "deploy" },
+      { name: "docker-compose.yml", path: "/docker-compose.yml", isDir: false, size: 892, modTime: now, mode: "-rw-r--r--", modeOctal: "0644", owner: "deploy", group: "deploy" },
     ],
     ServerReadFile: async () => "# Production notes\n\nService is healthy.\n",
     ServerWriteFile: async () => {},
@@ -948,6 +957,9 @@ async function run(theme) {
   await page.getByRole("button", { name: "Add server" }).click();
   await page.waitForTimeout(200);
   await shot(page, `add-server-${theme}`);
+  await page.locator("label").filter({ hasText: "Authentication" }).locator("select").selectOption("agent");
+  await page.waitForTimeout(150);
+  await shot(page, `server-auth-agent-${theme}`);
   await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "Add database" }).click();
@@ -963,6 +975,18 @@ async function run(theme) {
     .getByRole("button", { name: "Connect" })
     .click();
   await page.waitForTimeout(250);
+  await page.waitForSelector(".connection-pill.ok", { timeout: 2000 });
+  const connectionText = (await page.locator(".connection-pill").first().textContent()) ?? "";
+  if (!connectionText.includes("Connected")) {
+    throw new Error(`server connection pill did not report connected: ${connectionText}`);
+  }
+  if ((await page.locator(".service-card").count()) !== 4) {
+    throw new Error("server overview did not render the four service cards");
+  }
+  const cpuText = (await page.locator(".metric").first().textContent()) ?? "";
+  if (!cpuText.includes("%")) {
+    throw new Error(`server overview CPU card is missing a percentage: ${cpuText}`);
+  }
   await shot(page, `server-tab-${theme}`);
 
   const serverNav = page.locator(".service-sidebar");
@@ -976,6 +1000,20 @@ async function run(theme) {
   await serverNav.getByRole("button", { name: "Files" }).click();
   await page.waitForTimeout(350);
   await shot(page, `server-files-${theme}`);
+  if ((await page.locator(".data-table tr").filter({ hasText: ".env" }).count()) !== 0) {
+    throw new Error("hidden file was visible before enabling Hidden");
+  }
+  await page.getByRole("button", { name: "New folder" }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await shot(page, `server-file-new-folder-${theme}`);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: /Hidden/ }).click();
+  await page.waitForTimeout(150);
+  if ((await page.locator(".data-table tr").filter({ hasText: ".env" }).count()) !== 1) {
+    throw new Error("hidden file did not appear after enabling Hidden");
+  }
+  await shot(page, `server-files-hidden-${theme}`);
+  await page.getByRole("button", { name: /Hidden/ }).click();
   await page.locator(".data-table tr").filter({ hasText: "README.md" }).click();
   await page.waitForTimeout(250);
   await shot(page, `server-file-editor-${theme}`);
@@ -983,6 +1021,17 @@ async function run(theme) {
 
   await serverNav.getByRole("button", { name: "Quick actions" }).click();
   await page.waitForTimeout(200);
+  if ((await page.locator(".quick-group").count()) !== 5) {
+    throw new Error("quick actions did not render all five groups");
+  }
+  await page.locator(".action-card").filter({ hasText: "Restart nginx" }).click();
+  await page.waitForSelector(".confirm-body");
+  await shot(page, `server-quick-confirm-${theme}`);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.waitForTimeout(200);
+  if ((await page.locator(".confirm-body").count()) !== 0) {
+    throw new Error("quick action cancel did not close the confirm dialog");
+  }
   await page.locator(".action-card").filter({ hasText: "Disk usage" }).click();
   await page.waitForTimeout(250);
   await shot(page, `server-quick-actions-${theme}`);

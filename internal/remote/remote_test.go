@@ -21,6 +21,75 @@ Swap:     2000000000   128000000  1872000000`
 	}
 }
 
+func TestParseCPUPercent(t *testing.T) {
+	cases := []struct {
+		name string
+		out  string
+		want float64
+	}{
+		{
+			name: "procps",
+			out:  "%Cpu(s):  2.5 us,  1.5 sy,  0.0 ni, 95.5 id,  0.0 wa,  0.5 hi,  0.0 si,  0.0 st",
+			want: 4.5,
+		},
+		{
+			name: "busybox",
+			out:  "CPU:   1% usr   0% sys   0% nic  98% idle   0% io   0% irq   0% sirq",
+			want: 2,
+		},
+		{
+			name: "darwin",
+			out:  "CPU usage: 5.0% user, 10.0% sys, 85.0% idle",
+			want: 15,
+		},
+		{
+			name: "missing",
+			out:  "",
+			want: 0,
+		},
+	}
+	for _, tc := range cases {
+		if got := parseCPUPercent(tc.out); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestFileNameValidationAndMode(t *testing.T) {
+	if _, err := validateFileName("notes.txt"); err != nil {
+		t.Errorf("valid file name rejected: %v", err)
+	}
+	for _, name := range []string{"", ".", "..", "a/b", `a\b`} {
+		if _, err := validateFileName(name); err == nil {
+			t.Errorf("invalid file name %q accepted", name)
+		}
+	}
+	if mode, err := parseMode("0644"); err != nil || mode.Perm() != 0o644 {
+		t.Errorf("parseMode 0644 = %v, %v", mode, err)
+	}
+	if mode, err := parseMode("755"); err != nil || mode.Perm() != 0o755 {
+		t.Errorf("parseMode 755 = %v, %v", mode, err)
+	}
+	for _, mode := range []string{"", "8", "9999", "06444"} {
+		if _, err := parseMode(mode); err == nil {
+			t.Errorf("invalid mode %q accepted", mode)
+		}
+	}
+}
+
+func TestParseShellMarker(t *testing.T) {
+	marker := "__DAYSTACK_DONE_7__"
+	if code, cwd, ok := parseShellMarker(marker+":0:/root\n", marker); !ok || code != 0 || cwd != "/root" {
+		t.Errorf("ok marker: %d %q %v", code, cwd, ok)
+	}
+	if code, cwd, ok := parseShellMarker(marker+":1:/tmp/a:b\n", marker); !ok || code != 1 || cwd != "/tmp/a:b" {
+		t.Errorf("colon cwd: %d %q %v", code, cwd, ok)
+	}
+	if _, _, ok := parseShellMarker("ordinary output\n", marker); ok {
+		t.Error("ordinary output parsed as a marker")
+	}
+}
+
 func TestParseDisksAndNetwork(t *testing.T) {
 	df := `Filesystem      Size  Used Avail Capacity  Mounted on
 /dev/vda1       160G   62G   90G      41%  /

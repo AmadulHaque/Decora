@@ -359,6 +359,13 @@ export type FinanceRoute =
 
 export type ServerAuthType = "password" | "key";
 
+export interface ServerProbe {
+  hostname: string;
+  os: string;
+  kernel: string;
+  latencyMs: number;
+}
+
 export interface ServerRecord {
   id: string;
   name: string;
@@ -367,6 +374,7 @@ export interface ServerRecord {
   username: string;
   authType: ServerAuthType;
   keyPath?: string;
+  useAgent: boolean;
   groupName?: string;
   sortOrder: number;
   hasSecret: boolean;
@@ -384,6 +392,7 @@ export interface ServerInput {
   password?: string;
   keyPath?: string;
   keyPassphrase?: string;
+  useAgent?: boolean;
   groupName?: string;
 }
 
@@ -415,6 +424,7 @@ export interface ServerOverview {
   load: string;
   cores: string;
   cpuModel: string;
+  cpuPercent: number;
   memoryTotal: string;
   memoryUsed: string;
   memoryPercent: number;
@@ -439,6 +449,9 @@ export interface FileEntry {
   size: number;
   modTime: string;
   mode: string;
+  modeOctal: string;
+  owner: string;
+  group: string;
 }
 
 /* ---------------- Databases ---------------- */

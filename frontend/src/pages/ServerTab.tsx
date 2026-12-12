@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
-import type { ServerRecord } from "../lib/types";
+import type { ServerProbe, ServerRecord } from "../lib/types";
 import { Icon, Spinner } from "../components/ui";
 import ServerOverviewPanel from "./server/ServerOverviewPanel";
 import ServerTerminal from "./server/ServerTerminal";
@@ -82,8 +82,11 @@ const SECTION_META: Record<string, { title: string; description: string }> = {
 export default function ServerTab(props: { server?: ServerRecord }) {
   const server = props.server;
   const [section, setSection] = useState<Section>("overview");
-  const [testState, setTestState] = useState<"idle" | "running" | "ok" | "error">("idle");
-  const [testText, setTestText] = useState("");
+  const [connection, setConnection] = useState<"idle" | "checking" | "ok" | "error">("idle");
+  const [probe, setProbe] = useState<ServerProbe | null>(null);
+  const [connectionError, setConnectionError] = useState("");
+  const [notice, setNotice] = useState("");
+  const probeSeq = useRef(0);
 
   const nav = NAV.filter((item) => !(!server && item.serverOnly));
 
@@ -92,17 +95,35 @@ export default function ServerTab(props: { server?: ServerRecord }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [server?.id]);
 
-  async function testConnection() {
+  useEffect(() => {
+    probeSeq.current++;
+    setProbe(null);
+    setConnectionError("");
+    setNotice("");
+    if (!server) {
+      setConnection("idle");
+      return;
+    }
+    void checkConnection();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [server?.id]);
+
+  async function checkConnection() {
     if (!server) return;
-    setTestState("running");
-    setTestText("");
+    const seq = ++probeSeq.current;
+    setConnection("checking");
+    setConnectionError("");
+    setNotice("");
     try {
-      const output = await api.serverTest(server.id);
-      setTestState("ok");
-      setTestText(output.split("\n")[0] || "Connected");
+      const result = await api.serverProbe(server.id);
+      if (seq !== probeSeq.current) return;
+      setProbe(result);
+      setConnection("ok");
     } catch (e) {
-      setTestState("error");
-      setTestText(errorMessage(e));
+      if (seq !== probeSeq.current) return;
+      setProbe(null);
+      setConnection("error");
+      setConnectionError(errorMessage(e));
     }
   }
 
@@ -110,11 +131,14 @@ export default function ServerTab(props: { server?: ServerRecord }) {
     if (!server) return;
     try {
       await api.resetHostKey(server.id);
-      setTestText("Host key forgotten — connecting again will trust the current key.");
-      setTestState("idle");
+      probeSeq.current++;
+      setProbe(null);
+      setConnection("idle");
+      setConnectionError("");
+      setNotice("Host key forgotten — test again to trust the current key.");
     } catch (e) {
-      setTestState("error");
-      setTestText(errorMessage(e));
+      setConnection("error");
+      setConnectionError(errorMessage(e));
     }
   }
 
@@ -157,31 +181,48 @@ export default function ServerTab(props: { server?: ServerRecord }) {
             </span>
           )}
           <div className="toolbar-spacer" />
-          {testText && (
+          {server && (
             <span
-              className={`text-small ${testState === "error" ? "amount-negative" : "amount-positive"}`}
-              style={{
-                maxWidth: 360,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}
-              title={testText}
+              className={`connection-pill ${connection}`}
+              title={
+                connection === "error"
+                  ? connectionError
+                  : probe
+                    ? `${probe.hostname} · ${probe.os} · ${probe.kernel}`
+                    : "Connection not checked yet"
+              }
             >
-              {testText}
+              <span
+                className={`status-dot ${
+                  connection === "ok" ? "" : connection === "error" ? "error" : "off"
+                }`}
+              />
+              {connection === "checking"
+                ? "Checking…"
+                : connection === "ok"
+                  ? `Connected · ${probe?.latencyMs ?? 0} ms`
+                  : connection === "error"
+                    ? "Offline"
+                    : "Not checked"}
             </span>
           )}
+          {connectionError && (
+            <span className="connection-error text-small" title={connectionError}>
+              {connectionError}
+            </span>
+          )}
+          {notice && <span className="text-small amount-positive">{notice}</span>}
           {server && (
             <button
               className="btn secondary"
-              onClick={testConnection}
-              disabled={testState === "running"}
+              onClick={checkConnection}
+              disabled={connection === "checking"}
             >
-              {testState === "running" ? <Spinner size={13} /> : <Icon name="bolt" size={13} />} Test
-              connection
+              {connection === "checking" ? <Spinner size={13} /> : <Icon name="bolt" size={13} />}{" "}
+              Test connection
             </button>
           )}
-          {server && testState === "error" && testText.includes("host key changed") && (
+          {server && connection === "error" && connectionError.includes("host key changed") && (
             <button className="btn danger" onClick={resetHostKey}>
               Forget host key
             </button>

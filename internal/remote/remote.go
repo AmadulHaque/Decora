@@ -14,6 +14,7 @@ import (
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
 
 	"daystack/internal/servers"
 )
@@ -21,12 +22,28 @@ import (
 type Service struct {
 	servers *servers.Service
 
-	mu  sync.Mutex
-	cwd map[string]string
+	mu     sync.Mutex
+	cwd    map[string]string
+	shells map[string]*shellSession
 }
 
 func New(serverSvc *servers.Service) *Service {
-	return &Service{servers: serverSvc, cwd: map[string]string{}}
+	return &Service{
+		servers: serverSvc,
+		cwd:     map[string]string{},
+		shells:  map[string]*shellSession{},
+	}
+}
+
+// Close ends every persistent terminal shell and its SSH connection.
+func (s *Service) Close() {
+	s.mu.Lock()
+	shells := s.shells
+	s.shells = map[string]*shellSession{}
+	s.mu.Unlock()
+	for _, shell := range shells {
+		shell.close()
+	}
 }
 
 // dial opens an SSH connection using the saved credentials. Unknown host keys
@@ -37,10 +54,11 @@ func (s *Service) dial(ctx context.Context, serverID string) (*ssh.Client, error
 	if err != nil {
 		return nil, err
 	}
-	auth, err := authMethods(creds)
+	auth, cleanup, err := authMethods(creds)
 	if err != nil {
 		return nil, err
 	}
+	defer cleanup()
 	addr := net.JoinHostPort(creds.Host, strconv.Itoa(creds.Port))
 	config := &ssh.ClientConfig{
 		User:            creds.Username,
@@ -71,21 +89,71 @@ func (s *Service) hostKeyCallback(ctx context.Context, creds servers.Credentials
 	}
 }
 
-func authMethods(creds servers.Credentials) ([]ssh.AuthMethod, error) {
+type Probe struct {
+	Hostname  string `json:"hostname"`
+	OS        string `json:"os"`
+	Kernel    string `json:"kernel"`
+	LatencyMS int64  `json:"latencyMs"`
+}
+
+// Probe opens a fresh SSH connection and reports its auth/connect latency
+// plus a little read-only host identity. It never runs a mutating command.
+func (s *Service) Probe(ctx context.Context, serverID string) (Probe, error) {
+	started := time.Now()
+	client, err := s.dial(ctx, serverID)
+	if err != nil {
+		return Probe{}, err
+	}
+	defer client.Close()
+	probe := Probe{LatencyMS: time.Since(started).Milliseconds()}
+
+	out, code, err := runScript(client, `hostname; . /etc/os-release 2>/dev/null; printf '%s\n' "$PRETTY_NAME"; uname -r`)
+	if err != nil {
+		return Probe{}, err
+	}
+	if code != 0 {
+		return Probe{}, fmt.Errorf("host identity command exited with %d", code)
+	}
+	lines := strings.Split(strings.TrimRight(out, "\r\n"), "\n")
+	if len(lines) > 0 {
+		probe.Hostname = strings.TrimSpace(lines[0])
+	}
+	if len(lines) > 1 {
+		probe.OS = strings.TrimSpace(lines[1])
+	}
+	if len(lines) > 2 {
+		probe.Kernel = strings.TrimSpace(lines[2])
+	}
+	return probe, nil
+}
+
+func authMethods(creds servers.Credentials) ([]ssh.AuthMethod, func(), error) {
+	if creds.UseAgent {
+		socket := strings.TrimSpace(os.Getenv("SSH_AUTH_SOCK"))
+		if socket == "" {
+			return nil, func() {}, errors.New("SSH_AUTH_SOCK is not set; start ssh-agent or choose key/password authentication")
+		}
+		conn, err := net.Dial("unix", socket)
+		if err != nil {
+			return nil, func() {}, fmt.Errorf("connect SSH agent: %w", err)
+		}
+		client := agent.NewClient(conn)
+		return []ssh.AuthMethod{ssh.PublicKeysCallback(client.Signers)}, func() { _ = conn.Close() }, nil
+	}
 	if creds.AuthType == "password" {
 		if creds.Password == "" {
-			return nil, errors.New("no password stored for this server")
+			return nil, func() {}, errors.New("no password stored for this server")
 		}
-		return []ssh.AuthMethod{ssh.Password(creds.Password)}, nil
+		return []ssh.AuthMethod{ssh.Password(creds.Password)}, func() {}, nil
 	}
 
 	path, err := expandPath(creds.KeyPath)
 	if err != nil {
-		return nil, err
+		return nil, func() {}, err
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read private key %s: %w", path, err)
+		return nil, func() {}, fmt.Errorf("read private key %s: %w", path, err)
 	}
 	var signer ssh.Signer
 	if creds.KeyPassphrase != "" {
@@ -94,9 +162,9 @@ func authMethods(creds servers.Credentials) ([]ssh.AuthMethod, error) {
 		signer, err = ssh.ParsePrivateKey(raw)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("parse private key: %w", err)
+		return nil, func() {}, fmt.Errorf("parse private key: %w", err)
 	}
-	return []ssh.AuthMethod{ssh.PublicKeys(signer)}, nil
+	return []ssh.AuthMethod{ssh.PublicKeys(signer)}, func() {}, nil
 }
 
 func expandPath(path string) (string, error) {

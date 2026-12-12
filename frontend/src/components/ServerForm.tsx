@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { api, errorMessage } from "../lib/api";
-import type { ServerAuthType, ServerInput, ServerRecord } from "../lib/types";
+import type { ServerInput, ServerRecord } from "../lib/types";
 import { Modal } from "./ui";
 
 export default function ServerForm(props: {
@@ -15,7 +15,9 @@ export default function ServerForm(props: {
   const [host, setHost] = useState(editing?.host ?? "");
   const [port, setPort] = useState(String(editing?.port ?? 22));
   const [username, setUsername] = useState(editing?.username ?? "root");
-  const [authType, setAuthType] = useState<ServerAuthType>(editing?.authType ?? "key");
+  const [authChoice, setAuthChoice] = useState<"password" | "key" | "agent">(
+    editing?.useAgent ? "agent" : editing?.authType ?? "key",
+  );
   const [password, setPassword] = useState("");
   const [keyPath, setKeyPath] = useState(editing?.keyPath ?? "~/.ssh/id_ed25519");
   const [keyPassphrase, setKeyPassphrase] = useState("");
@@ -35,8 +37,14 @@ export default function ServerForm(props: {
       setError("Port must be between 1 and 65535.");
       return;
     }
-    if (authType === "key" && !keyPath.trim()) {
+    if (authChoice === "key" && !keyPath.trim()) {
       setError("Private key path is required for key authentication.");
+      return;
+    }
+    const keepPassword =
+      editing?.authType === "password" && !editing.useAgent && editing.hasSecret;
+    if (authChoice === "password" && !password && !keepPassword) {
+      setError("Password is required for password authentication.");
       return;
     }
     const input: ServerInput = {
@@ -44,11 +52,12 @@ export default function ServerForm(props: {
       host: host.trim(),
       port: portNumber,
       username: username.trim(),
-      authType,
+      authType: authChoice === "password" ? "password" : "key",
+      useAgent: authChoice === "agent" || undefined,
       groupName: groupName.trim() || undefined,
-      keyPath: authType === "key" ? keyPath.trim() : undefined,
-      password: authType === "password" ? password || undefined : undefined,
-      keyPassphrase: authType === "key" ? keyPassphrase || undefined : undefined,
+      keyPath: authChoice === "key" ? keyPath.trim() : undefined,
+      password: authChoice === "password" ? password || undefined : undefined,
+      keyPassphrase: authChoice === "key" ? keyPassphrase || undefined : undefined,
     };
     setSaving(true);
     try {
@@ -134,16 +143,17 @@ export default function ServerForm(props: {
           <label className="field">
             <span>Authentication</span>
             <select
-              value={authType}
-              onChange={(e) => setAuthType(e.target.value as ServerAuthType)}
+              value={authChoice}
+              onChange={(e) => setAuthChoice(e.target.value as "password" | "key" | "agent")}
             >
               <option value="key">Private key</option>
               <option value="password">Password</option>
+              <option value="agent">SSH agent</option>
             </select>
           </label>
         </div>
 
-        {authType === "key" ? (
+        {authChoice === "key" ? (
           <div className="form-row">
             <label className="field">
               <span>Private key path</span>
@@ -158,7 +168,7 @@ export default function ServerForm(props: {
               />
             </label>
           </div>
-        ) : (
+        ) : authChoice === "password" ? (
           <label className="field">
             <span>Password {editing?.hasSecret ? "(leave blank to keep)" : ""}</span>
             <input
@@ -167,11 +177,15 @@ export default function ServerForm(props: {
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>
+        ) : (
+          <div className="form-note">
+            Uses your running SSH agent (SSH_AUTH_SOCK). No secret is stored in Daystack.
+          </div>
         )}
 
         <p className="form-note">
-          Credentials stay in the local SQLite database and are only used by the SSH layer.
-          They are never included in app responses.
+          Passwords and key passphrases are stored in your operating system keychain, never in
+          SQLite. They are only read by the SSH layer and are never returned to the frontend.
         </p>
 
         {error && <div className="form-error">{error}</div>}
