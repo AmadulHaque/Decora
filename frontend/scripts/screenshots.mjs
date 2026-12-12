@@ -1107,6 +1107,169 @@ function mockBackend({ theme, brandName }) {
       notes = notes.filter((note) => note.id !== id);
     },
 
+    WebServerStatus: async () => ({
+      installed: [
+        {
+          name: "nginx",
+          label: "Nginx",
+          version: "v1.24.0 (Ubuntu)",
+          active: true,
+          bootEnabled: true,
+          bootState: "enabled",
+          configDir: "/etc/nginx",
+          logAccess: "/var/log/nginx/access.log",
+          logError: "/var/log/nginx/error.log",
+          description: "High-performance web server and reverse proxy",
+        },
+      ],
+      sites: [
+        {
+          name: "default",
+          domains: [],
+          kind: "static",
+          default: true,
+          enabled: true,
+          folder: "/var/www/html",
+          configPath: "/etc/nginx/sites-available/default",
+          lines: "1-78",
+          proxyTarget: "",
+          https: false,
+          logAccess: "/var/log/nginx/access.log",
+          logError: "/var/log/nginx/error.log",
+          sharedLogs: true,
+          serverIp: "103.42.5.212",
+        },
+        {
+          name: "rongomonch",
+          domains: ["www.rongomonch.com", "rongomonch.com"],
+          kind: "proxy",
+          default: false,
+          enabled: true,
+          folder: "/var/www/rongomonch/current/public",
+          configPath: "/etc/nginx/sites-available/rongomonch",
+          lines: "6-62, 65-77",
+          proxyTarget: "http://127.0.0.1:8010",
+          https: true,
+          certificate: {
+            path: "/etc/nginx/ssl/rongomonch.pem",
+            subject:
+              'C=US, O="CloudFlare, Inc.", OU=CloudFlare Origin SSL Certificate Authority, L=San Francisco, ST=California',
+            expires: "Dec 1 23:59:59 2041 GMT",
+            days: 5468,
+          },
+          logAccess: "/var/log/nginx/access.log",
+          logError: "/var/log/nginx/error.log",
+          sharedLogs: true,
+          serverIp: "103.42.5.212",
+        },
+      ],
+      ports: [
+        { proto: "tcp", local: "0.0.0.0:443", process: "", raw: 'LISTEN 0      511          0.0.0.0:443      0.0.0.0:*    users:(("nginx",pid=904,fd=10),("nginx",pid=903,fd=10),("nginx",pid=902,fd=10),("nginx",pid=901,fd=10),("nginx",pid=899,fd=10))' },
+        { proto: "tcp", local: "0.0.0.0:80", process: "", raw: 'LISTEN 0      511          0.0.0.0:80       0.0.0.0:*    users:(("nginx",pid=904,fd=7),("nginx",pid=903,fd=7),("nginx",pid=902,fd=7),("nginx",pid=901,fd=7),("nginx",pid=899,fd=7))' },
+        { proto: "tcp", local: "[::]:443", process: "", raw: 'LISTEN 0      511             [::]:443         [::]:*    users:(("nginx",pid=904,fd=9),("nginx",pid=903,fd=9),("nginx",pid=902,fd=9),("nginx",pid=901,fd=9),("nginx",pid=899,fd=9))' },
+        { proto: "tcp", local: "[::]:80", process: "", raw: 'LISTEN 0      511             [::]:80          [::]:*    users:(("nginx",pid=904,fd=8),("nginx",pid=903,fd=8),("nginx",pid=902,fd=8),("nginx",pid=901,fd=8),("nginx",pid=899,fd=8))' },
+      ],
+      available: [
+        { name: "apache2", label: "Apache HTTP Server", version: "", active: false, bootEnabled: false, bootState: "", configDir: "/etc/apache2", logAccess: "/var/log/apache2/access.log", logError: "/var/log/apache2/error.log", description: "The classic, module-rich web server" },
+        { name: "caddy", label: "Caddy", version: "", active: false, bootEnabled: false, bootState: "", configDir: "/etc/caddy", logAccess: "", logError: "", description: "Modern web server with automatic HTTPS" },
+        { name: "openlitespeed", label: "OpenLiteSpeed", version: "", active: false, bootEnabled: false, bootState: "", configDir: "/usr/local/lsws/conf", logAccess: "", logError: "", description: "Event-driven server with built-in caching and web admin" },
+        { name: "lighttpd", label: "Lighttpd", version: "", active: false, bootEnabled: false, bootState: "", configDir: "/etc/lighttpd", logAccess: "", logError: "", description: "Lightweight server for low-resource machines" },
+      ],
+      configFiles: ["/etc/nginx/nginx.conf", "/etc/nginx/sites-available/default", "/etc/nginx/sites-available/rongomonch"],
+      serverIp: "103.42.5.212",
+    }),
+    WebServerAction: async (serverId, action, name) => ({ output: `${action} ${name}`, message: `${name}: ${action} ok`, exitCode: 0 }),
+    WebServerLogs: async () =>
+      "2026/12/12 09:14:02 [error] 904#904: *182 upstream timed out (110: Connection timed out) while reading response header\n2026/12/12 09:15:44 [warn] 904#904: *183 an upstream response is buffered to a temporary file",
+    AddWebServerSite: async (serverId, input) => ({ output: "", message: `Site ${input.domain} added`, exitCode: 0 }),
+    DeleteWebServerSite: async (serverId, name) => ({ output: "", message: `Site ${name} removed`, exitCode: 0 }),
+    WebServerSitePreview: async (input) =>
+      `server {\n    listen 80;\n    listen [::]:80;\n    server_name ${input.domain || "example.com"};\n\n    root ${input.folder || "/var/www/example.com"};\n    index index.html index.htm;\n\n    location / {\n        try_files $uri $uri/ =404;\n    }\n}\n`,
+
+    DatabasesStatus: async (serverId, engine) => {
+      const engines = [
+        { engine: "mysql", label: "MySQL / MariaDB", version: "10.11.6", service: "mariadb", package: "mariadb-server", client: "mysql", installed: false, active: false, bootEnabled: false, bootState: "disabled" },
+        { engine: "postgresql", label: "PostgreSQL", version: "16.16", service: "postgresql", package: "postgresql", client: "psql", installed: true, active: true, bootEnabled: true, bootState: "enabled" },
+        { engine: "mongodb", label: "MongoDB", version: "", service: "mongod", package: "mongodb-org", client: "mongosh", installed: false, active: false, bootEnabled: false, bootState: "" },
+        { engine: "redis", label: "Redis", version: "7.0.15", service: "redis-server", package: "redis-server", client: "redis-cli", installed: true, active: true, bootEnabled: true, bootState: "enabled" },
+      ];
+      const pg = engine === "postgresql";
+      return {
+        engine,
+        engines,
+        databases: pg
+          ? [
+              { name: "rongomonch_db", size: "98.7 MB", owner: "deploy", encoding: "UTF8", system: false },
+              { name: "postgres", size: "7.5 MB", owner: "postgres", encoding: "UTF8", system: true },
+            ]
+          : [],
+        users: pg
+          ? [
+              { name: "deploy", role: "login", login: true, system: false },
+              { name: "postgres", role: "superuser", login: true, system: true },
+            ]
+          : [],
+        serverIp: "103.42.5.212",
+        message: "",
+        logPaths: ["/var/log/postgresql/postgresql-16-main.log"],
+        configFiles: ["/etc/postgresql/16/main/postgresql.conf", "/etc/postgresql/16/main/pg_hba.conf"],
+      };
+    },
+    DatabaseAction: async (serverId, engine, action) => ({ output: `${action} ${engine}`, message: `${engine}: ${action} ok`, exitCode: 0 }),
+    DatabaseConsole: async (serverId, engine, database, statement) => ({ output: `${engine} ${database}: ${statement}\n(1 row)`, message: "Query executed", exitCode: 0 }),
+    DatabaseLogs: async () => "2026-12-12 09:14:02.104 UTC [904] LOG:  database system is ready to accept connections\n2026-12-12 09:16:44.553 UTC [1042] ERROR:  relation \"users\" does not exist",
+    DatabaseUserGrants: async (serverId, engine, user) => `Role name | Attributes | Member of\n----------+------------+-----------\n${user}   |            | {}`,
+    ReadSystemFile: async (serverId, path) => `# ${path}\n# managed by Daystack\nlisten_addresses = 'localhost'\nport = 5432\nmax_connections = 100\n`,
+    CreateSystemDatabase: async () => ({ output: "", message: "Database created", exitCode: 0 }),
+    DeleteSystemDatabase: async (serverId, engine, name) => ({ output: "", message: `Database ${name} deleted`, exitCode: 0 }),
+    CreateDatabaseUser: async () => ({ output: "", message: "User created", exitCode: 0 }),
+    DeleteDatabaseUser: async (serverId, engine, name) => ({ output: "", message: `User ${name} deleted`, exitCode: 0 }),
+    SetDatabaseUserPassword: async (serverId, engine, user) => ({ output: "", message: `Password updated for ${user}`, exitCode: 0 }),
+    RenameDatabaseUser: async (serverId, engine, user, next) => ({ output: "", message: `User renamed to ${next}`, exitCode: 0 }),
+    GrantDatabaseUser: async (serverId, input) => ({ output: "", message: `Granted on ${input.database}`, exitCode: 0 }),
+    CreateDatabaseAndUser: async (serverId, input) => ({ output: "", message: `Created ${input.database} and ${input.user}`, exitCode: 0 }),
+
+    RuntimesStatus: async () => ({
+      arch: "x86_64",
+      users: ["root", "deploy"],
+      runtimes: [
+        { runtime: "node", label: "Node.js", installed: false, versions: [], note: "Official Node.js builds for the server architecture, checked against the published SHA-256 checksums. The first version you install becomes the default." },
+        { runtime: "bun", label: "Bun", installed: true, versions: [{ version: "1.1.30", source: "system", path: "/usr/local/bin/bun", default: true }], note: "Installed for the selected user with Bun's official installer." },
+        { runtime: "go", label: "Go", installed: true, versions: [{ version: "1.24.0", source: "system", path: "/usr/local/go/bin/go", default: true }], note: "Installed with the system package manager." },
+        { runtime: "php", label: "PHP", installed: true, versions: [{ version: "8.3.6", source: "system", path: "/usr/bin/php", default: true }], note: "Installed with the system package manager." },
+      ],
+    }),
+    AvailableRuntimeVersions: async (runtime) =>
+      runtime === "node"
+        ? [
+            { version: "26.15.0", label: "26.15.0 (Active LTS)", lts: true },
+            { version: "24.12.0", label: "24.12.0 (Maintenance LTS)", lts: true },
+            { version: "22.21.0", label: "22.21.0 (Maintenance LTS)", lts: true },
+            { version: "27.2.0", label: "27.2.0 (Current)", lts: false },
+          ]
+        : [],
+    InstallRuntimeVersion: async (serverId, input) => ({ output: "", message: `${input.runtime} installed`, exitCode: 0 }),
+    SetRuntimeDefault: async (serverId, runtime, version) => ({ output: "", message: `Default set to ${version}`, exitCode: 0 }),
+    UninstallRuntimeVersion: async (serverId, runtime, version) => ({ output: "", message: `${runtime} ${version} removed`, exitCode: 0 }),
+    InstallNvm: async (serverId, user) => ({ output: "", message: `nvm installed for ${user}`, exitCode: 0 }),
+
+    CronStatus: async (serverId, user) => ({
+      active: true,
+      bootEnabled: true,
+      timezone: "+06",
+      user,
+      users: ["root", "deploy"],
+      jobs: [],
+      variables: [],
+      raw: "",
+      systemFiles: [{ path: "/etc/crontab", content: "SHELL=/bin/sh\n17 * * * *\troot\tcd / && run-parts --report /etc/cron.hourly\n" }],
+    }),
+    AddCronJob: async () => ({ output: "", message: "Cron job added", exitCode: 0 }),
+    AddCronVariable: async () => ({ output: "", message: "Variable added", exitCode: 0 }),
+    DeleteCronJob: async () => ({ output: "", message: "Cron job deleted", exitCode: 0 }),
+    SaveCronRaw: async () => ({ output: "", message: "Crontab saved", exitCode: 0 }),
+    CronLogs: async () => "Dec 12 09:00:01 my-server CRON[1204]: (root) CMD (cd / && run-parts --report /etc/cron.hourly)\nDec 12 09:00:01 my-server CRON[1205]: (root) MAIL (mailed 41 bytes of output)",
+
     // Settings modal helpers used in later phases.
     BackupNow: async () => ({ name: "Daystack-2026-12-10-120000-000.db", path: "/Users/me/Library/Application Support/Daystack/data/backups/Daystack-2026-12-10-120000-000.db", size: 48210, modTime: new Date().toISOString() }),
     ListBackups: async () => [{ name: "Daystack-2026-12-10-090000-000.db", path: "/Users/me/Library/Application Support/Daystack/data/backups/Daystack-2026-12-10-090000-000.db", size: 48210, modTime: now }],
@@ -1583,6 +1746,29 @@ async function run(theme) {
     await serverNav.getByRole("button", { name: label, exact: true }).click();
     await page.waitForTimeout(300);
     await shot(page, `server-${slug}-${theme}`);
+    if (label === "Web server") {
+      await page.getByRole("button", { name: "Add site" }).click();
+      await page.waitForSelector('[role="dialog"]');
+      await page.getByRole("button", { name: /Show the configuration/ }).click();
+      await page.waitForTimeout(200);
+      await shot(page, `server-web-add-site-${theme}`);
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.waitForTimeout(200);
+    }
+    if (label === "Databases") {
+      await page.getByRole("button", { name: /Database \+ user/ }).click();
+      await page.waitForSelector('[role="dialog"]');
+      await shot(page, `server-databases-create-${theme}`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(200);
+    }
+    if (label === "Cron jobs") {
+      await page.getByRole("button", { name: "Add job", exact: true }).first().click();
+      await page.waitForSelector('[role="dialog"]');
+      await shot(page, `server-cron-add-${theme}`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(200);
+    }
   }
 
   await homeTab();

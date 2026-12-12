@@ -7,6 +7,10 @@ import ServerTerminal from "./server/ServerTerminal";
 import ServerFiles from "./server/ServerFiles";
 import ServerSectionPanel from "./server/ServerSectionPanel";
 import ServerQuickActions from "./server/ServerQuickActions";
+import ServerWebServer from "./server/ServerWebServer";
+import ServerDatabases from "./server/ServerDatabases";
+import ServerRuntimes from "./server/ServerRuntimes";
+import ServerCron from "./server/ServerCron";
 
 type Section =
   | "overview"
@@ -86,6 +90,7 @@ export default function ServerTab(props: { server?: ServerRecord }) {
   const [probe, setProbe] = useState<ServerProbe | null>(null);
   const [connectionError, setConnectionError] = useState("");
   const [notice, setNotice] = useState("");
+  const [sectionReload, setSectionReload] = useState(0);
   const probeSeq = useRef(0);
 
   const nav = NAV.filter((item) => !(!server && item.serverOnly));
@@ -182,6 +187,15 @@ export default function ServerTab(props: { server?: ServerRecord }) {
               </span>
             )}
             <div className="toolbar-spacer" />
+            {server && (section === "web" || section === "databases" || section === "runtimes" || section === "cron") && (
+              <button
+                className="icon-button"
+                title="Refresh"
+                onClick={() => setSectionReload((value) => value + 1)}
+              >
+                <Icon name="refresh" size={15} />
+              </button>
+            )}
             {server && (
               <span
                 className={`connection-pill ${connection}`}
@@ -238,14 +252,34 @@ export default function ServerTab(props: { server?: ServerRecord }) {
             {section === "overview" && <ServerOverviewPanel serverId={server?.id} />}
             {section === "quick" && <ServerQuickActions server={server} />}
             {section === "files" && server && <ServerFiles key={server.id} serverId={server.id} />}
-            {section !== "overview" && section !== "quick" && section !== "files" && meta && server && (
-              <ServerSectionPanel
-                serverId={server.id}
-                section={section}
-                title={meta.title}
-                description={meta.description}
-              />
+            {section === "web" && server && (
+              <ServerWebServer key={server.id} serverId={server.id} reloadKey={sectionReload} />
             )}
+            {section === "databases" && server && (
+              <ServerDatabases key={server.id} serverId={server.id} reloadKey={sectionReload} />
+            )}
+            {section === "runtimes" && server && (
+              <ServerRuntimes key={server.id} serverId={server.id} reloadKey={sectionReload} />
+            )}
+            {section === "cron" && server && (
+              <ServerCron key={server.id} serverId={server.id} reloadKey={sectionReload} />
+            )}
+            {section !== "overview" &&
+              section !== "quick" &&
+              section !== "files" &&
+              section !== "web" &&
+              section !== "databases" &&
+              section !== "runtimes" &&
+              section !== "cron" &&
+              meta &&
+              server && (
+                <ServerSectionPanel
+                  serverId={server.id}
+                  section={section}
+                  title={meta.title}
+                  description={meta.description}
+                />
+              )}
           </div>
         )}
       </div>

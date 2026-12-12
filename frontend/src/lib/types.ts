@@ -602,3 +602,222 @@ export interface Note {
   createdAt: string;
   updatedAt: string;
 }
+
+/* ---------------- Web server ---------------- */
+
+export interface WebServerInfo {
+  name: string;
+  label: string;
+  version: string;
+  active: boolean;
+  bootEnabled: boolean;
+  bootState: string;
+  configDir: string;
+  logAccess: string;
+  logError: string;
+  description: string;
+}
+
+export interface WebServerCertificate {
+  path: string;
+  subject: string;
+  expires: string;
+  days: number;
+}
+
+export interface WebServerSite {
+  name: string;
+  domains: string[];
+  kind: "static" | "php" | "proxy" | string;
+  default: boolean;
+  enabled: boolean;
+  folder: string;
+  configPath: string;
+  lines: string;
+  proxyTarget: string;
+  https: boolean;
+  certificate?: WebServerCertificate;
+  logAccess: string;
+  logError: string;
+  sharedLogs: boolean;
+  serverIp: string;
+}
+
+export interface WebServerPort {
+  proto: string;
+  local: string;
+  process: string;
+  raw: string;
+}
+
+export interface WebServerStatus {
+  installed: WebServerInfo[];
+  sites: WebServerSite[];
+  ports: WebServerPort[];
+  available: WebServerInfo[];
+  configFiles: string[];
+  serverIp: string;
+}
+
+export interface WebServerActionResult {
+  output: string;
+  message: string;
+  exitCode: number;
+}
+
+export interface WebServerAddSiteInput {
+  domain: string;
+  kind: "static" | "php" | "proxy";
+  folder: string;
+  target: string;
+}
+
+/* ---------------- System databases ---------------- */
+
+export interface SystemActionResult {
+  output: string;
+  message: string;
+  exitCode: number;
+}
+
+export interface DatabaseEngineInfo {
+  engine: string;
+  label: string;
+  version: string;
+  service: string;
+  package: string;
+  client: string;
+  installed: boolean;
+  active: boolean;
+  bootEnabled: boolean;
+  bootState: string;
+}
+
+export interface DatabaseEntry {
+  name: string;
+  size: string;
+  owner: string;
+  encoding: string;
+  system: boolean;
+}
+
+export interface DatabaseUser {
+  name: string;
+  role: string;
+  login: boolean;
+  system: boolean;
+}
+
+export interface DatabasesStatus {
+  engine: string;
+  engines: DatabaseEngineInfo[];
+  databases: DatabaseEntry[];
+  users: DatabaseUser[];
+  serverIp: string;
+  message: string;
+  logPaths: string[];
+  configFiles: string[];
+}
+
+export interface CreateDatabaseInput {
+  engine: string;
+  name: string;
+  owner: string;
+  encoding: string;
+}
+
+export interface CreateDatabaseUserInput {
+  engine: string;
+  name: string;
+  password: string;
+  role: string;
+}
+
+export interface GrantDatabaseInput {
+  engine: string;
+  database: string;
+  user: string;
+  privileges: string;
+}
+
+export interface CreateDatabaseAndUserInput {
+  engine: string;
+  database: string;
+  user: string;
+  password: string;
+  owner: string;
+  encoding: string;
+}
+
+/* ---------------- Runtimes ---------------- */
+
+export interface RuntimeVersion {
+  version: string;
+  source: string;
+  path: string;
+  default: boolean;
+}
+
+export interface RuntimeInfo {
+  runtime: string;
+  label: string;
+  installed: boolean;
+  versions: RuntimeVersion[];
+  note: string;
+}
+
+export interface RuntimesStatus {
+  arch: string;
+  users: string[];
+  runtimes: RuntimeInfo[];
+}
+
+export interface RuntimeVersionOption {
+  version: string;
+  label: string;
+  lts: boolean;
+}
+
+export interface InstallRuntimeInput {
+  runtime: string;
+  version: string;
+  user: string;
+}
+
+/* ---------------- Cron ---------------- */
+
+export interface CronJob {
+  line: number;
+  commentLine: number;
+  schedule: string;
+  command: string;
+  comment: string;
+}
+
+export interface CronVariable {
+  name: string;
+  value: string;
+}
+
+export interface CronSystemFile {
+  path: string;
+  content: string;
+}
+
+export interface CronStatus {
+  active: boolean;
+  bootEnabled: boolean;
+  timezone: string;
+  user: string;
+  users: string[];
+  jobs: CronJob[];
+  variables: CronVariable[];
+  raw: string;
+  systemFiles: CronSystemFile[];
+}
+
+export interface CronJobInput {
+  schedule: string;
+  command: string;
+  comment: string;
+}

@@ -424,6 +424,140 @@ func (a *App) QuickAction(serverID, action string, params map[string]string) (re
 	return a.remote.QuickAction(context.Background(), serverID, action, params)
 }
 
+func (a *App) WebServerStatus(serverID string) (remote.WebServerStatus, error) {
+	return a.remote.WebServerStatus(context.Background(), serverID)
+}
+
+func (a *App) WebServerAction(serverID, action, name string) (remote.WebServerActionResult, error) {
+	return a.remote.WebServerAction(context.Background(), serverID, action, name)
+}
+
+func (a *App) WebServerLogs(serverID, name, kind string) (string, error) {
+	return a.remote.WebServerLogs(context.Background(), serverID, name, kind)
+}
+
+func (a *App) AddWebServerSite(serverID string, in remote.WebServerAddSiteInput) (remote.WebServerActionResult, error) {
+	return a.remote.AddWebServerSite(context.Background(), serverID, in)
+}
+
+func (a *App) DeleteWebServerSite(serverID, name string) (remote.WebServerActionResult, error) {
+	return a.remote.DeleteWebServerSite(context.Background(), serverID, name)
+}
+
+func (a *App) WebServerSitePreview(in remote.WebServerAddSiteInput) (string, error) {
+	return a.remote.PreviewWebServerSite(in)
+}
+
+// ---- System databases ----
+
+func (a *App) DatabasesStatus(serverID, engine string) (remote.DatabasesStatus, error) {
+	return a.remote.DatabasesStatus(context.Background(), serverID, engine)
+}
+
+func (a *App) DatabaseAction(serverID, engine, action string) (remote.SystemActionResult, error) {
+	return a.remote.DatabaseAction(context.Background(), serverID, engine, action)
+}
+
+func (a *App) DatabaseConsole(serverID, engine, database, statement string) (remote.SystemActionResult, error) {
+	return a.remote.DatabaseConsole(context.Background(), serverID, engine, database, statement)
+}
+
+func (a *App) DatabaseLogs(serverID, engine string) (string, error) {
+	return a.remote.DatabaseLogs(context.Background(), serverID, engine)
+}
+
+func (a *App) DatabaseUserGrants(serverID, engine, user string) (string, error) {
+	return a.remote.DatabaseUserGrants(context.Background(), serverID, engine, user)
+}
+
+func (a *App) ReadSystemFile(serverID, path string) (string, error) {
+	return a.remote.ReadSystemFile(context.Background(), serverID, path)
+}
+
+func (a *App) CreateSystemDatabase(serverID string, in remote.CreateDatabaseInput) (remote.SystemActionResult, error) {
+	return a.remote.CreateDatabase(context.Background(), serverID, in)
+}
+
+func (a *App) DeleteSystemDatabase(serverID, engine, name string) (remote.SystemActionResult, error) {
+	return a.remote.DeleteDatabase(context.Background(), serverID, engine, name)
+}
+
+func (a *App) CreateDatabaseUser(serverID string, in remote.CreateDatabaseUserInput) (remote.SystemActionResult, error) {
+	return a.remote.CreateDatabaseUser(context.Background(), serverID, in)
+}
+
+func (a *App) DeleteDatabaseUser(serverID, engine, name string) (remote.SystemActionResult, error) {
+	return a.remote.DeleteDatabaseUser(context.Background(), serverID, engine, name)
+}
+
+func (a *App) SetDatabaseUserPassword(serverID, engine, user, password string) (remote.SystemActionResult, error) {
+	return a.remote.SetDatabaseUserPassword(context.Background(), serverID, engine, user, password)
+}
+
+func (a *App) RenameDatabaseUser(serverID, engine, user, newName string) (remote.SystemActionResult, error) {
+	return a.remote.RenameDatabaseUser(context.Background(), serverID, engine, user, newName)
+}
+
+func (a *App) GrantDatabaseUser(serverID string, in remote.GrantDatabaseInput) (remote.SystemActionResult, error) {
+	return a.remote.GrantDatabaseUser(context.Background(), serverID, in)
+}
+
+func (a *App) CreateDatabaseAndUser(serverID string, in remote.CreateDatabaseAndUserInput) (remote.SystemActionResult, error) {
+	return a.remote.CreateDatabaseAndUser(context.Background(), serverID, in)
+}
+
+// ---- Runtimes ----
+
+func (a *App) RuntimesStatus(serverID string) (remote.RuntimesStatus, error) {
+	return a.remote.RuntimesStatus(context.Background(), serverID)
+}
+
+func (a *App) AvailableRuntimeVersions(runtime string) ([]remote.RuntimeVersionOption, error) {
+	return a.remote.AvailableRuntimeVersions(runtime)
+}
+
+func (a *App) InstallRuntimeVersion(serverID string, in remote.InstallRuntimeInput) (remote.SystemActionResult, error) {
+	return a.remote.InstallRuntimeVersion(context.Background(), serverID, in)
+}
+
+func (a *App) SetRuntimeDefault(serverID, runtime, version string) (remote.SystemActionResult, error) {
+	return a.remote.SetRuntimeDefault(context.Background(), serverID, runtime, version)
+}
+
+func (a *App) UninstallRuntimeVersion(serverID, runtime, version string) (remote.SystemActionResult, error) {
+	return a.remote.UninstallRuntimeVersion(context.Background(), serverID, runtime, version)
+}
+
+func (a *App) InstallNvm(serverID, user string) (remote.SystemActionResult, error) {
+	return a.remote.InstallNvm(context.Background(), serverID, user)
+}
+
+// ---- Cron ----
+
+func (a *App) CronStatus(serverID, user string) (remote.CronStatus, error) {
+	return a.remote.CronStatus(context.Background(), serverID, user)
+}
+
+func (a *App) AddCronJob(serverID, user string, in remote.CronJobInput) (remote.SystemActionResult, error) {
+	return a.remote.AddCronJob(context.Background(), serverID, user, in)
+}
+
+func (a *App) AddCronVariable(serverID, user, name, value string) (remote.SystemActionResult, error) {
+	return a.remote.AddCronVariable(context.Background(), serverID, user, name, value)
+}
+
+func (a *App) DeleteCronJob(serverID, user string, line, commentLine int) (remote.SystemActionResult, error) {
+	return a.remote.DeleteCronJob(context.Background(), serverID, user, line, commentLine)
+}
+
+func (a *App) SaveCronRaw(serverID, user, raw string) (remote.SystemActionResult, error) {
+	return a.remote.SaveCronRaw(context.Background(), serverID, user, raw)
+}
+
+func (a *App) CronLogs(serverID string) (string, error) {
+	return a.remote.CronLogs(context.Background(), serverID)
+}
+
 type terminalDataEvent struct {
 	SessionID string `json:"sessionId"`
 	Data      string `json:"data"`

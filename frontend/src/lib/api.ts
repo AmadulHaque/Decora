@@ -40,6 +40,20 @@ import type {
   Transaction,
   TransactionFilter,
   TransactionInput,
+  CreateDatabaseAndUserInput,
+  CreateDatabaseInput,
+  CreateDatabaseUserInput,
+  CronJobInput,
+  CronStatus,
+  DatabasesStatus,
+  GrantDatabaseInput,
+  InstallRuntimeInput,
+  RuntimesStatus,
+  RuntimeVersionOption,
+  SystemActionResult,
+  WebServerActionResult,
+  WebServerAddSiteInput,
+  WebServerStatus,
 } from "./types";
 
 import { noteSaved } from "./saved";
@@ -222,6 +236,73 @@ export const api = {
     call<QuickActionsStatus>("QuickActionsStatus", serverId),
   quickAction: (serverId: string, action: string, params: Record<string, string> = {}) =>
     call<QuickActionResult>("QuickAction", serverId, action, params),
+  webServerStatus: (serverId: string) =>
+    call<WebServerStatus>("WebServerStatus", serverId),
+  webServerAction: (serverId: string, action: string, name: string) =>
+    call<WebServerActionResult>("WebServerAction", serverId, action, name),
+  webServerLogs: (serverId: string, name: string, kind: "access" | "error") =>
+    call<string>("WebServerLogs", serverId, name, kind),
+  addWebServerSite: (serverId: string, input: WebServerAddSiteInput) =>
+    call<WebServerActionResult>("AddWebServerSite", serverId, input),
+  deleteWebServerSite: (serverId: string, name: string) =>
+    call<WebServerActionResult>("DeleteWebServerSite", serverId, name),
+  webServerSitePreview: (input: WebServerAddSiteInput) =>
+    call<string>("WebServerSitePreview", input),
+
+  databasesStatus: (serverId: string, engine: string) =>
+    call<DatabasesStatus>("DatabasesStatus", serverId, engine),
+  databaseAction: (serverId: string, engine: string, action: string) =>
+    call<SystemActionResult>("DatabaseAction", serverId, engine, action),
+  databaseConsole: (serverId: string, engine: string, database: string, statement: string) =>
+    call<SystemActionResult>("DatabaseConsole", serverId, engine, database, statement),
+  databaseLogs: (serverId: string, engine: string) =>
+    call<string>("DatabaseLogs", serverId, engine),
+  databaseUserGrants: (serverId: string, engine: string, user: string) =>
+    call<string>("DatabaseUserGrants", serverId, engine, user),
+  readSystemFile: (serverId: string, path: string) =>
+    call<string>("ReadSystemFile", serverId, path),
+  createSystemDatabase: (serverId: string, input: CreateDatabaseInput) =>
+    call<SystemActionResult>("CreateSystemDatabase", serverId, input),
+  deleteSystemDatabase: (serverId: string, engine: string, name: string) =>
+    call<SystemActionResult>("DeleteSystemDatabase", serverId, engine, name),
+  createDatabaseUser: (serverId: string, input: CreateDatabaseUserInput) =>
+    call<SystemActionResult>("CreateDatabaseUser", serverId, input),
+  deleteDatabaseUser: (serverId: string, engine: string, name: string) =>
+    call<SystemActionResult>("DeleteDatabaseUser", serverId, engine, name),
+  setDatabaseUserPassword: (serverId: string, engine: string, user: string, password: string) =>
+    call<SystemActionResult>("SetDatabaseUserPassword", serverId, engine, user, password),
+  renameDatabaseUser: (serverId: string, engine: string, user: string, newName: string) =>
+    call<SystemActionResult>("RenameDatabaseUser", serverId, engine, user, newName),
+  grantDatabaseUser: (serverId: string, input: GrantDatabaseInput) =>
+    call<SystemActionResult>("GrantDatabaseUser", serverId, input),
+  createDatabaseAndUser: (serverId: string, input: CreateDatabaseAndUserInput) =>
+    call<SystemActionResult>("CreateDatabaseAndUser", serverId, input),
+
+  runtimesStatus: (serverId: string) =>
+    call<RuntimesStatus>("RuntimesStatus", serverId),
+  availableRuntimeVersions: (runtime: string) =>
+    call<RuntimeVersionOption[]>("AvailableRuntimeVersions", runtime),
+  installRuntimeVersion: (serverId: string, input: InstallRuntimeInput) =>
+    call<SystemActionResult>("InstallRuntimeVersion", serverId, input),
+  setRuntimeDefault: (serverId: string, runtime: string, version: string) =>
+    call<SystemActionResult>("SetRuntimeDefault", serverId, runtime, version),
+  uninstallRuntimeVersion: (serverId: string, runtime: string, version: string) =>
+    call<SystemActionResult>("UninstallRuntimeVersion", serverId, runtime, version),
+  installNvm: (serverId: string, user: string) =>
+    call<SystemActionResult>("InstallNvm", serverId, user),
+
+  cronStatus: (serverId: string, user: string) =>
+    call<CronStatus>("CronStatus", serverId, user),
+  addCronJob: (serverId: string, user: string, input: CronJobInput) =>
+    call<SystemActionResult>("AddCronJob", serverId, user, input),
+  addCronVariable: (serverId: string, user: string, name: string, value: string) =>
+    call<SystemActionResult>("AddCronVariable", serverId, user, name, value),
+  deleteCronJob: (serverId: string, user: string, line: number, commentLine: number) =>
+    call<SystemActionResult>("DeleteCronJob", serverId, user, line, commentLine),
+  saveCronRaw: (serverId: string, user: string, raw: string) =>
+    call<SystemActionResult>("SaveCronRaw", serverId, user, raw),
+  cronLogs: (serverId: string) =>
+    call<string>("CronLogs", serverId),
   openTerminal: (sessionId: string, serverId: string, cols: number, rows: number) =>
     call<void>("OpenTerminal", sessionId, serverId, cols, rows),
   terminalWrite: (sessionId: string, data: string) =>
