@@ -47,7 +47,7 @@ export function TxRow(props: {
             <>
               {formatDate(tx.date, bengaliNumerals)} • {props.accountName}
               {tx.toAccountId ? ` → ${props.toAccountName ?? ""}` : ""}
-              {linked ? " · loan" : ""}
+              {linked ? " · money record" : ""}
             </>
           )}
         </div>

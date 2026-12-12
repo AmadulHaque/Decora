@@ -20,7 +20,7 @@ const ROUTES: { route: FinanceRoute; label: string; icon: string }[] = [
   { route: "transactions", label: "Transactions", icon: "list" },
   { route: "accounts", label: "Accounts", icon: "wallet" },
   { route: "categories", label: "Categories", icon: "layers" },
-  { route: "loans", label: "Loans", icon: "users" },
+  { route: "loans", label: "Given & taken", icon: "users" },
   { route: "budgets", label: "Budgets", icon: "chart" },
   { route: "reports", label: "Reports", icon: "chart" },
   { route: "tasks", label: "Tasks", icon: "check" },
