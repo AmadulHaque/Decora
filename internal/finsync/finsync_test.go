@@ -10,36 +10,45 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/zalando/go-keyring"
+
+	"daystack/internal/accounts"
+	"daystack/internal/categories"
+	"daystack/internal/ledger"
+	"daystack/internal/settings"
+	"daystack/internal/store"
 )
+
+var fixedNow = time.Date(2026, 12, 13, 1, 12, 0, 0, time.UTC)
 
 type fakeSecrets struct {
 	mu     sync.Mutex
 	values map[string]string
 }
 
-func newFakeSecrets() *fakeSecrets {
-	return &fakeSecrets{values: map[string]string{}}
-}
+func newFakeSecrets() *fakeSecrets { return &fakeSecrets{values: map[string]string{}} }
 
-func key(service, user string) string { return service + "/" + user }
+func secretKey(service, user string) string { return service + "/" + user }
 
 func (f *fakeSecrets) Set(service, user, secret string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.values[key(service, user)] = secret
+	f.values[secretKey(service, user)] = secret
 	return nil
 }
 
 func (f *fakeSecrets) Get(service, user string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	value, ok := f.values[key(service, user)]
+	value, ok := f.values[secretKey(service, user)]
 	if !ok {
 		return "", keyring.ErrNotFound
 	}
@@ -49,7 +58,7 @@ func (f *fakeSecrets) Get(service, user string) (string, error) {
 func (f *fakeSecrets) Delete(service, user string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	delete(f.values, key(service, user))
+	delete(f.values, secretKey(service, user))
 	return nil
 }
 
@@ -62,14 +71,26 @@ type fakeGoogle struct {
 	lastBody    map[string]any
 	refreshUsed bool
 	title       string
+	creates     int
 }
 
 func newFakeGoogle() *fakeGoogle {
-	return &fakeGoogle{
-		tabs:   map[string]bool{},
-		values: map[string][][]any{},
-		codes:  map[string]string{},
-	}
+	return &fakeGoogle{tabs: map[string]bool{}, values: map[string][][]any{}, codes: map[string]string{}}
+}
+
+func (f *fakeGoogle) sheet(tab string) [][]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	rows := f.values[tab]
+	out := make([][]any, len(rows))
+	copy(out, rows)
+	return out
+}
+
+func (f *fakeGoogle) setSheet(tab string, rows [][]any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.values[tab] = rows
 }
 
 func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -100,13 +121,13 @@ func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&payload)
 		f.title = payload.Properties.Title
+		f.creates++
 		for _, sheet := range payload.Sheets {
 			f.tabs[sheet.Properties.Title] = true
 		}
 		writeJSON(w, map[string]any{
 			"spreadsheetId":  "sheet-123",
 			"spreadsheetUrl": "https://docs.google.com/spreadsheets/d/sheet-123/edit",
-			"sheets":         []any{},
 		})
 	case r.URL.Path == "/v4/spreadsheets/sheet-123" && r.Method == http.MethodGet:
 		sheets := []any{}
@@ -153,14 +174,27 @@ func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, map[string]any{"valueRanges": valueRanges})
 	case r.URL.Path == "/v4/spreadsheets/sheet-123/values:batchUpdate" && r.Method == http.MethodPost:
-		var payload map[string]any
+		var payload struct {
+			ValueInputOption string `json:"valueInputOption"`
+			Data             []struct {
+				Range  string  `json:"range"`
+				Values [][]any `json:"values"`
+			} `json:"data"`
+		}
 		_ = json.NewDecoder(r.Body).Decode(&payload)
-		f.lastBody = payload
+		for _, update := range payload.Data {
+			f.applyRange(update.Range, update.Values)
+		}
+		f.lastBody = map[string]any{"valueInputOption": payload.ValueInputOption}
 		writeJSON(w, map[string]any{})
 	case strings.HasPrefix(r.URL.Path, "/v4/spreadsheets/sheet-123/values/") && r.Method == http.MethodPut:
-		var payload map[string]any
+		sheetRange, _ := url.PathUnescape(strings.TrimPrefix(r.URL.Path, "/v4/spreadsheets/sheet-123/values/"))
+		var payload struct {
+			Values [][]any `json:"values"`
+		}
 		_ = json.NewDecoder(r.Body).Decode(&payload)
-		f.lastBody = payload
+		f.applyRange(sheetRange, payload.Values)
+		f.lastBody = map[string]any{"valueInputOption": r.URL.Query().Get("valueInputOption")}
 		writeJSON(w, map[string]any{})
 	case strings.HasPrefix(r.URL.Path, "/drive/v3/files/sheet-123") && r.Method == http.MethodGet:
 		writeJSON(w, map[string]any{"owners": []any{map[string]any{"emailAddress": "owner@example.com", "displayName": "Owner"}}})
@@ -168,6 +202,38 @@ func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(`{"error":{"code":404,"message":"not found"}}`))
 	}
+}
+
+func (f *fakeGoogle) applyRange(sheetRange string, rows [][]any) {
+	tab := sheetRange
+	rowIndex := 1
+	if index := strings.Index(tab, "!"); index >= 0 {
+		cell := tab[index+1:]
+		tab = tab[:index]
+		cell = strings.TrimPrefix(cell, "A")
+		if end := strings.IndexAny(cell, ":"); end >= 0 {
+			cell = cell[:end]
+		}
+		if parsed, err := strconv.Atoi(cell); err == nil && parsed >= 1 {
+			rowIndex = parsed
+		}
+	}
+	current := f.values[tab]
+	if rowIndex == 1 && len(rows) > 1 {
+		f.values[tab] = rows
+		return
+	}
+	for len(current) < rowIndex {
+		current = append(current, []any{})
+	}
+	for i, row := range rows {
+		index := rowIndex - 1 + i
+		for len(current) <= index {
+			current = append(current, []any{})
+		}
+		current[index] = row
+	}
+	f.values[tab] = current
 }
 
 func (f *fakeGoogle) handleToken(w http.ResponseWriter, r *http.Request) {
@@ -228,8 +294,8 @@ func (f *fakeGoogle) browser(t *testing.T) func(string) error {
 		if query.Get("scope") != DriveFileScope {
 			t.Errorf("scope = %q", query.Get("scope"))
 		}
-		if query.Get("code_challenge_method") != "S256" {
-			t.Errorf("code_challenge_method = %q", query.Get("code_challenge_method"))
+		if query.Get("code_challenge_method") != "S256" || query.Get("code_challenge") == "" {
+			t.Errorf("PKCE flags missing: %v", query)
 		}
 		if query.Get("access_type") != "offline" || query.Get("prompt") != "consent" {
 			t.Errorf("offline consent flags missing: %v", query)
@@ -248,161 +314,420 @@ func (f *fakeGoogle) browser(t *testing.T) func(string) error {
 	}
 }
 
-func newTestService(t *testing.T, fake *fakeGoogle, secrets *fakeSecrets, server *httptest.Server) *Service {
+type testEnv struct {
+	service  *Service
+	secrets  *fakeSecrets
+	fake     *fakeGoogle
+	store    *store.Store
+	settings *settings.Service
+	backups  string
+}
+
+func setup(t *testing.T) *testEnv {
 	t.Helper()
-	return New(secrets, Config{
-		ClientID:      "client-id",
-		ClientSecret:  "client-secret",
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { st.Close() })
+	settingsSvc := settings.New(st.DB)
+	fake := newFakeGoogle()
+	server := httptest.NewServer(fake)
+	t.Cleanup(server.Close)
+	secrets := newFakeSecrets()
+	backups := filepath.Join(t.TempDir(), "backups")
+	service := New(st.DB, settingsSvc, secrets, Config{
 		AuthURL:       server.URL + "/o/oauth2/auth",
 		TokenURL:      server.URL + "/token",
 		SheetsBaseURL: server.URL,
 		DriveBaseURL:  server.URL,
+		BackupDir:     backups,
 		HTTPClient:    server.Client(),
 		OpenBrowser:   fake.browser(t),
-		Now:           func() time.Time { return time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC) },
+		Now:           func() time.Time { return fixedNow },
 		Sleep:         func(time.Duration) {},
 	})
+	return &testEnv{service: service, secrets: secrets, fake: fake, store: st, settings: settingsSvc, backups: backups}
 }
 
-func TestOAuthAndSheetsSpike(t *testing.T) {
-	fake := newFakeGoogle()
-	server := httptest.NewServer(fake)
-	defer server.Close()
-	secrets := newFakeSecrets()
-	service := newTestService(t, fake, secrets, server)
-	ctx := context.Background()
-
-	if !service.IsConfigured() {
-		t.Fatal("service should be configured")
+func (e *testEnv) configure(t *testing.T) {
+	t.Helper()
+	if _, err := e.service.Configure(context.Background(), "client-id.apps.googleusercontent.com", "client-secret", "Daystack Finance"); err != nil {
+		t.Fatalf("configure: %v", err)
 	}
-	if _, err := service.Connect(ctx); err != nil {
+}
+
+func TestConfigureStoresSecretOnlyInKeychain(t *testing.T) {
+	env := setup(t)
+	env.configure(t)
+
+	all, err := env.settings.All(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all[SettingClientID] != "client-id.apps.googleusercontent.com" {
+		t.Fatalf("client id = %q", all[SettingClientID])
+	}
+	if all[SettingSheetName] != "Daystack Finance" {
+		t.Fatalf("sheet name = %q", all[SettingSheetName])
+	}
+	for key, value := range all {
+		if strings.Contains(value, "client-secret") {
+			t.Fatalf("client secret leaked into settings[%s]", key)
+		}
+	}
+	if got := env.secrets.values[secretKey(KeychainService, SecretClientSecret)]; got != "client-secret" {
+		t.Fatalf("keychain client secret = %q", got)
+	}
+	status, err := env.service.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !status.Configured || !status.SecretStored || status.Connected {
+		t.Fatalf("unexpected status: %+v", status)
+	}
+	if status.Mode != "local" {
+		t.Fatalf("mode = %q", status.Mode)
+	}
+
+	if err := env.secrets.Delete(KeychainService, SecretClientSecret); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.service.Configure(context.Background(), "client-id.apps.googleusercontent.com", "", "Daystack Finance"); err == nil {
+		t.Fatal("expected missing secret error")
+	}
+	if _, err := env.service.Configure(context.Background(), "not-a-client-id", "secret", "Daystack Finance"); err == nil {
+		t.Fatal("expected invalid client id error")
+	}
+}
+
+func (e *testEnv) seed(t *testing.T) (accounts.Account, categories.Category, ledger.Transaction) {
+	t.Helper()
+	ctx := context.Background()
+	accountSvc := accounts.New(e.store.DB)
+	categorySvc := categories.New(e.store.DB)
+	ledgerSvc := ledger.New(e.store.DB)
+
+	account, err := accountSvc.Create(ctx, accounts.Input{Name: "Cash", Type: "cash", OpeningBalance: 10000})
+	if err != nil {
+		t.Fatalf("create account: %v", err)
+	}
+	category, err := categorySvc.Create(ctx, categories.Input{Name: "Food", Kind: "expense"})
+	if err != nil {
+		t.Fatalf("create category: %v", err)
+	}
+	tx, err := ledgerSvc.Create(ctx, ledger.Input{
+		Kind: "expense", Amount: 2500, Date: "2026-12-13",
+		AccountID: account.ID, CategoryID: category.ID, Note: "Lunch",
+	})
+	if err != nil {
+		t.Fatalf("create transaction: %v", err)
+	}
+	return account, category, tx
+}
+
+func TestConnectMigratesAndFlips(t *testing.T) {
+	env := setup(t)
+	account, _, tx := env.seed(t)
+	env.configure(t)
+
+	ctx := context.Background()
+	before, err := env.service.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Pending == 0 {
+		t.Fatal("expected queued changes before connecting")
+	}
+
+	status, err := env.service.Connect(ctx)
+	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	if stored, ok := secrets.values[key(KeychainService, RefreshTokenAccount)]; !ok || stored != "refresh-token" {
-		t.Fatalf("refresh token not stored in keychain: %q", stored)
+	if status.Mode != "google" || !status.Connected || status.Email != "owner@example.com" {
+		t.Fatalf("unexpected status: %+v", status)
+	}
+	if status.SheetID != "sheet-123" || status.Pending != 0 {
+		t.Fatalf("sheet=%q pending=%d", status.SheetID, status.Pending)
+	}
+	if status.State != "synced" {
+		t.Fatalf("state = %q", status.State)
 	}
 
-	// Force a refresh to prove the keychain token is used.
-	service.invalidateAccess()
-	token, err := service.AccessToken(ctx)
-	if err != nil || token != "access-token" {
-		t.Fatalf("refresh access token = %q, %v", token, err)
+	var storage string
+	if err := env.store.DB.QueryRow(`SELECT value FROM settings WHERE key = ?`, SettingStorage).Scan(&storage); err != nil {
+		t.Fatal(err)
 	}
-	if !fake.refreshUsed {
-		t.Fatal("refresh_token grant was not used")
+	if storage != "google" {
+		t.Fatalf("finance_storage = %q", storage)
 	}
 
-	sheet, err := service.CreateSpreadsheet(ctx, SpreadsheetTitle, []string{"accounts", "categories", "transactions", SpreadsheetTabMeta})
+	accountsSheet := env.fake.sheet("accounts")
+	if len(accountsSheet) != 2 || accountsSheet[1][0] != account.ID {
+		t.Fatalf("accounts sheet = %#v", accountsSheet)
+	}
+	transactionsSheet := env.fake.sheet("transactions")
+	if len(transactionsSheet) != 2 || transactionsSheet[1][0] != tx.ID {
+		t.Fatalf("transactions sheet = %#v", transactionsSheet)
+	}
+	metaSheet := env.fake.sheet(SpreadsheetTabMeta)
+	foundVersion := false
+	for _, row := range metaSheet {
+		if len(row) >= 2 && row[0] == "schema_version" && row[1] == SchemaVersion {
+			foundVersion = true
+		}
+	}
+	if !foundVersion {
+		t.Fatalf("meta sheet = %#v", metaSheet)
+	}
+
+	entries, err := os.ReadDir(env.backups)
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("backup missing: %v %v", entries, err)
+	}
+
+	// A write after connecting queues and then pushes on SyncNow.
+	accountSvc := accounts.New(env.store.DB)
+	if _, err := accountSvc.Update(ctx, account.ID, accounts.Input{Name: "Wallet", Type: "cash", OpeningBalance: 10000}); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := env.service.Status(ctx)
 	if err != nil {
-		t.Fatalf("create spreadsheet: %v", err)
+		t.Fatal(err)
 	}
-	if sheet.ID != "sheet-123" || !strings.Contains(sheet.URL, "sheet-123") {
-		t.Fatalf("unexpected spreadsheet: %+v", sheet)
+	if pending.Pending != 1 {
+		t.Fatalf("pending = %d, want 1", pending.Pending)
 	}
-	if fake.title != SpreadsheetTitle {
-		t.Fatalf("title = %q", fake.title)
-	}
-	if err := service.EnsureTabs(ctx, sheet.ID, []string{"accounts", "loans"}); err != nil {
-		t.Fatalf("ensure tabs: %v", err)
-	}
-	if !fake.tabs["loans"] {
-		t.Fatal("loans tab was not added")
-	}
-
-	email, err := service.OwnerEmail(ctx, sheet.ID)
+	status, err = env.service.RunOnce(ctx)
 	if err != nil {
-		t.Fatalf("owner email: %v", err)
+		t.Fatalf("sync now: %v", err)
 	}
-	if email != "owner@example.com" {
-		t.Fatalf("email = %q", email)
+	if status.Pending != 0 {
+		t.Fatalf("pending after sync = %d", status.Pending)
+	}
+	accountsSheet = env.fake.sheet("accounts")
+	if len(accountsSheet) != 2 || accountsSheet[1][3] != "Wallet" {
+		t.Fatalf("updated sheet = %#v", accountsSheet)
 	}
 
-	rows := [][]string{
-		{"acct-1", "2026-12-13T12:00:00Z", "0", "Cash", "cash", "", "", "0", "BDT", "0", "0", "2026-12-13T12:00:00Z"},
+	// Retry Connect reuses the sheet instead of creating another one.
+	if _, err := env.service.Connect(ctx); err != nil {
+		t.Fatalf("reconnect: %v", err)
 	}
-	if err := service.AppendValues(ctx, sheet.ID, "accounts", rows); err != nil {
-		t.Fatalf("append: %v", err)
+	if env.fake.creates != 1 {
+		t.Fatalf("spreadsheet creates = %d, want 1", env.fake.creates)
 	}
-	values, err := service.BatchGetValues(ctx, sheet.ID, []string{"accounts"})
+}
+
+func TestPullMergesNewerRowsAndStopsOnSchemaChange(t *testing.T) {
+	env := setup(t)
+	env.seed(t)
+	env.configure(t)
+	ctx := context.Background()
+	if _, err := env.service.Connect(ctx); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	header := env.fake.sheet("accounts")[0]
+	pulledRow := []any{
+		"acct-pulled", "2026-12-13T02:00:00Z", "0", "Pulled", "bank", "", "",
+		"5000", "BDT", "0", "0", "2026-12-13T02:00:00Z",
+	}
+	env.fake.setSheet("accounts", [][]any{header, pulledRow})
+	if _, err := env.service.pull(ctx); err != nil {
+		t.Fatalf("pull: %v", err)
+	}
+	var name string
+	if err := env.store.DB.QueryRow(`SELECT name FROM accounts WHERE id = ?`, "acct-pulled").Scan(&name); err != nil {
+		t.Fatalf("pulled row missing: %v", err)
+	}
+	if name != "Pulled" {
+		t.Fatalf("name = %q", name)
+	}
+
+	// Local newer wins.
+	if _, err := env.store.DB.Exec(`UPDATE accounts SET name = 'Local', updated_at = '2026-12-13T03:00:00Z' WHERE id = ?`, "acct-pulled"); err != nil {
+		t.Fatal(err)
+	}
+	sheetOlder := []any{
+		"acct-pulled", "2026-12-13T02:30:00Z", "0", "SheetOlder", "bank", "", "",
+		"5000", "BDT", "0", "0", "2026-12-13T02:00:00Z",
+	}
+	env.fake.setSheet("accounts", [][]any{header, sheetOlder})
+	if _, err := env.service.pull(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.store.DB.QueryRow(`SELECT name FROM accounts WHERE id = ?`, "acct-pulled").Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	if name != "Local" {
+		t.Fatalf("local row overwritten: %q", name)
+	}
+
+	// Sheet newer wins.
+	sheetNewer := []any{
+		"acct-pulled", "2026-12-13T04:00:00Z", "0", "SheetNewer", "bank", "", "",
+		"5000", "BDT", "0", "0", "2026-12-13T02:00:00Z",
+	}
+	env.fake.setSheet("accounts", [][]any{header, sheetNewer})
+	if _, err := env.service.pull(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.store.DB.QueryRow(`SELECT name FROM accounts WHERE id = ?`, "acct-pulled").Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	if name != "SheetNewer" {
+		t.Fatalf("sheet did not win: %q", name)
+	}
+
+	// A hard-delete tombstone archives the local row.
+	tombstone := []any{
+		"acct-pulled", "2026-12-13T05:00:00Z", "1", "", "", "", "",
+		"", "", "", "", "2026-12-13T02:00:00Z",
+	}
+	env.fake.setSheet("accounts", [][]any{header, tombstone})
+	if _, err := env.service.pull(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var archived int
+	if err := env.store.DB.QueryRow(`SELECT is_archived FROM accounts WHERE id = ?`, "acct-pulled").Scan(&archived); err != nil {
+		t.Fatal(err)
+	}
+	if archived != 1 {
+		t.Fatalf("tombstone did not archive the local row: %d", archived)
+	}
+
+	// Header change stops the pull.
+	env.fake.setSheet("accounts", [][]any{{"wrong", "header"}})
+	if _, err := env.service.pull(ctx); !errors.Is(err, ErrSchemaChanged) {
+		t.Fatalf("pull after header change = %v", err)
+	}
+
+	// Schema version change stops the pull.
+	env.fake.setSheet("accounts", [][]any{header})
+	env.fake.setSheet(SpreadsheetTabMeta, [][]any{{"key", "value"}, {"schema_version", "2"}})
+	if _, err := env.service.pull(ctx); !errors.Is(err, ErrSchemaChanged) {
+		t.Fatalf("pull after schema change = %v", err)
+	}
+}
+
+func TestConnectionActions(t *testing.T) {
+	env := setup(t)
+	ctx := context.Background()
+	if _, err := env.service.TestConnection(ctx); err == nil {
+		t.Fatal("expected not configured error")
+	}
+	env.configure(t)
+	if _, err := env.service.TestConnection(ctx); err == nil {
+		t.Fatal("expected not connected error")
+	}
+	if _, err := env.service.Connect(ctx); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	message, err := env.service.TestConnection(ctx)
+	if err != nil || !strings.Contains(message, "owner@example.com") {
+		t.Fatalf("test connection = %q, %v", message, err)
+	}
+	status, err := env.service.DisconnectGoogle(ctx)
 	if err != nil {
-		t.Fatalf("batch get: %v", err)
+		t.Fatal(err)
 	}
-	if len(values["accounts"]) != 1 || len(values["accounts"][0]) != len(rows[0]) {
-		t.Fatalf("batch get rows = %#v", values)
+	if status.Mode != "local" || status.Connected {
+		t.Fatalf("status after disconnect: %+v", status)
 	}
-	if values["accounts"][0][3] != "Cash" {
-		t.Fatalf("cell = %q", values["accounts"][0][3])
+	if env.service.RefreshTokenStored() {
+		t.Fatal("refresh token still stored")
 	}
+	if len(env.fake.sheet("accounts")) == 0 {
+		t.Fatal("disconnect should leave the sheet untouched")
+	}
+}
 
-	if err := service.BatchUpdateValues(ctx, sheet.ID, []ValueRange{{Range: "accounts!A2:C2", Values: [][]string{{"acct-1", "2026-12-13T12:30:00Z", "0"}}}}); err != nil {
-		t.Fatalf("batch update: %v", err)
+func TestOutboxCoalescesByEntityAndRow(t *testing.T) {
+	env := setup(t)
+	accountSvc := accounts.New(env.store.DB)
+	ctx := context.Background()
+	account, err := accountSvc.Create(ctx, accounts.Input{Name: "Cash", Type: "cash"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if fake.lastBody == nil || fake.lastBody["valueInputOption"] != "RAW" {
-		t.Fatalf("batch update body = %#v", fake.lastBody)
+	if _, err := accountSvc.Update(ctx, account.ID, accounts.Input{Name: "Wallet", Type: "cash"}); err != nil {
+		t.Fatal(err)
 	}
-	if err := service.SetValues(ctx, sheet.ID, "accounts!A1:C1", rows); err != nil {
-		t.Fatalf("set values: %v", err)
+	if err := accountSvc.SetArchived(ctx, account.ID, true); err != nil {
+		t.Fatal(err)
 	}
-
-	if err := service.Disconnect(); err != nil {
-		t.Fatalf("disconnect: %v", err)
+	entries, err := env.service.pendingEntries(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if service.RefreshTokenStored() {
-		t.Fatal("refresh token still present after disconnect")
+	if len(entries) != 1 || entries[0].op != "upsert" {
+		t.Fatalf("coalesced entries = %+v", entries)
 	}
-	if _, err := service.AccessToken(ctx); !errors.Is(err, ErrNotConnected) {
-		t.Fatalf("access token after disconnect = %v", err)
+	if status, err := env.service.Status(ctx); err != nil || status.Pending != 1 {
+		t.Fatalf("pending = %+v, %v", status, err)
+	}
+	if err := accountSvc.Delete(ctx, account.ID); err != nil {
+		t.Fatal(err)
+	}
+	entries, err = env.service.pendingEntries(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].op != "delete" {
+		t.Fatalf("entries after delete = %+v", entries)
 	}
 }
 
 func TestClientNotConfigured(t *testing.T) {
-	service := New(newFakeSecrets(), Config{})
-	if service.IsConfigured() {
-		t.Fatal("empty config should not be configured")
-	}
-	if _, err := service.Connect(context.Background()); !errors.Is(err, ErrClientNotConfigured) {
+	env := setup(t)
+	if _, err := env.service.Connect(context.Background()); !errors.Is(err, ErrClientNotConfigured) {
 		t.Fatalf("connect = %v", err)
 	}
 }
 
-func TestCellString(t *testing.T) {
+func TestOAuthRefreshUsesKeychainToken(t *testing.T) {
+	env := setup(t)
+	env.configure(t)
+	ctx := context.Background()
+	if _, err := env.service.oauthConnect(ctx); err != nil {
+		t.Fatalf("oauth connect: %v", err)
+	}
+	if got := env.secrets.values[secretKey(KeychainService, SecretRefreshToken)]; got != "refresh-token" {
+		t.Fatalf("refresh token = %q", got)
+	}
+	env.service.invalidateAccess()
+	token, err := env.service.AccessToken(ctx)
+	if err != nil || token != "access-token" {
+		t.Fatalf("access token = %q, %v", token, err)
+	}
+	if !env.fake.refreshUsed {
+		t.Fatal("refresh grant was not used")
+	}
+}
+
+func TestCellStringAndBackoff(t *testing.T) {
 	cases := []struct {
 		value any
 		want  string
 	}{
-		{nil, ""},
-		{"hello", "hello"},
-		{true, "true"},
-		{false, "false"},
-		{float64(123400), "123400"},
-		{json.Number("42"), "42"},
+		{nil, ""}, {"hello", "hello"}, {true, "true"}, {false, "false"},
+		{float64(123400), "123400"}, {json.Number("42"), "42"},
 	}
 	for _, tc := range cases {
 		if got := cellString(tc.value); got != tc.want {
 			t.Fatalf("cellString(%v) = %q, want %q", tc.value, got, tc.want)
 		}
 	}
-}
-
-func TestBackoffDelay(t *testing.T) {
 	if got := backoffDelay(0, 2*time.Second); got != 2*time.Second {
 		t.Fatalf("retry-after = %v", got)
 	}
 	if got := backoffDelay(2, 0); got < 2*time.Second {
 		t.Fatalf("backoff too small: %v", got)
 	}
-}
-
-func TestAPIErrorMessage(t *testing.T) {
 	err := parseAPIError(403, []byte(`{"error":{"code":403,"message":"PERMISSION_DENIED","status":"PERMISSION_DENIED"}}`))
 	var apiError *APIError
-	if !errors.As(err, &apiError) {
-		t.Fatalf("unexpected error type: %T", err)
-	}
-	if apiError.Status != 403 || apiError.Code != "PERMISSION_DENIED" {
-		t.Fatalf("unexpected error: %+v", apiError)
-	}
-	if !strings.Contains(err.Error(), "PERMISSION_DENIED") {
-		t.Fatalf("error text = %q", err.Error())
+	if !errors.As(err, &apiError) || apiError.Status != 403 || apiError.Code != "PERMISSION_DENIED" {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }

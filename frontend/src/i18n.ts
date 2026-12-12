@@ -375,7 +375,7 @@ const en: Dict = {
   "settings.about": "About",
   "settings.version": "Version",
   "settings.dataNote":
-    "All data lives in a SQLite file on your computer. No sign-up or internet required.",
+    "Finance data lives in a SQLite file on your computer by default. If you connect Google Sheets in Settings → Connection, a Daystack Finance spreadsheet is mirrored in your Google Drive.",
 };
 
 export type I18n = {

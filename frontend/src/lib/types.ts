@@ -939,3 +939,30 @@ export interface CreateGroupInput {
   name: string;
   gid: number;
 }
+
+/* ---------------- Finance storage ---------------- */
+
+export interface FinanceSyncStatus {
+  mode: string;
+  configured: boolean;
+  connected: boolean;
+  secretStored: boolean;
+  clientId: string;
+  sheetName: string;
+  sheetId: string;
+  sheetUrl: string;
+  email: string;
+  lastSyncedAt: string;
+  pending: number;
+  state: string;
+  error?: string;
+  schemaVersion: string;
+  initError?: string;
+}
+
+export interface FinanceSyncLogEntry {
+  id: number;
+  at: string;
+  level: string;
+  message: string;
+}

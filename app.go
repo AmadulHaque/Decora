@@ -22,6 +22,7 @@ import (
 	"daystack/internal/categories"
 	"daystack/internal/databases"
 	"daystack/internal/dbstudio"
+	"daystack/internal/finsync"
 	"daystack/internal/goals"
 	"daystack/internal/ledger"
 	"daystack/internal/loans"
@@ -49,6 +50,7 @@ type App struct {
 	tasks      *tasks.Service
 	remote     *remote.Service
 	studio     *dbstudio.Service
+	finsync    *finsync.Service
 
 	ctx        context.Context
 	openTabs   int
@@ -62,12 +64,16 @@ func newApp(st *store.Store) *App {
 	serverSvc := servers.New(st.DB)
 	databaseSvc := databases.New(st.DB)
 	remoteSvc := remote.New(serverSvc)
+	settingsSvc := settings.New(st.DB)
+	finsyncSvc := finsync.NewWithKeychain(st.DB, settingsSvc, finsync.Config{
+		BackupDir: filepath.Join(filepath.Dir(st.Path), "backups"),
+	})
 	return &App{
 		store:      st,
 		accounts:   accounts.New(st.DB),
 		ledger:     ledger.New(st.DB),
 		categories: categories.New(st.DB),
-		settings:   settings.New(st.DB),
+		settings:   settingsSvc,
 		servers:    serverSvc,
 		databases:  databaseSvc,
 		notes:      notes.New(st.DB),
@@ -78,6 +84,7 @@ func newApp(st *store.Store) *App {
 		tasks:      tasks.New(st.DB),
 		remote:     remoteSvc,
 		studio:     dbstudio.New(databaseSvc, remoteSvc),
+		finsync:    finsyncSvc,
 		terminals:  map[string]*remote.PtySession{},
 	}
 }
@@ -90,9 +97,11 @@ func (a *App) startup(ctx context.Context) {
 	if err := a.servers.MigrateSecrets(ctx); err != nil {
 		println("server secret migration:", err.Error())
 	}
+	a.finsync.Start(ctx)
 }
 
 func (a *App) shutdown(ctx context.Context) {
+	a.finsync.Stop()
 	a.closeTerminals()
 	_ = a.store.Close()
 }
@@ -125,6 +134,8 @@ func (a *App) ensureDefaults(ctx context.Context) error {
 		"backup_enabled":       "true",
 		"backup_keep":          "30",
 		"sync_enabled":         "false",
+		"finance_storage":      "local",
+		"google_sheet_name":    "Daystack Finance",
 		"enabled_services":     `["finance"]`,
 		"services_initialized": "true",
 		"onboarding_done":      "true",
@@ -624,6 +635,40 @@ func (a *App) CreateGroup(serverID string, in remote.CreateGroupInput) (remote.S
 
 func (a *App) DeleteGroup(serverID, name string) (remote.SystemActionResult, error) {
 	return a.remote.DeleteGroup(context.Background(), serverID, name)
+}
+
+// ---- Finance storage (Google Sheets) ----
+
+func (a *App) FinanceStatus() (finsync.Status, error) {
+	return a.finsync.Status(context.Background())
+}
+
+func (a *App) FinanceConfigure(clientID, clientSecret, sheetName string) (finsync.Status, error) {
+	return a.finsync.Configure(context.Background(), clientID, clientSecret, sheetName)
+}
+
+func (a *App) FinanceConnect() (finsync.Status, error) {
+	return a.finsync.Connect(context.Background())
+}
+
+func (a *App) FinanceDisconnect() (finsync.Status, error) {
+	return a.finsync.DisconnectGoogle(context.Background())
+}
+
+func (a *App) FinanceTestConnection() (string, error) {
+	return a.finsync.TestConnection(context.Background())
+}
+
+func (a *App) FinanceSyncNow() (finsync.Status, error) {
+	return a.finsync.RunOnce(context.Background())
+}
+
+func (a *App) FinanceSetStorage(mode string) (finsync.Status, error) {
+	return a.finsync.SetStorage(context.Background(), mode)
+}
+
+func (a *App) FinanceSyncLog() ([]finsync.LogEntry, error) {
+	return a.finsync.Log(context.Background())
 }
 
 type terminalDataEvent struct {

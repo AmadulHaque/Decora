@@ -48,6 +48,8 @@ import type {
   CronJobInput,
   CronStatus,
   DatabasesStatus,
+  FinanceSyncLogEntry,
+  FinanceSyncStatus,
   GrantDatabaseInput,
   InstallRuntimeInput,
   ListeningPortInfo,
@@ -345,6 +347,16 @@ export const api = {
     call<SystemActionResult>("CreateGroup", serverId, input),
   deleteGroup: (serverId: string, name: string) =>
     call<SystemActionResult>("DeleteGroup", serverId, name),
+
+  financeStatus: () => call<FinanceSyncStatus>("FinanceStatus"),
+  financeConfigure: (clientId: string, clientSecret: string, sheetName: string) =>
+    call<FinanceSyncStatus>("FinanceConfigure", clientId, clientSecret, sheetName),
+  financeConnect: () => call<FinanceSyncStatus>("FinanceConnect"),
+  financeDisconnect: () => call<FinanceSyncStatus>("FinanceDisconnect"),
+  financeTestConnection: () => call<string>("FinanceTestConnection"),
+  financeSyncNow: () => call<FinanceSyncStatus>("FinanceSyncNow"),
+  financeSetStorage: (mode: string) => call<FinanceSyncStatus>("FinanceSetStorage", mode),
+  financeSyncLog: () => call<FinanceSyncLogEntry[]>("FinanceSyncLog"),
   openTerminal: (sessionId: string, serverId: string, cols: number, rows: number) =>
     call<void>("OpenTerminal", sessionId, serverId, cols, rows),
   terminalWrite: (sessionId: string, data: string) =>

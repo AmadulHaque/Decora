@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	KeychainService     = "daystack.finance.google"
-	RefreshTokenAccount = "refresh_token"
+	KeychainService    = "daystack.finance.google"
+	SecretClientSecret = "client_secret"
+	SecretRefreshToken = "refresh_token"
 
 	DriveFileScope = "https://www.googleapis.com/auth/drive.file"
 
@@ -23,6 +24,19 @@ const (
 )
 
 const (
+	SettingStorage   = "finance_storage"
+	SettingClientID  = "google_client_id"
+	SettingSheetName = "google_sheet_name"
+	SettingSheetID   = "google_sheet_id"
+	SettingSheetURL  = "google_sheet_url"
+	SettingEmail     = "google_account_email"
+
+	StateLastSynced = "last_synced_at"
+	StateLastPush   = "last_push_at"
+	StateLastPull   = "last_pull_at"
+)
+
+const (
 	maxRetries = 3
 )
 
@@ -30,17 +44,17 @@ var (
 	ErrNotConnected        = errors.New("google_not_connected")
 	ErrReconnectNeeded     = errors.New("google_reconnect_needed")
 	ErrClientNotConfigured = errors.New("google_client_not_configured")
+	ErrSchemaChanged       = errors.New("google_sheet_schema_changed")
 )
 
-// Config controls the OAuth client and the Google endpoints. Empty fields use
-// the production defaults; tests inject their own httptest servers.
+// Config controls Google endpoints and test hooks. Client credentials are
+// never part of it: they are read from Settings and the OS keychain.
 type Config struct {
-	ClientID      string
-	ClientSecret  string
 	AuthURL       string
 	TokenURL      string
 	SheetsBaseURL string
 	DriveBaseURL  string
+	BackupDir     string
 	HTTPClient    *http.Client
 	OpenBrowser   func(url string) error
 	Now           func() time.Time

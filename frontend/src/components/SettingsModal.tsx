@@ -1,18 +1,26 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { I18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { formatDate } from "../lib/money";
-import type { BackupInfo, SettingsMap } from "../lib/types";
+import type { BackupInfo, FinanceSyncStatus, SettingsMap } from "../lib/types";
 import type { ThemeMode } from "../lib/theme";
 import { ALL_SERVICES, SERVICE_META, type ServiceId } from "../lib/services";
 import { formatSavedTime, getSavedAt, subscribeSaved } from "../lib/saved";
 import { DEFAULT_BRAND_ICON } from "../lib/brand";
 import { Icon, Modal, Spinner } from "./ui";
+import ConfirmDialog from "./ConfirmDialog";
 
-export type SettingsSection = "general" | "services" | "security" | "updates" | "backup";
+export type SettingsSection =
+  | "general"
+  | "connection"
+  | "services"
+  | "security"
+  | "updates"
+  | "backup";
 
 const SECTIONS: { id: SettingsSection; label: string; icon: string }[] = [
   { id: "general", label: "General", icon: "gear" },
+  { id: "connection", label: "Connection", icon: "link" },
   { id: "services", label: "Services", icon: "layers" },
   { id: "security", label: "Security", icon: "shield" },
   { id: "updates", label: "Updates", icon: "download" },
@@ -67,6 +75,7 @@ export default function SettingsModal(props: {
             onThemeChange={props.onThemeChange}
           />
         )}
+        {section === "connection" && <Connection />}
         {section === "services" && (
           <Services
             enabled={props.enabledServices}
@@ -272,7 +281,7 @@ function General(props: {
         <div>
           <div className="setting-label">About</div>
           <div className="setting-hint">
-            {brandName} · {t("settings.version")} {props.version || "—"} · SQLite · offline
+            {brandName} · {t("settings.version")} {props.version || "—"} · SQLite · local-first
           </div>
         </div>
       </div>
@@ -411,15 +420,16 @@ function Security() {
     <>
       <h3 className="settings-section-title">Security</h3>
       <p className="settings-section-hint">
-        Your data stays on this computer. There are no accounts, no cloud sync and no
-        network calls.
+        Finance data stays on this computer by default. If you enable Google Sheets in
+        Connection, only the Daystack Finance spreadsheet is mirrored to your Google Drive.
       </p>
 
       <div className="card" style={{ marginBottom: 12 }}>
-        <div className="panel-title">Local-only storage</div>
+        <div className="panel-title">Local-first storage</div>
         <p className="text-muted text-small">
           Everything is stored in a SQLite database. Server and database credentials are
-          stored locally too and are never returned by the app's API.
+          stored in the operating system keychain. The Google OAuth client secret and refresh
+          token are also keychain-only, never stored in SQLite.
         </p>
         {folder && <div className="mono text-faint" style={{ marginTop: 8 }}>{folder}</div>}
         <button className="btn secondary small" style={{ marginTop: 10 }} onClick={reveal}>
@@ -440,6 +450,414 @@ function Security() {
         <div className="form-error" style={{ marginTop: 12 }}>
           {error}
         </div>
+      )}
+    </>
+  );
+}
+
+function connectionLabel(status: FinanceSyncStatus): string {
+  switch (status.state) {
+    case "local":
+      return "Local only";
+    case "disconnected":
+      return "Not connected";
+    case "synced":
+      return "Synced";
+    case "syncing":
+      return "Syncing…";
+    case "pending":
+      return `${status.pending} change${status.pending === 1 ? "" : "s"} waiting`;
+    case "offline":
+      return "Offline — changes are queued";
+    case "reconnect":
+      return "Reconnect needed";
+    case "error":
+      return "Sync stopped — check the error";
+    default:
+      return status.connected ? status.state : "Not connected";
+  }
+}
+
+function connectionTone(status: FinanceSyncStatus): "ok" | "warn" | "error" | "off" {
+  switch (status.state) {
+    case "synced":
+      return "ok";
+    case "syncing":
+    case "pending":
+    case "offline":
+      return "warn";
+    case "reconnect":
+    case "error":
+      return "error";
+    default:
+      return "off";
+  }
+}
+
+function formatSyncTime(value: string): string {
+  if (!value) return "Never";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function openExternal(url: string) {
+  const runtime = (window as unknown as { runtime?: { BrowserOpenURL?: (url: string) => void } }).runtime;
+  if (runtime?.BrowserOpenURL) {
+    runtime.BrowserOpenURL(url);
+    return;
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+function Connection() {
+  const [status, setStatus] = useState<FinanceSyncStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [sheetName, setSheetName] = useState("Daystack Finance");
+  const [busy, setBusy] = useState("");
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const initialized = useRef(false);
+
+  const load = useCallback(async () => {
+    try {
+      const next = await api.financeStatus();
+      setStatus(next);
+      if (!initialized.current) {
+        initialized.current = true;
+        setClientId(next.clientId);
+        setSheetName(next.sheetName || "Daystack Finance");
+      }
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void load();
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
+  async function saveConfig(): Promise<boolean> {
+    setError("");
+    setMessage("");
+    if (!clientId.trim()) {
+      setError("Enter the Google OAuth Client ID.");
+      return false;
+    }
+    if (!clientSecret && !status?.secretStored) {
+      setError("Enter the Google OAuth Client secret.");
+      return false;
+    }
+    if (!sheetName.trim()) {
+      setError("Enter the spreadsheet name.");
+      return false;
+    }
+    setBusy("save");
+    try {
+      const next = await api.financeConfigure(clientId.trim(), clientSecret, sheetName.trim());
+      setStatus(next);
+      setClientSecret("");
+      setMessage("Configuration saved.");
+      return true;
+    } catch (e) {
+      setError(errorMessage(e));
+      return false;
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function connect() {
+    setError("");
+    setMessage("");
+    if (!clientId.trim()) {
+      setError("Enter the Google OAuth Client ID and secret, then save.");
+      return;
+    }
+    if (!clientSecret && !status?.secretStored) {
+      setError("Enter the Google OAuth Client secret, then save.");
+      return;
+    }
+    if (!sheetName.trim()) {
+      setError("Enter the spreadsheet name.");
+      return;
+    }
+    setBusy("connect");
+    setMessage("Waiting for Google sign-in in your browser…");
+    try {
+      if (clientId.trim() !== status?.clientId || clientSecret || sheetName.trim() !== (status?.sheetName || "Daystack Finance")) {
+        await api.financeConfigure(clientId.trim(), clientSecret, sheetName.trim());
+      }
+      const next = await api.financeConnect();
+      setStatus(next);
+      setClientSecret("");
+      setMessage("Connected to Google Sheets.");
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function testConnection() {
+    setBusy("test");
+    setError("");
+    setMessage("");
+    try {
+      setMessage(await api.financeTestConnection());
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function syncNow() {
+    setBusy("sync");
+    setError("");
+    setMessage("");
+    try {
+      const next = await api.financeSyncNow();
+      setStatus(next);
+      setMessage("Sync complete.");
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function disconnect() {
+    setBusy("disconnect");
+    setError("");
+    setMessage("");
+    try {
+      const next = await api.financeDisconnect();
+      setStatus(next);
+      setConfirmDisconnect(false);
+      setMessage("Disconnected. The spreadsheet was left in Google Drive.");
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function chooseStorage(mode: "local" | "google") {
+    if (!status || status.mode === mode) return;
+    if (mode === "google" && !status.connected) {
+      setError("Connect Google Sheets first.");
+      return;
+    }
+    setBusy("storage");
+    setError("");
+    setMessage("");
+    try {
+      setStatus(await api.financeSetStorage(mode));
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  const tone = status ? connectionTone(status) : "off";
+
+  return (
+    <>
+      <h3 className="settings-section-title">Connection</h3>
+      <p className="settings-section-hint">
+        Choose where Finance stores its data. This device is the default. Google Sheets is
+        opt-in and mirrors only the finance spreadsheet.
+      </p>
+
+      {error && <div className="form-error" style={{ marginBottom: 12 }}>{error}</div>}
+      {message && <p className="text-small amount-positive" style={{ marginBottom: 12 }}>{message}</p>}
+
+      <div className="conn-choices">
+        <button
+          type="button"
+          className={`conn-choice ${status?.mode === "local" ? "active" : ""}`}
+          onClick={() => void chooseStorage("local")}
+          disabled={busy !== ""}
+        >
+          <span className="conn-choice-icon">
+            <Icon name="save" size={16} />
+          </span>
+          <span className="conn-choice-main">
+            <span className="conn-choice-title">This device</span>
+            <span className="conn-choice-hint">SQLite · default · works offline</span>
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`conn-choice ${status?.mode === "google" ? "active" : ""}`}
+          onClick={() => void chooseStorage("google")}
+          disabled={busy !== "" || !status?.connected}
+          title={status?.connected ? undefined : "Save the OAuth config and connect first"}
+        >
+          <span className="conn-choice-icon">
+            <Icon name="globe" size={16} />
+          </span>
+          <span className="conn-choice-main">
+            <span className="conn-choice-title">Google Sheets</span>
+            <span className="conn-choice-hint">Mirrors finance data to your Google Drive</span>
+          </span>
+        </button>
+      </div>
+
+      <div className="card conn-card">
+        <div className="conn-status-row">
+          <span className={`conn-state ${tone}`}>
+            <span className={`status-dot ${tone === "ok" ? "" : tone === "off" ? "off" : tone}`} />
+            {status ? connectionLabel(status) : "Loading…"}
+          </span>
+          <div className="ws-grow" />
+          {loading && <Spinner size={14} />}
+        </div>
+        {status?.connected && (
+          <dl className="kv-list conn-details">
+            <dt>Account</dt>
+            <dd>{status.email || "Google account"}</dd>
+            <dt>Spreadsheet</dt>
+            <dd>
+              {status.sheetName}
+              {status.sheetUrl && (
+                <button type="button" className="link-button" onClick={() => openExternal(status.sheetUrl)}>
+                  {" "}
+                  · Open in Google Sheets
+                </button>
+              )}
+            </dd>
+            <dt>Last sync</dt>
+            <dd>{formatSyncTime(status.lastSyncedAt)}</dd>
+            <dt>Changes waiting</dt>
+            <dd>{status.pending}</dd>
+          </dl>
+        )}
+        {status?.error && <div className="form-error">{status.error}</div>}
+        {status?.initError && <div className="form-error">{status.initError}</div>}
+      </div>
+
+      <div className="card conn-card">
+        <div className="panel-title">Google OAuth client</div>
+        <p className="text-muted text-small conn-help">
+          In <strong>Google Cloud Console</strong>: create a project, enable the{" "}
+          <strong>Google Sheets API</strong> and <strong>Google Drive API</strong>, open the{" "}
+          <strong>OAuth consent screen</strong>, add the scope{" "}
+          <span className="mono">https://www.googleapis.com/auth/drive.file</span>, and set its
+          publishing status to <strong>In production</strong> (Testing expires refresh tokens
+          after 7 days). Then create an <strong>OAuth client</strong> of type{" "}
+          <strong>Desktop app</strong> and paste its Client ID and Client secret here.
+        </p>
+
+        <label className="field">
+          <span>Google OAuth Client ID</span>
+          <input
+            className="text-input"
+            value={clientId}
+            placeholder="1234-abc.apps.googleusercontent.com"
+            autoComplete="off"
+            onChange={(event) => setClientId(event.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>Google OAuth Client secret</span>
+          <input
+            className="text-input"
+            type="password"
+            value={clientSecret}
+            placeholder={status?.secretStored ? "Saved in the macOS Keychain" : "Paste the Client secret"}
+            autoComplete="new-password"
+            onChange={(event) => setClientSecret(event.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>Spreadsheet name</span>
+          <input
+            className="text-input"
+            value={sheetName}
+            placeholder="Daystack Finance"
+            onChange={(event) => setSheetName(event.target.value)}
+          />
+        </label>
+
+        <div className="form-note">
+          Daystack creates its own spreadsheet and only ever touches that file. Your local
+          SQLite database is backed up before the first sync. The client secret and refresh
+          token are stored in the macOS Keychain, never in SQLite.
+        </div>
+
+        <div className="conn-actions">
+          <button type="button" className="btn secondary" onClick={() => void saveConfig()} disabled={busy !== ""}>
+            {busy === "save" && <Spinner size={13} />} Save config
+          </button>
+          <button type="button" className="btn primary" onClick={() => void connect()} disabled={busy !== ""}>
+            {busy === "connect" && <Spinner size={13} />} {status?.connected ? "Reconnect" : "Connect"}
+          </button>
+          <button type="button" className="btn secondary" onClick={() => void testConnection()} disabled={busy !== ""}>
+            {busy === "test" && <Spinner size={13} />} Test connection
+          </button>
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={() => void syncNow()}
+            disabled={!status?.connected || busy !== ""}
+          >
+            {busy === "sync" ? <Spinner size={13} /> : <Icon name="refresh" size={13} />} Sync now
+          </button>
+          <div className="ws-grow" />
+          <button
+            type="button"
+            className="btn danger"
+            onClick={() => setConfirmDisconnect(true)}
+            disabled={!status?.connected || busy !== ""}
+          >
+            <Icon name="close" size={13} /> Disconnect
+          </button>
+        </div>
+
+        {busy === "connect" && (
+          <div className="conn-waiting">
+            <Spinner size={14} /> Waiting for Google sign-in in your browser…
+          </div>
+        )}
+      </div>
+
+      <div className="conn-privacy">
+        <Icon name="info" size={14} />
+        <span>
+          Financial data will live in a Google Drive spreadsheet created by Daystack. Local
+          storage remains the default. The spreadsheet is never deleted when you disconnect.
+        </span>
+      </div>
+
+      {confirmDisconnect && (
+        <ConfirmDialog
+          title="Disconnect Google Sheets"
+          message={
+            <p>
+              Daystack will stop syncing. The spreadsheet in Google Drive is left untouched,
+              and all finance data stays on this device.
+            </p>
+          }
+          confirmLabel="Disconnect"
+          danger
+          onConfirm={disconnect}
+          onClose={() => setConfirmDisconnect(false)}
+        />
       )}
     </>
   );

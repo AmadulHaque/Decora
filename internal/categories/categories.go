@@ -123,11 +123,11 @@ func (s *Service) Create(ctx context.Context, in Input) (Category, error) {
 		color = "#64748b"
 	}
 	id := uuid.NewString()
+	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := s.db.ExecContext(ctx, `INSERT INTO categories
-		(id, name, kind, icon, color, is_system, is_archived, sort_order, created_at)
-		VALUES (?, ?, ?, ?, ?, 0, 0, 100, ?)`,
-		id, strings.TrimSpace(in.Name), in.Kind, nullIfEmpty(in.Icon), color,
-		time.Now().UTC().Format(time.RFC3339))
+		(id, name, kind, icon, color, is_system, is_archived, sort_order, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, 0, 0, 100, ?, ?)`,
+		id, strings.TrimSpace(in.Name), in.Kind, nullIfEmpty(in.Icon), color, now, now)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return Category{}, apperr.New("category_duplicate", "category name already exists")
@@ -142,7 +142,8 @@ func (s *Service) SetArchived(ctx context.Context, id string, archived bool) err
 	if archived {
 		flag = 1
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE categories SET is_archived = ? WHERE id = ? AND is_system = 0`, flag, id)
+	res, err := s.db.ExecContext(ctx, `UPDATE categories SET is_archived = ?, updated_at = ? WHERE id = ? AND is_system = 0`,
+		flag, time.Now().UTC().Format(time.RFC3339), id)
 	if err != nil {
 		return err
 	}

@@ -1,5 +1,7 @@
+import { useEffect, useState } from "react";
 import type { I18n } from "../i18n";
-import type { FinanceRoute, Transaction } from "../lib/types";
+import { api } from "../lib/api";
+import type { FinanceRoute, FinanceSyncStatus, Transaction } from "../lib/types";
 import { Icon } from "../components/ui";
 import Dashboard from "./Dashboard";
 import Transactions from "./Transactions";
@@ -44,7 +46,10 @@ export default function FinanceTab(props: {
   return (
     <div className="finance-shell">
       <aside className="finance-sidebar">
-        <div className="finance-sidebar-head">Finance</div>
+        <div className="finance-sidebar-head">
+          <span>Finance</span>
+          <FinanceSyncChip />
+        </div>
         <nav className="sidebar-nav" aria-label="Finance">
           {ITEMS.map((item) => (
             <button
@@ -146,5 +151,72 @@ export default function FinanceTab(props: {
         </div>
       </div>
     </div>
+  );
+}
+
+function FinanceSyncChip() {
+  const [status, setStatus] = useState<FinanceSyncStatus | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      api
+        .financeStatus()
+        .then((next) => {
+          if (active) setStatus(next);
+        })
+        .catch(() => undefined);
+    };
+    void load();
+    const timer = window.setInterval(load, 20000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  if (!status || status.mode !== "google") return null;
+
+  let label = "Connected";
+  let tone = "off";
+  switch (status.state) {
+    case "synced":
+      label = "Synced";
+      tone = "ok";
+      break;
+    case "syncing":
+      label = "Syncing";
+      tone = "warn";
+      break;
+    case "pending":
+      label = `${status.pending} waiting`;
+      tone = "warn";
+      break;
+    case "offline":
+      label = "Offline";
+      tone = "warn";
+      break;
+    case "reconnect":
+      label = "Reconnect";
+      tone = "error";
+      break;
+    case "error":
+      label = "Sync stopped";
+      tone = "error";
+      break;
+    case "disconnected":
+      label = "Not connected";
+      tone = "off";
+      break;
+  }
+
+  return (
+    <span
+      className={`finance-sync-chip ${tone}`}
+      title={status.error || `Last sync: ${status.lastSyncedAt || "never"}`}
+    >
+      <span className={`status-dot ${tone === "ok" ? "" : tone === "off" ? "off" : tone}`} />
+      {label}
+    </span>
   );
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -19,19 +20,34 @@ import (
 	"time"
 
 	"github.com/zalando/go-keyring"
+
+	"daystack/internal/settings"
 )
 
-// Service owns the Google OAuth session and the Sheets client.
+// Service owns the Google OAuth session, the Sheets client and the finance
+// sync engine. Secrets live only in the OS keychain.
 type Service struct {
-	cfg     Config
-	secrets SecretStore
+	db       *sql.DB
+	settings *settings.Service
+	secrets  SecretStore
+	cfg      Config
 
-	mu           sync.Mutex
+	schemaErr error
+
+	tokenMu      sync.Mutex
 	accessToken  string
 	accessExpiry time.Time
+
+	runMu     sync.Mutex
+	stateMu   sync.Mutex
+	lastError string
+	offline   bool
+
+	stopCh  chan struct{}
+	started bool
 }
 
-func New(secrets SecretStore, cfg Config) *Service {
+func New(db *sql.DB, settingsSvc *settings.Service, secrets SecretStore, cfg Config) *Service {
 	if cfg.AuthURL == "" {
 		cfg.AuthURL = DefaultAuthURL
 	}
@@ -56,22 +72,47 @@ func New(secrets SecretStore, cfg Config) *Service {
 	if cfg.Sleep == nil {
 		cfg.Sleep = time.Sleep
 	}
-	return &Service{cfg: cfg, secrets: secrets}
+	service := &Service{
+		db:       db,
+		settings: settingsSvc,
+		secrets:  secrets,
+		cfg:      cfg,
+		stopCh:   make(chan struct{}),
+	}
+	service.schemaErr = service.ensureSchema()
+	return service
 }
 
-func NewWithKeychain(cfg Config) *Service {
-	return New(keyringStore{}, cfg)
+func NewWithKeychain(db *sql.DB, settingsSvc *settings.Service, cfg Config) *Service {
+	return New(db, settingsSvc, keyringStore{}, cfg)
 }
 
 func (s *Service) IsConfigured() bool {
-	return strings.TrimSpace(s.cfg.ClientID) != "" && strings.TrimSpace(s.cfg.ClientSecret) != ""
+	_, _, err := s.clientCredentials(context.Background())
+	return err == nil
 }
 
-// Connect runs the installed-app OAuth flow: loopback redirect, PKCE S256, and
-// a refresh token stored only in the OS keychain.
-func (s *Service) Connect(ctx context.Context) (Connection, error) {
-	if !s.IsConfigured() {
-		return Connection{}, ErrClientNotConfigured
+func (s *Service) clientCredentials(ctx context.Context) (string, string, error) {
+	id, ok, err := s.settings.Get(ctx, SettingClientID)
+	if err != nil {
+		return "", "", err
+	}
+	if !ok || strings.TrimSpace(id) == "" {
+		return "", "", ErrClientNotConfigured
+	}
+	secret, err := s.secrets.Get(KeychainService, SecretClientSecret)
+	if err != nil || strings.TrimSpace(secret) == "" {
+		return "", "", ErrClientNotConfigured
+	}
+	return strings.TrimSpace(id), secret, nil
+}
+
+// oauthConnect runs the installed-app OAuth flow: loopback redirect, PKCE S256,
+// and a refresh token stored only in the OS keychain.
+func (s *Service) oauthConnect(ctx context.Context) (Connection, error) {
+	clientID, clientSecret, err := s.clientCredentials(ctx)
+	if err != nil {
+		return Connection{}, err
 	}
 	verifier, challenge, err := newPKCE()
 	if err != nil {
@@ -91,7 +132,7 @@ func (s *Service) Connect(ctx context.Context) (Connection, error) {
 	redirectURI := fmt.Sprintf("http://127.0.0.1:%d/oauth2callback", port)
 
 	query := url.Values{}
-	query.Set("client_id", s.cfg.ClientID)
+	query.Set("client_id", clientID)
 	query.Set("redirect_uri", redirectURI)
 	query.Set("response_type", "code")
 	query.Set("scope", DriveFileScope)
@@ -150,30 +191,28 @@ func (s *Service) Connect(ctx context.Context) (Connection, error) {
 	form.Set("code", code)
 	form.Set("redirect_uri", redirectURI)
 	form.Set("code_verifier", verifier)
-	token, err := s.tokenRequest(ctx, form)
+	token, err := s.tokenRequest(ctx, clientID, clientSecret, form)
 	if err != nil {
 		return Connection{}, err
 	}
 	if token.RefreshToken == "" {
 		return Connection{}, errors.New("google_no_refresh_token: remove Daystack from your Google account access and try again")
 	}
-	if err := s.secrets.Set(KeychainService, RefreshTokenAccount, token.RefreshToken); err != nil {
+	if err := s.secrets.Set(KeychainService, SecretRefreshToken, token.RefreshToken); err != nil {
 		return Connection{}, fmt.Errorf("store the Google refresh token in the OS keychain: %w", err)
 	}
 	s.setAccess(token.AccessToken, token.ExpiresIn)
 	return Connection{}, nil
 }
 
-// RefreshTokenStored reports whether a refresh token exists in the keychain.
 func (s *Service) RefreshTokenStored() bool {
-	_, err := s.secrets.Get(KeychainService, RefreshTokenAccount)
+	_, err := s.secrets.Get(KeychainService, SecretRefreshToken)
 	return err == nil
 }
 
-// Disconnect removes the refresh token from the OS keychain.
 func (s *Service) Disconnect() error {
 	s.invalidateAccess()
-	err := s.secrets.Delete(KeychainService, RefreshTokenAccount)
+	err := s.secrets.Delete(KeychainService, SecretRefreshToken)
 	if err != nil && !errors.Is(err, keyring.ErrNotFound) && !strings.Contains(strings.ToLower(err.Error()), "not found") {
 		return err
 	}
@@ -196,9 +235,9 @@ type tokenResponse struct {
 	ErrorDescription string `json:"error_description"`
 }
 
-func (s *Service) tokenRequest(ctx context.Context, form url.Values) (tokenResponse, error) {
-	form.Set("client_id", s.cfg.ClientID)
-	form.Set("client_secret", s.cfg.ClientSecret)
+func (s *Service) tokenRequest(ctx context.Context, clientID, clientSecret string, form url.Values) (tokenResponse, error) {
+	form.Set("client_id", clientID)
+	form.Set("client_secret", clientSecret)
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, s.cfg.TokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return tokenResponse{}, err
@@ -229,27 +268,28 @@ func (s *Service) tokenRequest(ctx context.Context, form url.Values) (tokenRespo
 }
 
 // AccessToken returns a cached access token or refreshes it with the keychain
-// refresh token.
+// refresh token and the settings client id.
 func (s *Service) AccessToken(ctx context.Context) (string, error) {
-	s.mu.Lock()
+	s.tokenMu.Lock()
 	if s.accessToken != "" && s.cfg.Now().Before(s.accessExpiry) {
 		token := s.accessToken
-		s.mu.Unlock()
+		s.tokenMu.Unlock()
 		return token, nil
 	}
-	s.mu.Unlock()
+	s.tokenMu.Unlock()
 
-	refreshToken, err := s.secrets.Get(KeychainService, RefreshTokenAccount)
+	clientID, clientSecret, err := s.clientCredentials(ctx)
 	if err != nil {
-		return "", ErrNotConnected
+		return "", err
 	}
-	if strings.TrimSpace(refreshToken) == "" {
+	refreshToken, err := s.secrets.Get(KeychainService, SecretRefreshToken)
+	if err != nil || strings.TrimSpace(refreshToken) == "" {
 		return "", ErrNotConnected
 	}
 	form := url.Values{}
 	form.Set("grant_type", "refresh_token")
 	form.Set("refresh_token", refreshToken)
-	token, err := s.tokenRequest(ctx, form)
+	token, err := s.tokenRequest(ctx, clientID, clientSecret, form)
 	if err != nil {
 		return "", err
 	}
@@ -258,8 +298,8 @@ func (s *Service) AccessToken(ctx context.Context) (string, error) {
 }
 
 func (s *Service) setAccess(token string, expiresIn int64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.tokenMu.Lock()
+	defer s.tokenMu.Unlock()
 	if expiresIn <= 0 {
 		expiresIn = 3600
 	}
@@ -268,8 +308,8 @@ func (s *Service) setAccess(token string, expiresIn int64) {
 }
 
 func (s *Service) invalidateAccess() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.tokenMu.Lock()
+	defer s.tokenMu.Unlock()
 	s.accessToken = ""
 	s.accessExpiry = time.Time{}
 }

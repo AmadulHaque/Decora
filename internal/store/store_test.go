@@ -19,11 +19,12 @@ func TestOpenAppliesMigrationsAndSeedsCategories(t *testing.T) {
 	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN
 		('accounts','categories','transactions','loans','loan_payments','loan_installments',
 		 'people','budgets','goals','goal_contributions','bills','settings',
-		 'servers','databases','notes','tasks')`).Scan(&tables); err != nil {
+		 'servers','databases','notes','tasks',
+		 'finance_sync_state','finance_sync_outbox','finance_sync_log')`).Scan(&tables); err != nil {
 		t.Fatal(err)
 	}
-	if tables != 16 {
-		t.Errorf("tables = %d, want 16", tables)
+	if tables != 19 {
+		t.Errorf("tables = %d, want 19", tables)
 	}
 
 	var categories int
@@ -38,8 +39,8 @@ func TestOpenAppliesMigrationsAndSeedsCategories(t *testing.T) {
 	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&archived); err != nil {
 		t.Fatal(err)
 	}
-	if archived != 4 {
-		t.Errorf("migrations recorded = %d, want 4", archived)
+	if archived != 5 {
+		t.Errorf("migrations recorded = %d, want 5", archived)
 	}
 }
 
@@ -61,7 +62,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 	if err := s2.DB.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&migrations); err != nil {
 		t.Fatal(err)
 	}
-	if migrations != 4 {
-		t.Errorf("migrations = %d after reopen, want 4", migrations)
+	if migrations != 5 {
+		t.Errorf("migrations = %d after reopen, want 5", migrations)
 	}
 }

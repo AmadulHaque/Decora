@@ -66,6 +66,26 @@ function mockBackend({ theme, brandName }) {
     language: "en",
     enabled_services: JSON.stringify(["finance", "servers", "databases", "notes"]),
     services_initialized: "true",
+    finance_storage: "local",
+    google_sheet_name: "Daystack Finance",
+  };
+
+  let financeStatus = {
+    mode: "local",
+    configured: false,
+    connected: false,
+    secretStored: false,
+    clientId: "",
+    sheetName: "Daystack Finance",
+    sheetId: "",
+    sheetUrl: "",
+    email: "",
+    lastSyncedAt: "",
+    pending: 0,
+    state: "local",
+    schemaVersion: "1",
+    error: "",
+    initError: "",
   };
 
   const accounts = [
@@ -1397,6 +1417,64 @@ function mockBackend({ theme, brandName }) {
     DeleteGroup: async (serverId, name) => ({ output: "", message: `Group ${name} deleted`, exitCode: 0 }),
 
     // Settings modal helpers used in later phases.
+    FinanceStatus: async () => ({ ...financeStatus }),
+    FinanceConfigure: async (clientId, clientSecret, sheetName) => {
+      if (!clientId) throw new Error("enter the Google OAuth Client ID");
+      if (!clientId.endsWith(".apps.googleusercontent.com")) throw new Error("the Google OAuth Client ID should end with .apps.googleusercontent.com");
+      if (!clientSecret && !financeStatus.secretStored) throw new Error("enter the Google OAuth Client secret");
+      financeStatus = { ...financeStatus, configured: true, secretStored: true, clientId, sheetName: sheetName || "Daystack Finance" };
+      settings.google_client_id = clientId;
+      settings.google_sheet_name = sheetName || "Daystack Finance";
+      return { ...financeStatus };
+    },
+    FinanceConnect: async () => {
+      if (!financeStatus.configured) throw new Error("save the Google OAuth Client ID and secret first");
+      financeStatus = {
+        ...financeStatus,
+        mode: "google",
+        connected: true,
+        email: "owner@example.com",
+        sheetId: "sheet-demo",
+        sheetUrl: "https://docs.google.com/spreadsheets/d/sheet-demo/edit",
+        state: "synced",
+        lastSyncedAt: new Date().toISOString(),
+        pending: 0,
+        error: "",
+      };
+      settings.finance_storage = "google";
+      return { ...financeStatus };
+    },
+    FinanceDisconnect: async () => {
+      financeStatus = {
+        ...financeStatus,
+        mode: "local",
+        connected: false,
+        email: "",
+        sheetId: "",
+        sheetUrl: "",
+        state: "local",
+        lastSyncedAt: "",
+        pending: 0,
+        error: "",
+      };
+      settings.finance_storage = "local";
+      return { ...financeStatus };
+    },
+    FinanceTestConnection: async () => {
+      if (!financeStatus.connected) throw new Error("not connected: click Connect to sign in to Google");
+      return `Connected as ${financeStatus.email}`;
+    },
+    FinanceSyncNow: async () => ({ ...financeStatus }),
+    FinanceSetStorage: async (mode) => {
+      if (mode === "google" && !financeStatus.connected) throw new Error("connect Google Sheets before selecting it as the storage location");
+      financeStatus = { ...financeStatus, mode, state: mode === "google" ? (financeStatus.pending ? "pending" : "synced") : "local" };
+      settings.finance_storage = mode;
+      return { ...financeStatus };
+    },
+    FinanceSyncLog: async () => [
+      { id: 2, at: new Date().toISOString(), level: "info", message: "Connected to Google Sheets and pushed local finance data." },
+      { id: 1, at: new Date().toISOString(), level: "info", message: "Backed up the local database." },
+    ],
     BackupNow: async () => ({ name: "Daystack-2026-12-10-120000-000.db", path: "/Users/me/Library/Application Support/Daystack/data/backups/Daystack-2026-12-10-120000-000.db", size: 48210, modTime: new Date().toISOString() }),
     ListBackups: async () => [{ name: "Daystack-2026-12-10-090000-000.db", path: "/Users/me/Library/Application Support/Daystack/data/backups/Daystack-2026-12-10-090000-000.db", size: 48210, modTime: now }],
     DataFolder: async () => "/Users/me/Library/Application Support/Daystack/data",
@@ -2246,6 +2324,27 @@ async function run(theme) {
   await page.locator(".settings-content").evaluate((el) => {
     el.scrollTop = 0;
   });
+
+  await page.locator(".settings-nav").getByRole("button", { name: "Connection" }).click();
+  await page.waitForTimeout(300);
+  await shot(page, `settings-connection-${theme}`);
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.waitForTimeout(250);
+  await shot(page, `settings-connection-error-${theme}`);
+  const connectionFields = page.locator(".settings-content .field");
+  await connectionFields
+    .filter({ hasText: "Google OAuth Client ID" })
+    .locator("input")
+    .fill("demo-client.apps.googleusercontent.com");
+  await connectionFields
+    .filter({ hasText: "Google OAuth Client secret" })
+    .locator("input")
+    .fill("demo-secret");
+  await page.getByRole("button", { name: "Save config", exact: true }).click();
+  await page.waitForTimeout(350);
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.waitForTimeout(500);
+  await shot(page, `settings-connection-connected-${theme}`);
 
   for (const [label, name] of [
     ["Security", "settings-security"],

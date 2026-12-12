@@ -6958,3 +6958,193 @@ body {
 .user-manage-actions .btn {
   justify-content: flex-start;
 }
+
+/* ---------- Finance connection ---------- */
+
+.conn-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.conn-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.conn-choice:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.conn-choice.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.conn-choice:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.conn-choice-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.conn-choice.active .conn-choice-icon {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.conn-choice-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.conn-choice-title {
+  font-weight: 650;
+}
+
+.conn-choice-hint {
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+
+.conn-card {
+  margin-bottom: 12px;
+}
+
+.conn-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.conn-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.conn-state.ok {
+  border-color: transparent;
+  background: var(--income-soft);
+  color: var(--income);
+}
+
+.conn-state.warn {
+  border-color: transparent;
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.conn-state.error {
+  border-color: transparent;
+  background: var(--expense-soft);
+  color: var(--expense);
+}
+
+.conn-details {
+  margin: 0;
+}
+
+.conn-help {
+  margin-bottom: 12px;
+}
+
+.conn-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.conn-waiting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.conn-privacy {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-bottom: 12px;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.conn-privacy svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.finance-sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.finance-sync-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.finance-sync-chip.ok {
+  background: var(--income-soft);
+  color: var(--income);
+}
+
+.finance-sync-chip.warn {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.finance-sync-chip.error {
+  background: var(--expense-soft);
+  color: var(--expense);
+}
+
+@media (max-width: 700px) {
+  .conn-choices {
+    grid-template-columns: 1fr;
+  }
+}
