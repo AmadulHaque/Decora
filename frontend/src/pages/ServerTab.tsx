@@ -11,6 +11,8 @@ import ServerWebServer from "./server/ServerWebServer";
 import ServerDatabases from "./server/ServerDatabases";
 import ServerRuntimes from "./server/ServerRuntimes";
 import ServerCron from "./server/ServerCron";
+import ServerProcesses from "./server/ServerProcesses";
+import ServerUsers from "./server/ServerUsers";
 
 type Section =
   | "overview"
@@ -70,12 +72,12 @@ const SECTION_META: Record<string, { title: string; description: string }> = {
     description: "User crontab and system timers.",
   },
   processes: {
-    title: "Processes",
-    description: "Top processes by CPU usage.",
+    title: "Processes and services",
+    description: "Running processes, systemd services and listening ports.",
   },
   users: {
-    title: "Users",
-    description: "Local accounts with UID and login shell.",
+    title: "Users and groups",
+    description: "Local accounts, groups and active sessions.",
   },
   firewall: {
     title: "Firewall",
@@ -187,7 +189,7 @@ export default function ServerTab(props: { server?: ServerRecord }) {
               </span>
             )}
             <div className="toolbar-spacer" />
-            {server && (section === "web" || section === "databases" || section === "runtimes" || section === "cron") && (
+            {server && (section === "web" || section === "databases" || section === "runtimes" || section === "cron" || section === "processes" || section === "users") && (
               <button
                 className="icon-button"
                 title="Refresh"
@@ -264,6 +266,12 @@ export default function ServerTab(props: { server?: ServerRecord }) {
             {section === "cron" && server && (
               <ServerCron key={server.id} serverId={server.id} reloadKey={sectionReload} />
             )}
+            {section === "processes" && server && (
+              <ServerProcesses key={server.id} serverId={server.id} reloadKey={sectionReload} />
+            )}
+            {section === "users" && server && (
+              <ServerUsers key={server.id} serverId={server.id} reloadKey={sectionReload} />
+            )}
             {section !== "overview" &&
               section !== "quick" &&
               section !== "files" &&
@@ -271,6 +279,8 @@ export default function ServerTab(props: { server?: ServerRecord }) {
               section !== "databases" &&
               section !== "runtimes" &&
               section !== "cron" &&
+              section !== "processes" &&
+              section !== "users" &&
               meta &&
               server && (
                 <ServerSectionPanel

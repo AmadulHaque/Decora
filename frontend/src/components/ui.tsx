@@ -350,6 +350,8 @@ const ICONS: Record<string, ReactNode> = {
     </>
   ),
   play: <path d="M7 4.5l12 7.5-12 7.5z" />,
+  pause: <path d="M9 5v14M15 5v14" />,
+  stop: <rect x="6" y="6" width="12" height="12" rx="1.5" />,
   trash: (
     <>
       <path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14" />

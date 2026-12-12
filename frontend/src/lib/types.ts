@@ -821,3 +821,121 @@ export interface CronJobInput {
   command: string;
   comment: string;
 }
+
+/* ---------------- Processes & services ---------------- */
+
+export interface ProcessInfo {
+  pid: number;
+  user: string;
+  cpu: number;
+  mem: number;
+  rss: string;
+  uptime: string;
+  name: string;
+  command: string;
+  kernel: boolean;
+}
+
+export interface ProcessesStatus {
+  processes: ProcessInfo[];
+  total: number;
+  load: string;
+}
+
+export interface SystemService {
+  name: string;
+  unit: string;
+  state: string;
+  active: boolean;
+  failed: boolean;
+  boot: string;
+  description: string;
+}
+
+export interface ServicesStatus {
+  services: SystemService[];
+  failed: number;
+}
+
+export interface ListeningPortInfo {
+  proto: string;
+  port: number;
+  address: string;
+  process: string;
+  pid: number;
+}
+
+/* ---------------- Users & groups ---------------- */
+
+export interface SystemUser {
+  name: string;
+  uid: number;
+  gid: number;
+  gecos: string;
+  home: string;
+  shell: string;
+  groups: string[];
+  primaryGroup: string;
+  admin: boolean;
+  system: boolean;
+  root: boolean;
+  current: boolean;
+  locked: boolean;
+  lastLogin: string;
+  expires: string;
+}
+
+export interface SystemGroup {
+  name: string;
+  gid: number;
+  members: string[];
+  system: boolean;
+  primary: boolean;
+}
+
+export interface UsersStatus {
+  users: SystemUser[];
+  groups: SystemGroup[];
+  adminGroup: string;
+  currentUser: string;
+}
+
+export interface SessionInfo {
+  user: string;
+  tty: string;
+  login: string;
+  idle: string;
+  host: string;
+  pid: number;
+}
+
+export interface CreateUserInput {
+  name: string;
+  fullName: string;
+  password: string;
+  shell: string;
+  primaryGroup: string;
+  home: string;
+  createHome: boolean;
+  groups: string[];
+  admin: boolean;
+  expires: string;
+  forcePasswordChange: boolean;
+  systemAccount: boolean;
+  sshKey: string;
+}
+
+export interface UpdateUserInput {
+  name: string;
+  fullName: string;
+  shell: string;
+  groups: string[];
+  admin: boolean;
+  expires: string;
+  forcePasswordChange: boolean;
+}
+
+export interface CreateGroupInput {
+  name: string;
+  gid: number;
+}

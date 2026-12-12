@@ -1270,6 +1270,132 @@ function mockBackend({ theme, brandName }) {
     SaveCronRaw: async () => ({ output: "", message: "Crontab saved", exitCode: 0 }),
     CronLogs: async () => "Dec 12 09:00:01 my-server CRON[1204]: (root) CMD (cd / && run-parts --report /etc/cron.hourly)\nDec 12 09:00:01 my-server CRON[1205]: (root) MAIL (mailed 41 bytes of output)",
 
+    ProcessesStatus: async () => ({
+      total: 200,
+      load: "0.18 0.13 0.09",
+      processes: [
+        { pid: 108434, user: "deploy", cpu: 1.2, mem: 0.8, rss: "69.3 MB", uptime: "2h 13m", name: "php", command: "php /usr/bin/php /var/www/rongomonch/current/artisan octane:start --server=roadrunner", kernel: false },
+        { pid: 108514, user: "deploy", cpu: 1.2, mem: 1.3, rss: "102.8 MB", uptime: "2h 13m", name: "php8.3", command: "php8.3 /usr/bin/php8.3 artisan horizon:work redis --name=default --supervisor=adaptive", kernel: false },
+        { pid: 112843, user: "deploy", cpu: 0.7, mem: 1.4, rss: "115.9 MB", uptime: "1h 2m", name: "php8.3", command: "php8.3 /usr/bin/php8.3 /var/www/rongomonch/releases/20261212175147/vendor/bin/roadrunner", kernel: false },
+        { pid: 119333, user: "root", cpu: 0.7, mem: 0.1, rss: "11.1 MB", uptime: "27s", name: "systemd", command: "/usr/lib/systemd/systemd --user", kernel: false },
+        { pid: 845, user: "redis", cpu: 0.4, mem: 0.2, rss: "16.8 MB", uptime: "2d 0h", name: "redis-server", command: "/usr/bin/redis-server 127.0.0.1:6379", kernel: false },
+        { pid: 108624, user: "postgres", cpu: 0.4, mem: 0.6, rss: "50.7 MB", uptime: "2h 8m", name: "postgres", command: "postgres: 16/main: deploy rongomonch_db 127.0.0.1(56168) idle", kernel: false },
+        { pid: 108450, user: "deploy", cpu: 0.1, mem: 0.8, rss: "66.6 MB", uptime: "2h 13m", name: "rr", command: "/usr/local/bin/rr -c /var/www/rongomonch/releases/20261212175147/.rr.yaml -o version", kernel: false },
+        { pid: 108474, user: "deploy", cpu: 0.1, mem: 0.8, rss: "69.5 MB", uptime: "2h 13m", name: "php", command: "php /usr/bin/php /var/www/rongomonch/current/artisan horizon", kernel: false },
+        { pid: 5, user: "root", cpu: 0.0, mem: 0.0, rss: "0 KB", uptime: "3d 4h", name: "[kthreadd]", command: "[kthreadd]", kernel: true },
+      ],
+    }),
+    ProcessAction: async (serverId, pid, action) => ({ output: "", message: `${action} sent to ${pid}`, exitCode: 0 }),
+    ProcessDetails: async (serverId, pid) => `PID ${pid}\nPPID 1\nUSER deploy\nSTAT Ssl\nCPU 1.2\nMEM 0.8\nRSS 70964\nVSZ 412344\nELAPSED 02:13:44\nCOMMAND php artisan octane:start`,
+    ServicesStatus: async () => ({
+      failed: 1,
+      services: [
+        { name: "apparmor", unit: "apparmor.service", state: "exited", active: false, failed: false, boot: "enabled", description: "Load AppArmor profiles" },
+        { name: "apport", unit: "apport.service", state: "dead", active: false, failed: false, boot: "static", description: "automatic crash report generation" },
+        { name: "apt-daily-upgrade", unit: "apt-daily-upgrade.service", state: "dead", active: false, failed: false, boot: "static", description: "Daily apt upgrade and clean activities" },
+        { name: "apt-daily", unit: "apt-daily.service", state: "dead", active: false, failed: false, boot: "static", description: "Daily apt download activities" },
+        { name: "auditd", unit: "auditd.service", state: "dead", active: false, failed: false, boot: "—", description: "auditd.service" },
+        { name: "caddy", unit: "caddy.service", state: "failed", active: false, failed: true, boot: "—", description: "caddy.service" },
+        { name: "certbot", unit: "certbot.service", state: "dead", active: false, failed: false, boot: "static", description: "certbot.service" },
+        { name: "cloud-init", unit: "cloud-init.service", state: "exited", active: false, failed: false, boot: "enabled", description: "Cloud-init: Network Stage" },
+        { name: "console-getty", unit: "console-getty.service", state: "dead", active: false, failed: false, boot: "disabled", description: "console-getty.service" },
+        { name: "nginx", unit: "nginx.service", state: "running", active: true, failed: false, boot: "enabled", description: "A high performance web server and a reverse proxy server" },
+        { name: "postgresql", unit: "postgresql.service", state: "running", active: true, failed: false, boot: "enabled", description: "PostgreSQL RDBMS" },
+      ],
+    }),
+    ServiceAction: async (serverId, name, action) => ({ output: `service ${name}: ${action}`, message: `${name}: ${action} ok`, exitCode: 0 }),
+    ListeningPorts: async () => [
+      { proto: "tcp", port: 22, address: "0.0.0.0", process: "sshd", pid: 886 },
+      { proto: "tcp", port: 22, address: "[::]", process: "sshd", pid: 886 },
+      { proto: "tcp", port: 53, address: "127.0.0.53", process: "systemd-resolve", pid: 766 },
+      { proto: "tcp", port: 53, address: "127.0.0.53%lo", process: "systemd-resolve", pid: 766 },
+      { proto: "udp", port: 53, address: "127.0.0.53", process: "systemd-resolve", pid: 766 },
+      { proto: "udp", port: 53, address: "127.0.0.53%lo", process: "systemd-resolve", pid: 766 },
+      { proto: "tcp", port: 80, address: "0.0.0.0", process: "nginx", pid: 904 },
+      { proto: "tcp", port: 80, address: "[::]", process: "nginx", pid: 904 },
+      { proto: "tcp", port: 443, address: "0.0.0.0", process: "nginx", pid: 904 },
+      { proto: "tcp", port: 443, address: "[::]", process: "nginx", pid: 904 },
+      { proto: "tcp", port: 5432, address: "127.0.0.1", process: "postgres", pid: 942 },
+      { proto: "tcp", port: 6379, address: "127.0.0.1", process: "redis-server", pid: 845 },
+      { proto: "tcp", port: 8010, address: "127.0.0.1", process: "rr", pid: 108450 },
+    ],
+
+    UsersStatus: async () => {
+      const groupSpec = [
+        ["root", 0, ["root"]],
+        ["adm", 4, ["deploy"]],
+        ["audio", 29, []],
+        ["lxd", 110, []],
+        ["plugdev", 46, []],
+        ["sudo", 27, ["deploy"]],
+        ["systemd-journal", 1015, []],
+        ["users", 100, []],
+        ["video", 44, []],
+        ["www-data", 33, ["www-data", "deploy"]],
+        ["deploy", 1000, ["deploy"]],
+        ["_ssh", 103, []],
+        ["admin", 1025, ["deploy"]],
+        ["backup", 34, []],
+        ["bin", 2, []],
+        ["caddy", 1026, []],
+        ["cdrom", 24, []],
+        ["crontab", 1027, []],
+        ["daemon", 1, []],
+        ["dialout", 20, []],
+        ["dip", 30, []],
+        ["disk", 6, []],
+        ["fax", 21, []],
+        ["floppy", 25, []],
+        ["fwupd-refresh", 113, []],
+        ["games", 60, []],
+        ["input", 104, []],
+        ["irc", 39, []],
+        ["kmem", 9, []],
+        ["kvm", 108, []],
+        ["landscape", 115, []],
+        ["list", 38, []],
+        ["lp", 7, []],
+        ["mail", 8, []],
+        ["man", 12, []],
+        ["messagebus", 106, []],
+        ["netdev", 109, []],
+        ["news", 11, []],
+        ["nogroup", 65534, []],
+        ["operator", 37, []],
+        ["proxy", 13, []],
+        ["rdma", 116, []],
+        ["radio", 36, []],
+        ["postgres", 114, []],
+      ];
+      return {
+        currentUser: "root",
+        adminGroup: "sudo",
+        users: [
+          { name: "root", uid: 0, gid: 0, gecos: "root", home: "/root", shell: "/bin/bash", groups: ["root"], primaryGroup: "root", admin: false, system: false, root: true, current: true, locked: true, lastLogin: "Dec 12, 2026 at 8:01 PM", expires: "" },
+          { name: "deploy", uid: 1000, gid: 1000, gecos: "deploy", home: "/home/deploy", shell: "/bin/bash", groups: ["deploy", "sudo", "www-data"], primaryGroup: "deploy", admin: true, system: false, root: false, current: false, locked: false, lastLogin: "Dec 12, 2026 at 6:01 PM", expires: "" },
+        ],
+        groups: groupSpec.map(([name, gid, members]) => ({
+          name,
+          gid,
+          members,
+          system: gid < 1000,
+          primary: gid === 0 || gid === 1000,
+        })),
+      };
+    },
+    SudoRules: async () => `Defaults        env_reset\nDefaults        mail_badpass\nDefaults        secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"\n\nroot    ALL=(ALL:ALL) ALL\n%sudo   ALL=(ALL:ALL) ALL\n\n#includedir /etc/sudoers.d`,
+    UserSessions: async () => [
+      { user: "root", tty: "pts/0", login: "2026-12-12 20:01", idle: "00:00", host: "103.42.5.212", pid: 886 },
+      { user: "deploy", tty: "pts/1", login: "2026-12-12 18:01", idle: "00:29", host: "10.0.0.5", pid: 1204 },
+    ],
+    CreateUser: async (serverId, input) => ({ output: "", message: `User ${input.name} created`, exitCode: 0 }),
+    UpdateUser: async (serverId, input) => ({ output: "", message: `User ${input.name} updated`, exitCode: 0 }),
+    DeleteUser: async (serverId, name) => ({ output: "", message: `User ${name} deleted`, exitCode: 0 }),
+    SetUserPassword: async (serverId, name) => ({ output: "", message: `Password updated for ${name}`, exitCode: 0 }),
+    SetUserLocked: async (serverId, name, locked) => ({ output: "", message: `User ${name} ${locked ? "locked" : "unlocked"}`, exitCode: 0 }),
+    CreateGroup: async (serverId, input) => ({ output: "", message: `Group ${input.name} created`, exitCode: 0 }),
+    DeleteGroup: async (serverId, name) => ({ output: "", message: `Group ${name} deleted`, exitCode: 0 }),
+
     // Settings modal helpers used in later phases.
     BackupNow: async () => ({ name: "Daystack-2026-12-10-120000-000.db", path: "/Users/me/Library/Application Support/Daystack/data/backups/Daystack-2026-12-10-120000-000.db", size: 48210, modTime: new Date().toISOString() }),
     ListBackups: async () => [{ name: "Daystack-2026-12-10-090000-000.db", path: "/Users/me/Library/Application Support/Daystack/data/backups/Daystack-2026-12-10-090000-000.db", size: 48210, modTime: now }],
@@ -1767,6 +1893,33 @@ async function run(theme) {
       await page.waitForSelector('[role="dialog"]');
       await shot(page, `server-cron-add-${theme}`);
       await page.keyboard.press("Escape");
+      await page.waitForTimeout(200);
+    }
+    if (label === "Processes") {
+      const procTabs = page.locator(".svc-subbar .segmented");
+      await procTabs.getByRole("button", { name: /Services/ }).click();
+      await page.waitForTimeout(350);
+      await shot(page, `server-services-${theme}`);
+      await procTabs.getByRole("button", { name: /Listening ports/ }).click();
+      await page.waitForTimeout(350);
+      await shot(page, `server-listening-ports-${theme}`);
+      await procTabs.getByRole("button", { name: /^Processes$/ }).click();
+      await page.waitForTimeout(200);
+    }
+    if (label === "Users") {
+      await page.getByRole("button", { name: "Create user" }).click();
+      await page.waitForSelector('[role="dialog"]');
+      await shot(page, `server-users-create-${theme}`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(200);
+      const userTabs = page.locator(".svc-subbar .segmented");
+      await userTabs.getByRole("button", { name: /Groups/ }).click();
+      await page.waitForTimeout(300);
+      await shot(page, `server-groups-${theme}`);
+      await userTabs.getByRole("button", { name: /Sessions/ }).click();
+      await page.waitForTimeout(300);
+      await shot(page, `server-sessions-${theme}`);
+      await userTabs.getByRole("button", { name: /^Users/ }).click();
       await page.waitForTimeout(200);
     }
   }

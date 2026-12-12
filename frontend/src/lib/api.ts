@@ -43,14 +43,22 @@ import type {
   CreateDatabaseAndUserInput,
   CreateDatabaseInput,
   CreateDatabaseUserInput,
+  CreateGroupInput,
+  CreateUserInput,
   CronJobInput,
   CronStatus,
   DatabasesStatus,
   GrantDatabaseInput,
   InstallRuntimeInput,
+  ListeningPortInfo,
+  ProcessesStatus,
   RuntimesStatus,
   RuntimeVersionOption,
+  ServicesStatus,
+  SessionInfo,
   SystemActionResult,
+  UpdateUserInput,
+  UsersStatus,
   WebServerActionResult,
   WebServerAddSiteInput,
   WebServerStatus,
@@ -303,6 +311,40 @@ export const api = {
     call<SystemActionResult>("SaveCronRaw", serverId, user, raw),
   cronLogs: (serverId: string) =>
     call<string>("CronLogs", serverId),
+
+  processesStatus: (serverId: string) =>
+    call<ProcessesStatus>("ProcessesStatus", serverId),
+  processAction: (serverId: string, pid: number, action: string) =>
+    call<SystemActionResult>("ProcessAction", serverId, pid, action),
+  processDetails: (serverId: string, pid: number) =>
+    call<string>("ProcessDetails", serverId, pid),
+  servicesStatus: (serverId: string) =>
+    call<ServicesStatus>("ServicesStatus", serverId),
+  serviceAction: (serverId: string, name: string, action: string) =>
+    call<SystemActionResult>("ServiceAction", serverId, name, action),
+  listeningPorts: (serverId: string) =>
+    call<ListeningPortInfo[]>("ListeningPorts", serverId),
+
+  usersStatus: (serverId: string) =>
+    call<UsersStatus>("UsersStatus", serverId),
+  sudoRules: (serverId: string) =>
+    call<string>("SudoRules", serverId),
+  userSessions: (serverId: string) =>
+    call<SessionInfo[]>("UserSessions", serverId),
+  createUser: (serverId: string, input: CreateUserInput) =>
+    call<SystemActionResult>("CreateUser", serverId, input),
+  updateUser: (serverId: string, input: UpdateUserInput) =>
+    call<SystemActionResult>("UpdateUser", serverId, input),
+  deleteUser: (serverId: string, name: string, removeHome: boolean) =>
+    call<SystemActionResult>("DeleteUser", serverId, name, removeHome),
+  setUserPassword: (serverId: string, name: string, password: string) =>
+    call<SystemActionResult>("SetUserPassword", serverId, name, password),
+  setUserLocked: (serverId: string, name: string, locked: boolean) =>
+    call<SystemActionResult>("SetUserLocked", serverId, name, locked),
+  createGroup: (serverId: string, input: CreateGroupInput) =>
+    call<SystemActionResult>("CreateGroup", serverId, input),
+  deleteGroup: (serverId: string, name: string) =>
+    call<SystemActionResult>("DeleteGroup", serverId, name),
   openTerminal: (sessionId: string, serverId: string, cols: number, rows: number) =>
     call<void>("OpenTerminal", sessionId, serverId, cols, rows),
   terminalWrite: (sessionId: string, data: string) =>

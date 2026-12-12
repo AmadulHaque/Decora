@@ -6505,3 +6505,456 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Processes & services ---------- */
+
+.proc-filter {
+  width: 320px;
+  max-width: 100%;
+}
+
+.proc-state-select {
+  min-width: 140px;
+}
+
+.proc-summary {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.svc-fail-badge {
+  color: var(--expense);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+}
+
+.proc-table-wrap {
+  overflow-x: auto;
+}
+
+.proc-table {
+  table-layout: fixed;
+}
+
+.processes-table th:nth-child(1) {
+  width: 76px;
+}
+
+.processes-table th:nth-child(2) {
+  width: 92px;
+}
+
+.processes-table th:nth-child(3),
+.processes-table th:nth-child(4) {
+  width: 76px;
+}
+
+.processes-table th:nth-child(5) {
+  width: 92px;
+}
+
+.processes-table th:nth-child(6) {
+  width: 84px;
+}
+
+.processes-table th:last-child {
+  width: 132px;
+}
+
+.services-table th:nth-child(1) {
+  width: 176px;
+}
+
+.services-table th:nth-child(2) {
+  width: 104px;
+}
+
+.services-table th:nth-child(3) {
+  width: 92px;
+}
+
+.services-table th:last-child {
+  width: 330px;
+}
+
+.ports-table th:nth-child(1),
+.ports-table th:nth-child(2) {
+  width: 84px;
+}
+
+.ports-table th:nth-child(3) {
+  width: 220px;
+}
+
+.ports-table th:last-child {
+  width: 110px;
+}
+
+.proc-command-cell {
+  overflow: hidden;
+}
+
+.proc-table th {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.proc-table td {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+
+.proc-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.proc-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.proc-mono {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.proc-pid {
+  color: var(--accent-text);
+  font-family: var(--font-mono);
+}
+
+.proc-port {
+  font-weight: 600;
+}
+
+.proc-command {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.proc-name {
+  flex: none;
+  color: var(--text);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.proc-args {
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proc-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.proc-boot {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+.proc-boot.on {
+  background: var(--income-soft);
+  color: var(--income);
+}
+
+.proc-desc {
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proc-proto {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+/* ---------- Users & groups ---------- */
+
+.user-filter {
+  width: 340px;
+  max-width: 100%;
+}
+
+.users-table,
+.groups-table,
+.sessions-table {
+  table-layout: fixed;
+}
+
+.users-table th,
+.groups-table th,
+.sessions-table th {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.users-table th:nth-child(1) {
+  width: 250px;
+}
+
+.users-table th:nth-child(2) {
+  width: 70px;
+}
+
+.users-table th:nth-child(4) {
+  width: 220px;
+}
+
+.users-table th:nth-child(5) {
+  width: 190px;
+}
+
+.users-table td:nth-child(5) {
+  white-space: nowrap;
+}
+
+.users-table th:last-child {
+  width: 112px;
+}
+
+.groups-table th:nth-child(1) {
+  width: 220px;
+}
+
+.groups-table th:nth-child(2) {
+  width: 84px;
+}
+
+.groups-table th:last-child {
+  width: 72px;
+}
+
+.sessions-table th:nth-child(2) {
+  width: 90px;
+}
+
+.sessions-table th:nth-child(3) {
+  width: 170px;
+}
+
+.sessions-table th:nth-child(4) {
+  width: 80px;
+}
+
+.sessions-table th:nth-child(5) {
+  width: 170px;
+}
+
+.sessions-table th:last-child {
+  width: 90px;
+}
+
+.user-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.user-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.user-cell-main {
+  min-width: 0;
+}
+
+.user-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.user-name {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.user-sub {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.user-badge.you {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.user-badge.admin {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.user-badge.lock {
+  background: var(--surface-3);
+  color: var(--text-muted);
+}
+
+.user-badge.locked {
+  background: var(--expense-soft);
+  color: var(--expense);
+}
+
+.user-groups-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.user-group-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+.user-group-badge.primary {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.user-home {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.user-home > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.user-password-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.user-password-row .text-input {
+  flex: 1;
+}
+
+.user-checkbox-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  justify-content: center;
+}
+
+.user-groups-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.user-groups-head > span {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.user-groups-box {
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.user-group-search {
+  width: 100%;
+}
+
+.user-group-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 150px;
+  overflow-y: auto;
+  padding-top: 8px;
+}
+
+.user-group-chip {
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.user-group-chip.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.user-manage-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.user-manage-actions .btn {
+  justify-content: flex-start;
+}

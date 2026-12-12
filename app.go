@@ -558,6 +558,74 @@ func (a *App) CronLogs(serverID string) (string, error) {
 	return a.remote.CronLogs(context.Background(), serverID)
 }
 
+// ---- Processes & services ----
+
+func (a *App) ProcessesStatus(serverID string) (remote.ProcessesStatus, error) {
+	return a.remote.ProcessesStatus(context.Background(), serverID)
+}
+
+func (a *App) ProcessAction(serverID string, pid int, action string) (remote.SystemActionResult, error) {
+	return a.remote.ProcessAction(context.Background(), serverID, pid, action)
+}
+
+func (a *App) ProcessDetails(serverID string, pid int) (string, error) {
+	return a.remote.ProcessDetails(context.Background(), serverID, pid)
+}
+
+func (a *App) ServicesStatus(serverID string) (remote.ServicesStatus, error) {
+	return a.remote.ServicesStatus(context.Background(), serverID)
+}
+
+func (a *App) ServiceAction(serverID, name, action string) (remote.SystemActionResult, error) {
+	return a.remote.ServiceAction(context.Background(), serverID, name, action)
+}
+
+func (a *App) ListeningPorts(serverID string) ([]remote.ListeningPortInfo, error) {
+	return a.remote.ListeningPorts(context.Background(), serverID)
+}
+
+// ---- Users & groups ----
+
+func (a *App) UsersStatus(serverID string) (remote.UsersStatus, error) {
+	return a.remote.UsersStatus(context.Background(), serverID)
+}
+
+func (a *App) SudoRules(serverID string) (string, error) {
+	return a.remote.SudoRules(context.Background(), serverID)
+}
+
+func (a *App) UserSessions(serverID string) ([]remote.SessionInfo, error) {
+	return a.remote.UserSessions(context.Background(), serverID)
+}
+
+func (a *App) CreateUser(serverID string, in remote.CreateUserInput) (remote.SystemActionResult, error) {
+	return a.remote.CreateUser(context.Background(), serverID, in)
+}
+
+func (a *App) UpdateUser(serverID string, in remote.UpdateUserInput) (remote.SystemActionResult, error) {
+	return a.remote.UpdateUser(context.Background(), serverID, in)
+}
+
+func (a *App) DeleteUser(serverID, name string, removeHome bool) (remote.SystemActionResult, error) {
+	return a.remote.DeleteUser(context.Background(), serverID, name, removeHome)
+}
+
+func (a *App) SetUserPassword(serverID, name, password string) (remote.SystemActionResult, error) {
+	return a.remote.SetUserPassword(context.Background(), serverID, name, password)
+}
+
+func (a *App) SetUserLocked(serverID, name string, locked bool) (remote.SystemActionResult, error) {
+	return a.remote.SetUserLocked(context.Background(), serverID, name, locked)
+}
+
+func (a *App) CreateGroup(serverID string, in remote.CreateGroupInput) (remote.SystemActionResult, error) {
+	return a.remote.CreateGroup(context.Background(), serverID, in)
+}
+
+func (a *App) DeleteGroup(serverID, name string) (remote.SystemActionResult, error) {
+	return a.remote.DeleteGroup(context.Background(), serverID, name)
+}
+
 type terminalDataEvent struct {
 	SessionID string `json:"sessionId"`
 	Data      string `json:"data"`
