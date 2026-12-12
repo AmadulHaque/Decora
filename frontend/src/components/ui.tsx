@@ -393,6 +393,12 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M5 15V6a2 2 0 0 1 2-2h9" />
     </>
   ),
+  highlight: (
+    <>
+      <path d="M14.5 3.5l6 6L11 19H4v-7L14.5 3.5z" />
+      <path d="M3 21h18" />
+    </>
+  ),
   external: (
     <>
       <path d="M14 4h6v6M20 4l-9 9" />

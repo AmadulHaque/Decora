@@ -222,10 +222,14 @@ export const api = {
     call<QuickActionsStatus>("QuickActionsStatus", serverId),
   quickAction: (serverId: string, action: string, params: Record<string, string> = {}) =>
     call<QuickActionResult>("QuickAction", serverId, action, params),
-  terminalRun: (serverId: string, termId: string, command: string) =>
-    call<TerminalResult>("TerminalRun", serverId, termId, command),
-  localExec: (termId: string, command: string) =>
-    call<TerminalResult>("LocalExec", termId, command),
+  openTerminal: (sessionId: string, serverId: string, cols: number, rows: number) =>
+    call<void>("OpenTerminal", sessionId, serverId, cols, rows),
+  terminalWrite: (sessionId: string, data: string) =>
+    call<void>("TerminalWrite", sessionId, data),
+  terminalResize: (sessionId: string, cols: number, rows: number) =>
+    call<void>("TerminalResize", sessionId, cols, rows),
+  terminalClose: (sessionId: string) =>
+    call<void>("TerminalClose", sessionId),
   serverFiles: (id: string, dir: string) =>
     call<FileEntry[]>("ServerFiles", id, dir),
   serverReadFile: (id: string, file: string) =>

@@ -77,19 +77,6 @@ func TestFileNameValidationAndMode(t *testing.T) {
 	}
 }
 
-func TestParseShellMarker(t *testing.T) {
-	marker := "__DAYSTACK_DONE_7__"
-	if code, cwd, ok := parseShellMarker(marker+":0:/root\n", marker); !ok || code != 0 || cwd != "/root" {
-		t.Errorf("ok marker: %d %q %v", code, cwd, ok)
-	}
-	if code, cwd, ok := parseShellMarker(marker+":1:/tmp/a:b\n", marker); !ok || code != 1 || cwd != "/tmp/a:b" {
-		t.Errorf("colon cwd: %d %q %v", code, cwd, ok)
-	}
-	if _, _, ok := parseShellMarker("ordinary output\n", marker); ok {
-		t.Error("ordinary output parsed as a marker")
-	}
-}
-
 func TestParseDisksAndNetwork(t *testing.T) {
 	df := `Filesystem      Size  Used Avail Capacity  Mounted on
 /dev/vda1       160G   62G   90G      41%  /
@@ -141,43 +128,5 @@ func TestRemotePath(t *testing.T) {
 	}
 	if got := remotePath("/etc/hosts", "/home/app"); got != "/etc/hosts" {
 		t.Errorf("absolute path = %q", got)
-	}
-}
-
-func TestLocalExecKeepsWorkingDirectory(t *testing.T) {
-	svc := New(nil)
-	result, err := svc.LocalExec("t1", "pwd")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSpace(result.Output) != "~" {
-		t.Errorf("initial pwd = %q, want ~", result.Output)
-	}
-
-	result, err = svc.LocalExec("t1", "cd /tmp")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.Cwd != "/tmp" {
-		t.Errorf("cwd after cd = %q, want /tmp", result.Cwd)
-	}
-
-	result, err = svc.LocalExec("t1", "echo hello")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(result.Output, "hello") {
-		t.Errorf("output = %q", result.Output)
-	}
-	if result.Cwd != "/tmp" {
-		t.Errorf("cwd persisted = %q, want /tmp", result.Cwd)
-	}
-
-	other, err := svc.LocalExec("t2", "pwd")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSpace(other.Output) != "~" {
-		t.Errorf("second terminal cwd = %q, want ~", other.Output)
 	}
 }

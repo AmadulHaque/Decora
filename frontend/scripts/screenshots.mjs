@@ -246,6 +246,311 @@ function mockBackend({ theme, brandName }) {
     { schema: "public", name: "users", rows: 3 },
   ];
 
+  // A small terminal emulator for the PTY UI. It echoes keystrokes, supports
+  // history, Tab completion, su/exit and the commands used by the captures.
+  const terminalSessions = new Map();
+  let clipboardText = "";
+
+  function terminalBase64(text) {
+    const bytes = new TextEncoder().encode(text);
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary);
+  }
+
+  function terminalEmit(event, payload) {
+    const handlers = window.__events?.[event];
+    if (!handlers) return;
+    for (const handler of handlers) handler(payload);
+  }
+
+  function terminalEcho(session, text) {
+    terminalEmit("terminal:data", { sessionId: session.id, data: terminalBase64(text) });
+  }
+
+  function terminalPrompt(session) {
+    const sigil = session.user === "root" ? "#" : "$";
+    return `${session.user}@${session.host}:${session.cwd}${sigil} `;
+  }
+
+  function terminalHome(session) {
+    if (!session.serverId) return `/Users/${session.user}`;
+    return session.user === "root" ? "/root" : `/home/${session.user}`;
+  }
+
+  function terminalAbsoluteCwd(session) {
+    if (session.cwd === "~") return terminalHome(session);
+    if (session.cwd.startsWith("~/")) return terminalHome(session) + session.cwd.slice(1);
+    return session.cwd;
+  }
+
+  function terminalRedraw(session) {
+    terminalEcho(session, `\r${terminalPrompt(session)}${session.line}\x1b[K`);
+  }
+
+  const TERMINAL_COMMANDS = [
+    "apt", "cat", "cd", "clear", "crontab", "df", "docker", "du", "echo", "exit",
+    "find", "free", "grep", "hostname", "htop", "journalctl", "kill", "ls", "mkdir",
+    "mv", "nginx", "ps", "pwd", "rm", "ss", "sudo", "systemctl", "tail", "top",
+    "ufw", "uname", "uptime", "who", "whoami",
+  ];
+  const TERMINAL_DIRS = [
+    "Documents", "Downloads", "backups", "etc", "home", "logs", "opt", "projects",
+    "srv", "tmp", "var",
+  ];
+  const TERMINAL_FILES = [
+    "README.md", "app", "backup.tar.gz", "deploy.sh", "docker-compose.yml", ".env",
+  ];
+
+  function terminalComplete(session) {
+    const match = /(^|\s)(\S*)$/.exec(session.line);
+    const word = match ? match[2] : "";
+    const before = session.line.slice(0, session.line.length - word.length);
+    const command = before.trim().split(/\s+/)[0] || "";
+    const expectDir = command === "cd";
+    const pool =
+      before.includes(" ") || before.includes("/")
+        ? [...TERMINAL_DIRS, ...TERMINAL_FILES]
+        : TERMINAL_COMMANDS;
+    let choices = pool.filter((item) => item.startsWith(word));
+    if (expectDir) choices = choices.filter((item) => TERMINAL_DIRS.includes(item));
+    if (!choices.length) return;
+
+    if (choices.length === 1) {
+      const suffix = TERMINAL_DIRS.includes(choices[0]) ? "/" : "";
+      session.line = before + choices[0] + suffix;
+      terminalRedraw(session);
+      return;
+    }
+
+    let prefix = choices[0];
+    for (const choice of choices.slice(1)) {
+      let i = 0;
+      while (i < prefix.length && i < choice.length && prefix[i] === choice[i]) i += 1;
+      prefix = prefix.slice(0, i);
+    }
+    if (prefix.length > word.length) {
+      session.line = before + prefix;
+      terminalRedraw(session);
+      return;
+    }
+    terminalEcho(session, `\r\n${choices.join("  ")}\r\n`);
+    terminalRedraw(session);
+  }
+
+  function terminalLs(session, long) {
+    const user = session.user;
+    if (!long) {
+      const dirs = ["app", "backups", "logs"].map((name) => `\x1b[1;34m${name}\x1b[0m`);
+      const files = ["README.md", "deploy.sh", "docker-compose.yml", ".env"];
+      terminalEcho(session, `${dirs.join("  ")}  ${files.join("  ")}\r\n`);
+      return;
+    }
+    const lines = [
+      "total 48",
+      `drwx------  7 ${user} ${user} 4096 Dec 12 10:41 \x1b[1;34m.\x1b[0m`,
+      "drwxr-xr-x 22 root root 4096 Dec 11 18:02 \x1b[1;34m..\x1b[0m",
+      `-rw-------  1 ${user} ${user}  320 Dec 12 09:15 \x1b[1;33m.env\x1b[0m`,
+      `-rw-r--r--  1 ${user} ${user} 1240 Dec 12 10:24 README.md`,
+      `drwxr-xr-x  5 ${user} ${user} 4096 Dec 12 10:31 \x1b[1;34mapp\x1b[0m`,
+      `drwxr-xr-x  2 ${user} ${user} 4096 Dec 12 09:02 \x1b[1;34mbackups\x1b[0m`,
+      `-rw-r--r--  1 ${user} ${user}  892 Dec 10 14:48 docker-compose.yml`,
+      `drwxr-xr-x  3 ${user} ${user} 4096 Dec 11 16:20 \x1b[1;34mlogs\x1b[0m`,
+      `-rwxr-xr-x  1 ${user} ${user} 2048 Dec 12 10:05 \x1b[1;32mdeploy.sh\x1b[0m`,
+    ];
+    terminalEcho(session, lines.join("\r\n") + "\r\n");
+  }
+
+  function terminalRunCommand(session) {
+    const command = session.line.trim();
+    session.history.push(command);
+    session.historyIndex = session.history.length;
+    session.line = "";
+    terminalEcho(session, "\r\n");
+
+    if (!command) {
+      terminalEcho(session, terminalPrompt(session));
+      return;
+    }
+
+    const parts = command.split(/\s+/);
+    const head = parts[0];
+    const args = parts.slice(1);
+
+    if (head === "clear") {
+      terminalEcho(session, `\x1b[H\x1b[2J${terminalPrompt(session)}`);
+      return;
+    }
+    if (head === "exit" || head === "logout") {
+      if (session.user !== "root") {
+        session.user = "root";
+        session.cwd = "~";
+        terminalEcho(session, terminalPrompt(session));
+      } else {
+        terminalEcho(session, "logout\r\n");
+        session.closed = true;
+        terminalEmit("terminal:exit", { sessionId: session.id, code: 0 });
+      }
+      return;
+    }
+
+    const su = /^(?:sudo\s+)?su(?:\s+-\s*|\s+)?([A-Za-z0-9._-]+)?$/.exec(command);
+    if (su) {
+      session.user = su[1] || "root";
+      session.cwd = "~";
+      terminalEcho(session, terminalPrompt(session));
+      return;
+    }
+
+    if (head === "pwd") {
+      terminalEcho(session, `${terminalAbsoluteCwd(session)}\r\n`);
+    } else if (head === "whoami") {
+      terminalEcho(session, `${session.user}\r\n`);
+    } else if (head === "hostname") {
+      terminalEcho(session, `${session.host}\r\n`);
+    } else if (head === "id") {
+      terminalEcho(session, `uid=1000(${session.user}) gid=1000(${session.user}) groups=1000(${session.user})\r\n`);
+    } else if (head === "ls") {
+      terminalLs(session, args.includes("-la") || args.includes("-l") || args.includes("-al"));
+    } else if (head === "cd") {
+      const target = args[0] || "~";
+      if (target === "~" || target === "-") session.cwd = "~";
+      else if (target === "..") {
+        session.cwd =
+          session.cwd === "~" || session.cwd === "/"
+            ? "/"
+            : session.cwd.replace(/\/?[^/]+$/, "") || "/";
+      } else if (target.startsWith("/")) {
+        session.cwd = target.replace(/\/+$/, "") || "/";
+      } else {
+        session.cwd =
+          session.cwd === "~"
+            ? `~/${target.replace(/\/+$/, "")}`
+            : `${session.cwd}/${target.replace(/\/+$/, "")}`;
+      }
+    } else if (head === "free") {
+      terminalEcho(
+        session,
+        [
+          "              total        used        free      shared  buff/cache   available",
+          "Mem:           7.8Gi       2.1Gi       1.2Gi        32Mi       4.5Gi       5.4Gi",
+          "Swap:          2.0Gi          0B       2.0Gi",
+        ].join("\r\n") + "\r\n",
+      );
+    } else if (head === "df") {
+      terminalEcho(
+        session,
+        [
+          "Filesystem      Size  Used Avail Use% Mounted on",
+          "/dev/vda1        79G   28G   48G  37% /",
+          "tmpfs           3.9G     0  3.9G   0% /dev/shm",
+          "/dev/vdb1       196G   74G  113G  40% /var",
+        ].join("\r\n") + "\r\n",
+      );
+    } else if (head === "uname") {
+      terminalEcho(session, `Linux ${session.host} 6.8.0-45-generic #45-Ubuntu SMP x86_64 GNU/Linux\r\n`);
+    } else if (head === "uptime") {
+      terminalEcho(session, " 10:42:17 up 32 days,  4:11,  1 user,  load average: 0.08, 0.03, 0.01\r\n");
+    } else if (head === "docker") {
+      terminalEcho(
+        session,
+        [
+          "NAMES        IMAGE                 STATUS         PORTS",
+          "web-1        ghcr.io/acme/web:2    Up 3 days      0.0.0.0:443->443/tcp",
+          "db-1         postgres:16           Up 3 days      5432/tcp",
+        ].join("\r\n") + "\r\n",
+      );
+    } else if (head === "echo") {
+      terminalEcho(session, `${args.join(" ")}\r\n`);
+    } else if (head === "cat" && args[0] === "README.md") {
+      terminalEcho(session, "# Production notes\r\n\r\nService is healthy.\r\n");
+    } else {
+      terminalEcho(session, `\x1b[31msh: 1: ${head}: not found\x1b[0m\r\n`);
+    }
+
+    terminalEcho(session, terminalPrompt(session));
+  }
+
+  function terminalInput(session, data) {
+    if (session.closed) return;
+    let index = 0;
+    while (index < data.length) {
+      const char = data[index];
+      if (char === "\x1b") {
+        const sequence = /^\x1b\[[0-9;?]*[A-Za-z~]/.exec(data.slice(index));
+        if (sequence) {
+          if (sequence[0] === "\x1b[A" && session.history.length) {
+            session.historyIndex = Math.max(0, session.historyIndex - 1);
+            session.line = session.history[session.historyIndex] || "";
+            terminalRedraw(session);
+          } else if (sequence[0] === "\x1b[B" && session.history.length) {
+            session.historyIndex = Math.min(session.history.length, session.historyIndex + 1);
+            session.line =
+              session.historyIndex >= session.history.length
+                ? ""
+                : session.history[session.historyIndex];
+            terminalRedraw(session);
+          }
+          index += sequence[0].length;
+          continue;
+        }
+        index += 1;
+        continue;
+      }
+      if (char === "\r" || char === "\n") {
+        if (char === "\n" && session.lastWasCR) {
+          session.lastWasCR = false;
+          index += 1;
+          continue;
+        }
+        session.lastWasCR = char === "\r";
+        terminalRunCommand(session);
+        index += 1;
+        continue;
+      }
+      session.lastWasCR = false;
+      if (char === "\x7f" || char === "\b") {
+        if (session.line.length) {
+          session.line = session.line.slice(0, -1);
+          terminalEcho(session, "\b \b");
+        }
+      } else if (char === "\t") {
+        terminalComplete(session);
+      } else if (char === "\x03") {
+        session.line = "";
+        terminalEcho(session, `^C\r\n${terminalPrompt(session)}`);
+      } else if (char === "\x0c") {
+        terminalEcho(session, `\x1b[H\x1b[2J${terminalPrompt(session)}${session.line}`);
+      } else if (char >= " ") {
+        session.line += char;
+        terminalEcho(session, char);
+      }
+      index += 1;
+    }
+  }
+
+  function terminalStart(id, serverId, cols, rows) {
+    const session = {
+      id,
+      serverId,
+      user: serverId ? "root" : "amadul",
+      host: serverId ? "adaptiveproof" : "amaduls-macbook",
+      cwd: "~",
+      line: "",
+      history: [],
+      historyIndex: 0,
+      cols,
+      rows,
+      closed: false,
+      lastWasCR: false,
+    };
+    terminalSessions.set(id, session);
+    window.setTimeout(() => {
+      if (!session.closed) terminalEcho(session, terminalPrompt(session));
+    }, 30);
+    return session;
+  }
+
   const httpGo = {
     GetVersion: async () => "0.2.0",
     GetSettings: async () => settings,
@@ -683,7 +988,25 @@ function mockBackend({ theme, brandName }) {
       },
     }),
     QuickAction: async () => ({ output: "done", message: "Done", exitCode: 0 }),
-    TerminalRun: async (id, termId, command) => ({ output: command === "pwd" ? "/root\n" : `ran: ${command}\n`, cwd: "/root", exitCode: 0 }),
+    OpenTerminal: async (sessionId, serverId, cols, rows) => {
+      terminalStart(sessionId, serverId, cols, rows);
+    },
+    TerminalWrite: async (sessionId, data) => {
+      const session = terminalSessions.get(sessionId);
+      if (session) terminalInput(session, String(data));
+    },
+    TerminalResize: async (sessionId, cols, rows) => {
+      const session = terminalSessions.get(sessionId);
+      if (session) {
+        session.cols = cols;
+        session.rows = rows;
+      }
+    },
+    TerminalClose: async (sessionId) => {
+      const session = terminalSessions.get(sessionId);
+      if (session) session.closed = true;
+      terminalSessions.delete(sessionId);
+    },
     ServerFiles: async () => [
       { name: "etc", path: "/etc", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x", modeOctal: "0755", owner: "root", group: "root" },
       { name: "var", path: "/var", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x", modeOctal: "0755", owner: "root", group: "root" },
@@ -714,8 +1037,6 @@ function mockBackend({ theme, brandName }) {
       network: [{ name: "en0", address: "192.168.0.18/24" }],
       services: [],
     }),
-    LocalExec: async (termId, command) => ({ output: command === "pwd" ? "~\n" : `ran: ${command}\n`, cwd: "~", exitCode: 0 }),
-
     GetDatabases: async () => databases.map((database) => ({ ...database })),
     CreateDatabase: async (input) => {
       const created = { ...databases[0], ...input, id: `db-${databases.length + 1}`, hasSecret: Boolean(input.password), createdAt: now, updatedAt: now };
@@ -790,10 +1111,24 @@ function mockBackend({ theme, brandName }) {
   window.__events = {};
   window.runtime = window.runtime || {};
   window.runtime.WindowSetTitle = () => {};
-  window.runtime.EventsOn = (event, callback) => {
-    window.__events[event] = callback;
-    return () => {};
+  window.runtime.EventsOnMultiple = (event, callback) => {
+    const handlers = window.__events[event] || (window.__events[event] = []);
+    handlers.push(callback);
+    return () => {
+      window.__events[event] = handlers.filter((handler) => handler !== callback);
+    };
   };
+  window.runtime.EventsOn = (event, callback) =>
+    window.runtime.EventsOnMultiple(event, callback, -1);
+  window.runtime.EventsOff = (event) => {
+    delete window.__events[event];
+  };
+  window.runtime.ClipboardGetText = async () => clipboardText;
+  window.runtime.ClipboardSetText = async (text) => {
+    clipboardText = String(text);
+    return true;
+  };
+  window.__terminalSessions = terminalSessions;
   try {
     localStorage.setItem("daystack.theme", theme);
   } catch {}
@@ -1046,12 +1381,140 @@ async function run(theme) {
   await shot(page, `server-tab-${theme}`);
 
   const serverNav = page.locator(".service-sidebar");
+  const terminalState = () =>
+    page.evaluate(() => {
+      const sessions = [...window.__terminalSessions.values()];
+      const session = sessions[sessions.length - 1];
+      return session
+        ? { user: session.user, host: session.host, cwd: session.cwd, line: session.line }
+        : null;
+    });
+
   await serverNav.getByRole("button", { name: "Terminal" }).click();
-  await page.waitForTimeout(200);
-  await page.locator(".terminal-input input").fill("ls -la");
-  await page.locator(".terminal-input input").press("Enter");
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(450);
+  const xterm = page.locator(".terminal-pane.active .xterm");
+  await xterm.click();
+  await page.keyboard.type("pwd");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("whoami");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("ls -la");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(400);
   await shot(page, `server-terminal-${theme}`);
+
+  await page.keyboard.type("sudo su - deploy");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(350);
+  await page.keyboard.type("whoami");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  let terminal = await terminalState();
+  if (!terminal || terminal.user !== "deploy") {
+    throw new Error(`su did not switch to deploy: ${JSON.stringify(terminal)}`);
+  }
+  await shot(page, `server-terminal-deploy-${theme}`);
+
+  await page.keyboard.type("exit");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  terminal = await terminalState();
+  if (!terminal || terminal.user !== "root") {
+    throw new Error(`exit did not return to root: ${JSON.stringify(terminal)}`);
+  }
+  await shot(page, `server-terminal-back-${theme}`);
+
+  await page.keyboard.type("cd Doc");
+  await page.keyboard.press("Tab");
+  await page.waitForTimeout(200);
+  terminal = await terminalState();
+  if (!terminal || terminal.line !== "cd Documents/") {
+    throw new Error(`Tab completion failed: ${JSON.stringify(terminal)}`);
+  }
+  await shot(page, `server-terminal-tab-${theme}`);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(250);
+  await shot(page, `server-terminal-cd-${theme}`);
+
+  await page.evaluate(() => window.runtime.ClipboardSetText("free -h"));
+  await page.keyboard.press("Meta+v");
+  await page.waitForTimeout(250);
+  terminal = await terminalState();
+  if (!terminal || terminal.line !== "free -h") {
+    throw new Error(`paste did not reach the shell: ${JSON.stringify(terminal)}`);
+  }
+  await shot(page, `server-terminal-paste-${theme}`);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(250);
+  await shot(page, `server-terminal-paste-run-${theme}`);
+
+  await page.keyboard.press("ArrowUp");
+  await page.waitForTimeout(150);
+  terminal = await terminalState();
+  if (!terminal || terminal.line !== "free -h") {
+    throw new Error(`ArrowUp history failed: ${JSON.stringify(terminal)}`);
+  }
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(150);
+  terminal = await terminalState();
+  if (!terminal || terminal.line !== "") {
+    throw new Error(`ArrowDown history failed: ${JSON.stringify(terminal)}`);
+  }
+
+  await page.getByRole("button", { name: "Commands", exact: true }).click();
+  await page.waitForSelector(".terminal-library");
+  await page.locator(".terminal-library-search").fill("docker");
+  await page.waitForTimeout(250);
+  await shot(page, `server-terminal-commands-${theme}`);
+
+  await page.getByRole("button", { name: "New command", exact: true }).click();
+  const commandForm = page.locator(".terminal-library-form");
+  await commandForm.locator("input").nth(0).fill("Service memory");
+  await commandForm.locator("input").nth(1).fill("systemctl show <service> -p MemoryCurrent");
+  await commandForm.locator("input").nth(2).fill("Memory used by a service.");
+  await page.waitForTimeout(150);
+  await shot(page, `server-terminal-commands-new-${theme}`);
+  await page.getByRole("button", { name: "Add command", exact: true }).click();
+  await page.locator(".terminal-library-search").fill("Service memory");
+  const customRow = page.locator(".terminal-snippet").filter({ hasText: "Service memory" });
+  await customRow.waitFor({ state: "visible", timeout: 2000 });
+  await customRow.getByRole("button", { name: "Edit Service memory" }).click();
+  await page.locator(".terminal-library-form").locator("input").nth(0).fill("Service memory (edited)");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const editedRow = page.locator(".terminal-snippet").filter({ hasText: "Service memory (edited)" });
+  await editedRow.waitFor({ state: "visible", timeout: 2000 });
+  await editedRow.getByRole("button", { name: "Delete Service memory (edited)" }).click();
+  await editedRow.getByRole("button", { name: "Delete Service memory (edited)" }).click();
+  if ((await page.locator(".terminal-snippet").filter({ hasText: "Service memory (edited)" }).count()) !== 0) {
+    throw new Error("custom command was not deleted");
+  }
+  await page.locator(".terminal-library-search").fill("docker");
+
+  await page.locator(".terminal-snippet-main").filter({ hasText: "Docker logs" }).click();
+  await page.waitForTimeout(250);
+  terminal = await terminalState();
+  if (!terminal || !terminal.line.includes("docker logs")) {
+    throw new Error(`snippet was not inserted: ${JSON.stringify(terminal)}`);
+  }
+  await shot(page, `server-terminal-insert-${theme}`);
+  await page.keyboard.press("Control+c");
+  await page.waitForTimeout(200);
+
+  await page.getByRole("button", { name: "Highlight output", exact: true }).click();
+  await page.waitForTimeout(250);
+  const pressed = await page
+    .getByRole("button", { name: "Highlight output", exact: true })
+    .getAttribute("aria-pressed");
+  if (pressed !== "true") {
+    throw new Error(`Highlight output did not activate: ${pressed}`);
+  }
+  await shot(page, `server-terminal-highlight-${theme}`);
+  await page.keyboard.press("Meta+c");
+  await page.waitForTimeout(250);
+  const copied = await page.evaluate(() => window.runtime.ClipboardGetText());
+  if (typeof copied !== "string" || !copied.includes("README.md")) {
+    throw new Error(`copy did not capture terminal output: ${String(copied).slice(0, 120)}`);
+  }
 
   await serverNav.getByRole("button", { name: "Files" }).click();
   await page.waitForTimeout(350);
@@ -1118,10 +1581,11 @@ async function run(theme) {
   await page.waitForTimeout(400);
   await shot(page, `local-terminal-overview-${theme}`);
   await page.locator(".service-sidebar").getByRole("button", { name: "Terminal" }).click();
-  await page.waitForTimeout(200);
-  await page.locator(".terminal-input input").fill("pwd");
-  await page.locator(".terminal-input input").press("Enter");
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(450);
+  await page.locator(".terminal-pane.active .xterm").click();
+  await page.keyboard.type("pwd");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
   await shot(page, `local-terminal-${theme}`);
   await homeTab();
 
@@ -1462,7 +1926,10 @@ async function run(theme) {
 
   await page.evaluate(() => {
     const events = window.__events || {};
-    if (typeof events["confirm-quit"] === "function") events["confirm-quit"]();
+    const handlers = events["confirm-quit"];
+    for (const handler of Array.isArray(handlers) ? handlers : handlers ? [handlers] : []) {
+      handler();
+    }
   });
   await page.waitForTimeout(250);
   await shot(page, `quit-confirm-${theme}`);

@@ -442,6 +442,17 @@ export interface TerminalResult {
   exitCode: number;
 }
 
+export interface TerminalDataEvent {
+  sessionId: string;
+  data: string;
+}
+
+export interface TerminalExitEvent {
+  sessionId: string;
+  code: number;
+  error?: string;
+}
+
 export interface QuickActionState {
   value: string;
   detail: string;

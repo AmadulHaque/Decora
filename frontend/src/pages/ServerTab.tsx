@@ -232,7 +232,7 @@ export default function ServerTab(props: { server?: ServerRecord }) {
         )}
 
         {section === "terminal" ? (
-          <ServerTerminal server={server} hostname={probe?.hostname} />
+          <ServerTerminal server={server} />
         ) : (
           <div className="content-scroll">
             {section === "overview" && <ServerOverviewPanel serverId={server?.id} />}

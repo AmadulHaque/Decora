@@ -42,11 +42,11 @@ The shell follows the Serverias-inspired design language:
 - Saved SSH connections with password or private-key auth, groups, drag reorder/regroup
   and JSON import.
 - Trust-on-first-use host-key pinning, with a “Forget host key” recovery action.
-- Local terminal for the current machine.
 - Overview from real commands: CPU load, memory, swap, uptime, service status, disks,
   system details and IPv4 interfaces.
-- Command terminal with multiple independent terminals and a persisted working directory
-  per terminal.
+- Local and SSH terminals backed by real PTY sessions: tab completion, history, Ctrl+C,
+  `su`/`sudo su`, copy/paste, multiple tabs and a searchable command library with saved
+  snippets. The prompt shows the live `user@host:path` after `cd` or a user switch.
 - SFTP file browser with navigation, text preview and save.
 - Quick actions for package updates, automatic updates, service restarts, power, firewall,
   SSH login/port, fail2ban, malware scans, ICMP, swap, OOM guard, BBR, open-file and
@@ -111,7 +111,7 @@ The shell follows the Serverias-inspired design language:
 | Area | Status |
 |---|---|
 | Finance ledger, trash, loans, bills, goals, budgets, reports, tasks, notes, backups, settings | Real and exercised by tests |
-| Local terminal and SSH parsers | Real; unit tested |
+| Local and SSH terminals | Real PTY sessions; local PTY unit tested, SSH verified against a live Ubuntu host |
 | SSH server operations | Implemented with `x/crypto/ssh`; needs a reachable host to verify end-to-end |
 | Server quick actions | Real read/write commands over SSH; privileged actions need root or passwordless sudo |
 | SFTP files | Implemented; needs a reachable host |

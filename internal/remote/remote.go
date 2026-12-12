@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/pkg/sftp"
@@ -21,29 +20,10 @@ import (
 
 type Service struct {
 	servers *servers.Service
-
-	mu     sync.Mutex
-	cwd    map[string]string
-	shells map[string]*shellSession
 }
 
 func New(serverSvc *servers.Service) *Service {
-	return &Service{
-		servers: serverSvc,
-		cwd:     map[string]string{},
-		shells:  map[string]*shellSession{},
-	}
-}
-
-// Close ends every persistent terminal shell and its SSH connection.
-func (s *Service) Close() {
-	s.mu.Lock()
-	shells := s.shells
-	s.shells = map[string]*shellSession{}
-	s.mu.Unlock()
-	for _, shell := range shells {
-		shell.close()
-	}
+	return &Service{servers: serverSvc}
 }
 
 // dial opens an SSH connection using the saved credentials. Unknown host keys
@@ -249,22 +229,4 @@ func (s *Service) sftpClient(ctx context.Context, serverID string) (*sftp.Client
 
 func quote(path string) string {
 	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
-}
-
-func (s *Service) setCwd(key, cwd string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.cwd[key] = cwd
-}
-
-func (s *Service) getCwd(key string) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.cwd[key]
-}
-
-func (s *Service) resetCwd(key string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.cwd, key)
 }

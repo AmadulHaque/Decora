@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	goruntime "runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -51,6 +53,9 @@ type App struct {
 	ctx        context.Context
 	openTabs   int
 	allowClose bool
+
+	termMu    sync.Mutex
+	terminals map[string]*remote.PtySession
 }
 
 func newApp(st *store.Store) *App {
@@ -73,6 +78,7 @@ func newApp(st *store.Store) *App {
 		tasks:      tasks.New(st.DB),
 		remote:     remoteSvc,
 		studio:     dbstudio.New(databaseSvc, remoteSvc),
+		terminals:  map[string]*remote.PtySession{},
 	}
 }
 
@@ -87,7 +93,7 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(ctx context.Context) {
-	a.remote.Close()
+	a.closeTerminals()
 	_ = a.store.Close()
 }
 
@@ -418,12 +424,108 @@ func (a *App) QuickAction(serverID, action string, params map[string]string) (re
 	return a.remote.QuickAction(context.Background(), serverID, action, params)
 }
 
-func (a *App) TerminalRun(serverID, termID, command string) (remote.TerminalResult, error) {
-	return a.remote.TerminalRun(context.Background(), serverID, termID, command)
+type terminalDataEvent struct {
+	SessionID string `json:"sessionId"`
+	Data      string `json:"data"`
 }
 
-func (a *App) LocalExec(termID, command string) (remote.TerminalResult, error) {
-	return a.remote.LocalExec(termID, command)
+type terminalExitEvent struct {
+	SessionID string `json:"sessionId"`
+	Code      int    `json:"code"`
+	Error     string `json:"error,omitempty"`
+}
+
+// OpenTerminal starts a real PTY shell. An empty serverID opens a local shell.
+func (a *App) OpenTerminal(sessionID, serverID string, cols, rows int) error {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return fmt.Errorf("missing terminal session id")
+	}
+	handlers := remote.TerminalHandlers{
+		Data: func(data []byte) {
+			if a.ctx == nil || len(data) == 0 {
+				return
+			}
+			runtime.EventsEmit(a.ctx, "terminal:data", terminalDataEvent{
+				SessionID: sessionID,
+				Data:      base64.StdEncoding.EncodeToString(data),
+			})
+		},
+		Exit: func(code int, message string) {
+			a.termMu.Lock()
+			delete(a.terminals, sessionID)
+			a.termMu.Unlock()
+			if a.ctx == nil {
+				return
+			}
+			runtime.EventsEmit(a.ctx, "terminal:exit", terminalExitEvent{
+				SessionID: sessionID,
+				Code:      code,
+				Error:     message,
+			})
+		},
+	}
+
+	var (
+		terminal *remote.PtySession
+		err      error
+	)
+	if strings.TrimSpace(serverID) == "" {
+		terminal, err = a.remote.OpenLocalTerminal(cols, rows, handlers)
+	} else {
+		terminal, err = a.remote.OpenSSHTerminal(context.Background(), serverID, cols, rows, handlers)
+	}
+	if err != nil {
+		return err
+	}
+
+	a.termMu.Lock()
+	a.terminals[sessionID] = terminal
+	a.termMu.Unlock()
+	return nil
+}
+
+func (a *App) TerminalWrite(sessionID, data string) error {
+	terminal := a.terminalSession(sessionID)
+	if terminal == nil {
+		return fmt.Errorf("terminal session not found")
+	}
+	return terminal.Write([]byte(data))
+}
+
+func (a *App) TerminalResize(sessionID string, cols, rows int) error {
+	terminal := a.terminalSession(sessionID)
+	if terminal == nil {
+		return fmt.Errorf("terminal session not found")
+	}
+	return terminal.Resize(cols, rows)
+}
+
+func (a *App) TerminalClose(sessionID string) error {
+	a.termMu.Lock()
+	terminal := a.terminals[sessionID]
+	delete(a.terminals, sessionID)
+	a.termMu.Unlock()
+	if terminal == nil {
+		return nil
+	}
+	return terminal.Close()
+}
+
+func (a *App) terminalSession(sessionID string) *remote.PtySession {
+	a.termMu.Lock()
+	defer a.termMu.Unlock()
+	return a.terminals[sessionID]
+}
+
+func (a *App) closeTerminals() {
+	a.termMu.Lock()
+	terminals := a.terminals
+	a.terminals = map[string]*remote.PtySession{}
+	a.termMu.Unlock()
+	for _, terminal := range terminals {
+		_ = terminal.Close()
+	}
 }
 
 func (a *App) ServerFiles(id, dir string) ([]remote.FileEntry, error) {
