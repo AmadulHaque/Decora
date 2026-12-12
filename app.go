@@ -277,6 +277,10 @@ func (a *App) CreateCategory(in categories.Input) (categories.Category, error) {
 	return a.categories.Create(context.Background(), in)
 }
 
+func (a *App) DeleteCategory(id string) error {
+	return a.categories.Delete(context.Background(), id)
+}
+
 func (a *App) ArchiveCategory(id string) error {
 	return a.categories.SetArchived(context.Background(), id, true)
 }

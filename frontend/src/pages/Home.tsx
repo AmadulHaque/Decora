@@ -687,6 +687,7 @@ export default function Home(props: {
                   ["dashboard", "dashboard", "Summary, cash flow and recent entries"],
                   ["transactions", "list", "Income and expense ledger"],
                   ["accounts", "wallet", "Balances and account details"],
+                  ["categories", "layers", "Expense, income and transfer categories"],
                 ] as [FinanceRoute, string, string][]
               ).map(([route, icon, hint]) => (
                 <div className="service-row" key={route}>
