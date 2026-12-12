@@ -237,7 +237,7 @@ export default function ServerTab(props: { server?: ServerRecord }) {
           <div className="content-scroll">
             {section === "overview" && <ServerOverviewPanel serverId={server?.id} />}
             {section === "quick" && <ServerQuickActions server={server} />}
-            {section === "files" && server && <ServerFiles serverId={server.id} />}
+            {section === "files" && server && <ServerFiles key={server.id} serverId={server.id} />}
             {section !== "overview" && section !== "quick" && section !== "files" && meta && server && (
               <ServerSectionPanel
                 serverId={server.id}

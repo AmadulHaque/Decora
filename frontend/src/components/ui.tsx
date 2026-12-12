@@ -337,6 +337,18 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M14 3v4h4" />
     </>
   ),
+  folderPlus: (
+    <>
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+      <path d="M12 11v6M9 14h6" />
+    </>
+  ),
+  filePlus: (
+    <>
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M14 3v4h4M12 12v6M9 15h6" />
+    </>
+  ),
   play: <path d="M7 4.5l12 7.5-12 7.5z" />,
   trash: (
     <>

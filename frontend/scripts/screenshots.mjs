@@ -1008,12 +1008,22 @@ function mockBackend({ theme, brandName }) {
       terminalSessions.delete(sessionId);
     },
     ServerFiles: async () => [
-      { name: "etc", path: "/etc", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x", modeOctal: "0755", owner: "root", group: "root" },
-      { name: "var", path: "/var", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x", modeOctal: "0755", owner: "root", group: "root" },
-      { name: "app", path: "/app", isDir: true, size: 0, modTime: now, mode: "drwxr-xr-x", modeOctal: "0755", owner: "deploy", group: "deploy" },
-      { name: ".env", path: "/.env", isDir: false, size: 320, modTime: now, mode: "-rw-------", modeOctal: "0600", owner: "root", group: "root" },
-      { name: "README.md", path: "/README.md", isDir: false, size: 1240, modTime: now, mode: "-rw-r--r--", modeOctal: "0644", owner: "deploy", group: "deploy" },
-      { name: "docker-compose.yml", path: "/docker-compose.yml", isDir: false, size: 892, modTime: now, mode: "-rw-r--r--", modeOctal: "0644", owner: "deploy", group: "deploy" },
+      { name: ".agents", path: "/.agents", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
+      { name: ".claude", path: "/.claude", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
+      { name: ".git", path: "/.git", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
+      { name: "app", path: "/app", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
+      { name: "bootstrap", path: "/bootstrap", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
+      { name: "config", path: "/config", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
+      { name: "database", path: "/database", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
+      { name: "public", path: "/public", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
+      { name: "resources", path: "/resources", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
+      { name: "routes", path: "/routes", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
+      { name: "storage", path: "/storage", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
+      { name: "vendor", path: "/vendor", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxr-xr-x", modeOctal: "0755", owner: "deploy", group: "deploy" },
+      { name: ".env", path: "/.env", isDir: false, size: 1240, modTime: "2026-12-10T15:43:00Z", mode: "-rw-------", modeOctal: "0600", owner: "root", group: "root" },
+      { name: "artisan", path: "/artisan", isDir: false, size: 1686, modTime: "2026-12-10T15:43:00Z", mode: "-rwxr-xr-x", modeOctal: "0755", owner: "deploy", group: "deploy" },
+      { name: "composer.json", path: "/composer.json", isDir: false, size: 3024, modTime: "2026-12-10T15:43:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "deploy", group: "deploy" },
+      { name: "README.md", path: "/README.md", isDir: false, size: 6420, modTime: "2026-12-10T15:43:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "deploy", group: "deploy" },
     ],
     ServerReadFile: async () => "# Production notes\n\nService is healthy.\n",
     ServerWriteFile: async () => {},
@@ -1533,7 +1543,7 @@ async function run(theme) {
   }
   await shot(page, `server-files-hidden-${theme}`);
   await page.getByRole("button", { name: /Hidden/ }).click();
-  await page.locator(".data-table tr").filter({ hasText: "README.md" }).click();
+  await page.locator(".data-table tr").filter({ hasText: "README.md" }).dblclick();
   await page.waitForTimeout(250);
   await shot(page, `server-file-editor-${theme}`);
   await page.keyboard.press("Escape");
