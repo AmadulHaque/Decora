@@ -168,14 +168,11 @@ func (s *Service) Pay(ctx context.Context, id string) (Bill, error) {
 		return Bill{}, apperr.New("bill_already_paid", "this bill is already paid for the current period")
 	}
 
-	if categoryID == "" {
-		categoryID = "cat-exp-other"
-	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO transactions
 		(id, kind, amount, date, account_id, category_id, bill_id, note, created_at, updated_at)
 		VALUES (?, 'expense', ?, ?, ?, ?, ?, ?, ?, ?)`,
-		uuid.NewString(), amount, today.Format("2006-01-02"), accountID, categoryID, id,
+		uuid.NewString(), amount, today.Format("2006-01-02"), accountID, nullIfEmpty(categoryID), id,
 		"Bill: "+name, now, now); err != nil {
 		return Bill{}, err
 	}

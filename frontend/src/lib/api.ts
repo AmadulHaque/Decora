@@ -57,6 +57,7 @@ const WRITE_METHODS = new Set([
   "SetAccountArchived",
   "DeleteAccount",
   "CreateCategory",
+  "DeleteCategory",
   "ArchiveCategory",
   "CreateTransaction",
   "UpdateTransaction",
@@ -132,6 +133,7 @@ export const api = {
   getCategories: (kind = "") => call<Category[]>("GetCategories", kind),
   createCategory: (input: Pick<Category, "name" | "kind" | "icon" | "color">) =>
     call<Category>("CreateCategory", input),
+  deleteCategory: (id: string) => call<void>("DeleteCategory", id),
   archiveCategory: (id: string) => call<void>("ArchiveCategory", id),
 
   getTransactions: (filter: TransactionFilter = {}) =>

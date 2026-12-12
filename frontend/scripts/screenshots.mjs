@@ -84,6 +84,7 @@ function mockBackend({ theme, brandName }) {
     { id: "cat-freelance", name: "ফ্রিল্যান্সিং", kind: "income", icon: "laptop", color: "#0284c7", isSystem: true, isArchived: false, sortOrder: 3 },
     { id: "cat-tr", name: "নিজের অ্যাকাউন্টে স্থানান্তর", kind: "transfer", icon: "transfer", color: "#0f766e", isSystem: true, isArchived: false, sortOrder: 1 },
     { id: "cat-util", name: "বিদ্যুৎ / গ্যাস / পানি", kind: "expense", icon: "bolt", color: "#ca8a04", isSystem: true, isArchived: false, sortOrder: 5 },
+    { id: "cat-unused", name: "Unused category", kind: "expense", icon: "dots", color: "#64748b", isSystem: false, isArchived: false, sortOrder: 99 },
   ];
 
   const tx = (id, kind, amount, date, accountId, categoryId, note) => ({
@@ -401,7 +402,26 @@ function mockBackend({ theme, brandName }) {
       accounts.filter((a) => includeArchived || !a.isArchived),
     GetAccounts: async (includeArchived) =>
       accounts.filter((a) => includeArchived || !a.isArchived),
-    GetCategories: async (kind) => categories.filter((c) => !kind || c.kind === kind),
+    GetCategories: async (kind) => categories
+      .filter((c) => !kind || c.kind === kind)
+      .map((c) => {
+        const transactionCount = transactions.filter((t) => t.categoryId === c.id).length;
+        const budgetCount = budgets.filter((b) => b.categoryId === c.id && b.isActive !== false).length;
+        const billCount = bills.filter((b) => b.categoryId === c.id && b.isActive !== false).length;
+        const usage = [
+          transactionCount ? `${transactionCount} transaction${transactionCount === 1 ? "" : "s"}` : "",
+          budgetCount ? `${budgetCount} budget${budgetCount === 1 ? "" : "s"}` : "",
+          billCount ? `${billCount} bill${billCount === 1 ? "" : "s"}` : "",
+        ].filter(Boolean);
+        return {
+          ...c,
+          transactionCount,
+          budgetCount,
+          billCount,
+          canDelete: usage.length === 0,
+          deleteBlockedReason: usage.length ? `${usage.join(", ")} — cannot delete` : undefined,
+        };
+      }),
     GetTransactions: async (filter = {}) => {
       let list = transactions.filter((t) => Boolean(t.deletedAt) === Boolean(filter.trash));
       if (filter.from) list = list.filter((t) => t.date >= filter.from);
@@ -483,6 +503,10 @@ function mockBackend({ theme, brandName }) {
       const created = { id: `cat-${categories.length + 1}`, ...input, color: input.color || "#64748b", isSystem: false, isArchived: false, sortOrder: 100 };
       categories.push(created);
       return created;
+    },
+    DeleteCategory: async (id) => {
+      const index = categories.findIndex((c) => c.id === id);
+      if (index >= 0) categories.splice(index, 1);
     },
     ArchiveCategory: async () => {},
 
@@ -1057,6 +1081,7 @@ async function run(theme) {
     ["Transactions", "finance-transactions"],
     ["Trash", "finance-trash"],
     ["Accounts", "finance-accounts"],
+    ["Categories", "finance-categories"],
     ["Loans", "finance-loans"],
     ["Budgets", "finance-budgets"],
     ["Bills", "finance-bills"],
@@ -1126,6 +1151,30 @@ async function run(theme) {
       await shot(page, `account-archive-confirm-${theme}`);
       await page.locator(".modal-footer").getByRole("button", { name: "Cancel" }).click();
       await page.waitForTimeout(300);
+    }
+
+    if (label === "Categories") {
+      if ((await page.locator(".category-reason").count()) === 0) {
+        throw new Error("categories page has no disabled delete reason");
+      }
+      const unused = page.locator(".category-row").filter({ hasText: "Unused category" });
+      if (await unused.getByRole("button", { name: /Delete/ }).isDisabled()) {
+        throw new Error("unused category delete should be enabled");
+      }
+      await page.getByRole("button", { name: "New category" }).click();
+      await page.waitForTimeout(250);
+      await shot(page, `category-new-${theme}`);
+      await page.locator(".modal-footer").getByRole("button", { name: "Cancel" }).click();
+      await page.waitForTimeout(200);
+      await unused.getByRole("button", { name: /Delete/ }).click();
+      await page.waitForTimeout(250);
+      await shot(page, `category-delete-confirm-${theme}`);
+      await page.locator(".modal-footer").getByRole("button", { name: "Delete", exact: true }).click();
+      await page.waitForTimeout(400);
+      if ((await page.locator(".category-row").filter({ hasText: "Unused category" }).count()) !== 0) {
+        throw new Error("unused category remained after delete");
+      }
+      await shot(page, `finance-categories-deleted-${theme}`);
     }
 
     if (label === "Loans") {
