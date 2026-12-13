@@ -39,8 +39,8 @@ func TestOpenAppliesMigrationsAndSeedsCategories(t *testing.T) {
 	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&archived); err != nil {
 		t.Fatal(err)
 	}
-	if archived != 5 {
-		t.Errorf("migrations recorded = %d, want 5", archived)
+	if archived != 6 {
+		t.Errorf("migrations recorded = %d, want 6", archived)
 	}
 }
 
@@ -62,7 +62,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 	if err := s2.DB.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&migrations); err != nil {
 		t.Fatal(err)
 	}
-	if migrations != 5 {
-		t.Errorf("migrations = %d after reopen, want 5", migrations)
+	if migrations != 6 {
+		t.Errorf("migrations = %d after reopen, want 6", migrations)
 	}
 }

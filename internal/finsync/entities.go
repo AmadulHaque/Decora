@@ -14,7 +14,6 @@ type entitySpec struct {
 	headers    []string
 	selectByID string
 	selectAll  string
-	phase      int
 }
 
 var entitySpecs = []entitySpec{
@@ -25,7 +24,6 @@ var entitySpecs = []entitySpec{
 			"id", "updated_at", "deleted", "name", "type", "provider", "identifier",
 			"opening_balance", "currency", "is_archived", "sort_order", "created_at",
 		},
-		phase: 1,
 		selectByID: `SELECT id, updated_at, CASE WHEN is_archived = 1 THEN '1' ELSE '0' END,
 			name, type, COALESCE(provider, ''), COALESCE(identifier, ''),
 			CAST(opening_balance AS TEXT), currency,
@@ -46,7 +44,6 @@ var entitySpecs = []entitySpec{
 			"id", "updated_at", "deleted", "name", "kind", "icon", "color",
 			"is_system", "is_archived", "sort_order", "created_at",
 		},
-		phase: 1,
 		selectByID: `SELECT id, updated_at, CASE WHEN is_archived = 1 THEN '1' ELSE '0' END,
 			name, kind, COALESCE(icon, ''), color, CAST(is_system AS TEXT),
 			CAST(is_archived AS TEXT), CAST(sort_order AS TEXT), created_at
@@ -57,6 +54,79 @@ var entitySpecs = []entitySpec{
 			FROM categories ORDER BY kind, sort_order, name`,
 	},
 	{
+		name: "loans",
+		tab:  "loans",
+		headers: []string{
+			"id", "updated_at", "deleted", "person_id", "person_name", "direction",
+			"principal", "date", "account_id", "due_date", "status", "note",
+			"written_off_at", "write_off_reason", "created_at",
+		},
+		selectByID: `SELECT l.id, l.updated_at, CASE WHEN l.deleted_at IS NOT NULL THEN '1' ELSE '0' END,
+			l.person_id, COALESCE(p.name, ''), l.direction, CAST(l.principal AS TEXT),
+			l.date, l.account_id, COALESCE(l.due_date, ''), l.status, COALESCE(l.note, ''),
+			COALESCE(l.written_off_at, ''), COALESCE(l.write_off_reason, ''), l.created_at
+			FROM loans l LEFT JOIN people p ON p.id = l.person_id WHERE l.id = ?`,
+		selectAll: `SELECT l.id, l.updated_at, CASE WHEN l.deleted_at IS NOT NULL THEN '1' ELSE '0' END,
+			l.person_id, COALESCE(p.name, ''), l.direction, CAST(l.principal AS TEXT),
+			l.date, l.account_id, COALESCE(l.due_date, ''), l.status, COALESCE(l.note, ''),
+			COALESCE(l.written_off_at, ''), COALESCE(l.write_off_reason, ''), l.created_at
+			FROM loans l LEFT JOIN people p ON p.id = l.person_id
+			ORDER BY l.date, l.created_at`,
+	},
+	{
+		name: "bills",
+		tab:  "bills",
+		headers: []string{
+			"id", "updated_at", "deleted", "name", "amount", "account_id",
+			"category_id", "recurrence", "due_day", "due_date", "reminder_days_before",
+			"is_active", "last_paid_at", "created_at",
+		},
+		selectByID: `SELECT id, updated_at, CASE WHEN is_active = 1 THEN '0' ELSE '1' END,
+			name, CAST(amount AS TEXT), COALESCE(account_id, ''), COALESCE(category_id, ''),
+			recurrence, COALESCE(CAST(due_day AS TEXT), ''), COALESCE(due_date, ''),
+			CAST(reminder_days_before AS TEXT), CAST(is_active AS TEXT),
+			COALESCE(last_paid_at, ''), created_at
+			FROM bills WHERE id = ?`,
+		selectAll: `SELECT id, updated_at, CASE WHEN is_active = 1 THEN '0' ELSE '1' END,
+			name, CAST(amount AS TEXT), COALESCE(account_id, ''), COALESCE(category_id, ''),
+			recurrence, COALESCE(CAST(due_day AS TEXT), ''), COALESCE(due_date, ''),
+			CAST(reminder_days_before AS TEXT), CAST(is_active AS TEXT),
+			COALESCE(last_paid_at, ''), created_at
+			FROM bills ORDER BY due_date, name`,
+	},
+	{
+		name: "budgets",
+		tab:  "budgets",
+		headers: []string{
+			"id", "updated_at", "deleted", "name", "category_id", "period",
+			"limit_amount", "start_date", "end_date", "created_at",
+		},
+		selectByID: `SELECT id, updated_at, CASE WHEN is_active = 1 THEN '0' ELSE '1' END,
+			name, COALESCE(category_id, ''), period, CAST(limit_amount AS TEXT),
+			start_date, COALESCE(end_date, ''), created_at
+			FROM budgets WHERE id = ?`,
+		selectAll: `SELECT id, updated_at, CASE WHEN is_active = 1 THEN '0' ELSE '1' END,
+			name, COALESCE(category_id, ''), period, CAST(limit_amount AS TEXT),
+			start_date, COALESCE(end_date, ''), created_at
+			FROM budgets ORDER BY start_date, name`,
+	},
+	{
+		name: "goals",
+		tab:  "goals",
+		headers: []string{
+			"id", "updated_at", "deleted", "name", "target_amount", "target_date",
+			"account_id", "monthly_contribution", "is_archived", "created_at",
+		},
+		selectByID: `SELECT id, updated_at, CASE WHEN is_archived = 1 THEN '1' ELSE '0' END,
+			name, CAST(target_amount AS TEXT), COALESCE(target_date, ''), COALESCE(account_id, ''),
+			COALESCE(CAST(monthly_contribution AS TEXT), ''), CAST(is_archived AS TEXT), created_at
+			FROM goals WHERE id = ?`,
+		selectAll: `SELECT id, updated_at, CASE WHEN is_archived = 1 THEN '1' ELSE '0' END,
+			name, CAST(target_amount AS TEXT), COALESCE(target_date, ''), COALESCE(account_id, ''),
+			COALESCE(CAST(monthly_contribution AS TEXT), ''), CAST(is_archived AS TEXT), created_at
+			FROM goals ORDER BY name`,
+	},
+	{
 		name: "transactions",
 		tab:  "transactions",
 		headers: []string{
@@ -64,7 +134,6 @@ var entitySpecs = []entitySpec{
 			"account_id", "to_account_id", "category_id", "person_id", "loan_id",
 			"bill_id", "note", "created_at",
 		},
-		phase: 1,
 		selectByID: `SELECT id, updated_at, CASE WHEN deleted_at IS NOT NULL THEN '1' ELSE '0' END,
 			kind, COALESCE(direction, ''), CAST(amount AS TEXT), date, account_id,
 			COALESCE(to_account_id, ''), COALESCE(category_id, ''), COALESCE(person_id, ''),
@@ -76,44 +145,6 @@ var entitySpecs = []entitySpec{
 			COALESCE(loan_id, ''), COALESCE(bill_id, ''), COALESCE(note, ''), created_at
 			FROM transactions ORDER BY date, created_at`,
 	},
-	{
-		name: "loans",
-		tab:  "loans",
-		headers: []string{
-			"id", "updated_at", "deleted", "person_id", "person_name", "direction",
-			"principal", "date", "account_id", "due_date", "status", "note",
-			"written_off_at", "write_off_reason", "created_at",
-		},
-		phase: 2,
-	},
-	{
-		name: "budgets",
-		tab:  "budgets",
-		headers: []string{
-			"id", "updated_at", "deleted", "name", "category_id", "period",
-			"limit_amount", "start_date", "end_date", "created_at",
-		},
-		phase: 2,
-	},
-	{
-		name: "bills",
-		tab:  "bills",
-		headers: []string{
-			"id", "updated_at", "deleted", "name", "amount", "account_id",
-			"category_id", "recurrence", "due_day", "due_date", "reminder_days_before",
-			"is_active", "last_paid_at", "created_at",
-		},
-		phase: 2,
-	},
-	{
-		name: "goals",
-		tab:  "goals",
-		headers: []string{
-			"id", "updated_at", "deleted", "name", "target_amount", "target_date",
-			"account_id", "monthly_contribution", "is_archived", "created_at",
-		},
-		phase: 2,
-	},
 }
 
 func specFor(name string) (entitySpec, bool) {
@@ -123,16 +154,6 @@ func specFor(name string) (entitySpec, bool) {
 		}
 	}
 	return entitySpec{}, false
-}
-
-func phase1Specs() []entitySpec {
-	out := make([]entitySpec, 0, len(entitySpecs))
-	for _, spec := range entitySpecs {
-		if spec.phase == 1 {
-			out = append(out, spec)
-		}
-	}
-	return out
 }
 
 func allTabs() []string {

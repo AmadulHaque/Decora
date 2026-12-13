@@ -423,6 +423,42 @@ func (s *Service) ensureSchema() error {
 		`CREATE TRIGGER IF NOT EXISTS finance_transactions_delete AFTER DELETE ON transactions BEGIN
 			INSERT INTO finance_sync_outbox (entity, row_id, op, created_at) VALUES ('transactions', OLD.id, 'delete', strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 		END`,
+		`CREATE TRIGGER IF NOT EXISTS finance_loans_insert AFTER INSERT ON loans BEGIN
+			INSERT INTO finance_sync_outbox (entity, row_id, op, created_at) VALUES ('loans', NEW.id, 'upsert', strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS finance_loans_update AFTER UPDATE ON loans BEGIN
+			INSERT INTO finance_sync_outbox (entity, row_id, op, created_at) VALUES ('loans', NEW.id, 'upsert', strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS finance_loans_delete AFTER DELETE ON loans BEGIN
+			INSERT INTO finance_sync_outbox (entity, row_id, op, created_at) VALUES ('loans', OLD.id, 'delete', strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS finance_budgets_insert AFTER INSERT ON budgets BEGIN
+			INSERT INTO finance_sync_outbox (entity, row_id, op, created_at) VALUES ('budgets', NEW.id, 'upsert', strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS finance_budgets_update AFTER UPDATE ON budgets BEGIN
+			INSERT INTO finance_sync_outbox (entity, row_id, op, created_at) VALUES ('budgets', NEW.id, 'upsert', strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS finance_budgets_delete AFTER DELETE ON budgets BEGIN
+			INSERT INTO finance_sync_outbox (entity, row_id, op, created_at) VALUES ('budgets', OLD.id, 'delete', strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS finance_bills_insert AFTER INSERT ON bills BEGIN
+			INSERT INTO finance_sync_outbox (entity, row_id, op, created_at) VALUES ('bills', NEW.id, 'upsert', strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS finance_bills_update AFTER UPDATE ON bills BEGIN
+			INSERT INTO finance_sync_outbox (entity, row_id, op, created_at) VALUES ('bills', NEW.id, 'upsert', strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS finance_bills_delete AFTER DELETE ON bills BEGIN
+			INSERT INTO finance_sync_outbox (entity, row_id, op, created_at) VALUES ('bills', OLD.id, 'delete', strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS finance_goals_insert AFTER INSERT ON goals BEGIN
+			INSERT INTO finance_sync_outbox (entity, row_id, op, created_at) VALUES ('goals', NEW.id, 'upsert', strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS finance_goals_update AFTER UPDATE ON goals BEGIN
+			INSERT INTO finance_sync_outbox (entity, row_id, op, created_at) VALUES ('goals', NEW.id, 'upsert', strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS finance_goals_delete AFTER DELETE ON goals BEGIN
+			INSERT INTO finance_sync_outbox (entity, row_id, op, created_at) VALUES ('goals', OLD.id, 'delete', strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+		END`,
 	}
 	for _, statement := range triggers {
 		if _, err := s.db.Exec(statement); err != nil {
@@ -475,7 +511,7 @@ func (s *Service) backup(ctx context.Context, reason string) error {
 }
 
 func (s *Service) pushAll(ctx context.Context, sheetID string) error {
-	for _, spec := range phase1Specs() {
+	for _, spec := range entitySpecs {
 		rows, err := readAllEntityRows(ctx, s.db, spec)
 		if err != nil {
 			return err
@@ -538,7 +574,7 @@ func (s *Service) pushRows(ctx context.Context, sheetID string, spec entitySpec,
 }
 
 func (s *Service) verifyCounts(ctx context.Context, sheetID string) error {
-	specs := phase1Specs()
+	specs := entitySpecs
 	ranges := make([]string, 0, len(specs))
 	for _, spec := range specs {
 		ranges = append(ranges, spec.tab)
@@ -638,7 +674,7 @@ func (s *Service) push(ctx context.Context) (int, error) {
 		progressed := false
 		for _, entity := range order {
 			spec, ok := specFor(entity)
-			if !ok || spec.phase != 1 {
+			if !ok {
 				continue
 			}
 			count, err := s.pushEntity(ctx, sheetID, spec, byEntity[entity])
@@ -766,7 +802,7 @@ func (s *Service) pull(ctx context.Context) (int, error) {
 		}
 	}
 	applied := 0
-	for _, spec := range phase1Specs() {
+	for _, spec := range entitySpecs {
 		count, err := s.pullEntity(ctx, spec, values[spec.tab])
 		if err != nil {
 			return applied, err
@@ -810,6 +846,14 @@ func (s *Service) pullEntity(ctx context.Context, spec entitySpec, sheetRows [][
 			ok, err = s.upsertAccount(ctx, row)
 		case "categories":
 			ok, err = s.upsertCategory(ctx, row)
+		case "loans":
+			ok, err = s.upsertLoan(ctx, row)
+		case "bills":
+			ok, err = s.upsertBill(ctx, row)
+		case "budgets":
+			ok, err = s.upsertBudget(ctx, row)
+		case "goals":
+			ok, err = s.upsertGoal(ctx, row)
 		case "transactions":
 			ok, err = s.upsertTransaction(ctx, row)
 		}
@@ -894,6 +938,230 @@ func (s *Service) upsertCategory(ctx context.Context, row []string) (bool, error
 			sort_order = excluded.sort_order, updated_at = excluded.updated_at`,
 		id, name, kind, nullIfEmpty(row[5]), color, boolInt(parseBool(row[7])),
 		boolInt(deleted), parseInt(row[9]), created, updated)
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Service) upsertLoan(ctx context.Context, row []string) (bool, error) {
+	if len(row) < 15 {
+		return false, nil
+	}
+	id := trimmed(row[0])
+	if id == "" {
+		return false, nil
+	}
+	updated := updatedOrDefault(row[1], s.now())
+	deleted := parseBool(row[2])
+	personID := trimmed(row[3])
+	direction := trimmed(row[5])
+	principal := parseInt(row[6])
+	date := trimmed(row[7])
+	accountID := trimmed(row[8])
+	status := trimmed(row[10])
+	if status == "" {
+		status = "active"
+	}
+	valid := personID != "" && (direction == "receivable" || direction == "payable") &&
+		principal > 0 && accountID != "" && validLoanStatus(status)
+	if valid {
+		_, err := time.Parse("2006-01-02", date)
+		valid = err == nil
+	}
+	if !valid {
+		if !deleted {
+			return false, nil
+		}
+		_, err := s.db.ExecContext(ctx, `UPDATE loans SET deleted_at = COALESCE(deleted_at, ?), updated_at = ? WHERE id = ?`,
+			updated, updated, id)
+		return err == nil, err
+	}
+	if personName := trimmed(row[4]); personName != "" {
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO people (id, name, created_at) VALUES (?, ?, ?)
+			ON CONFLICT(id) DO NOTHING`, personID, personName, updatedOrDefault(row[14], updated)); err != nil {
+			return false, err
+		}
+	}
+	dueDate := trimmed(row[9])
+	if dueDate != "" {
+		if _, err := time.Parse("2006-01-02", dueDate); err != nil {
+			dueDate = ""
+		}
+	}
+	created := updatedOrDefault(row[14], updated)
+	var deletedAt any
+	if deleted {
+		deletedAt = updated
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO loans
+		(id, person_id, direction, principal, date, account_id, due_date, status, note,
+		 written_off_at, write_off_reason, created_at, updated_at, deleted_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			person_id = excluded.person_id, direction = excluded.direction, principal = excluded.principal,
+			date = excluded.date, account_id = excluded.account_id, due_date = excluded.due_date,
+			status = excluded.status, note = excluded.note, written_off_at = excluded.written_off_at,
+			write_off_reason = excluded.write_off_reason, updated_at = excluded.updated_at,
+			deleted_at = excluded.deleted_at`,
+		id, personID, direction, principal, date, accountID, nullIfEmpty(dueDate), status,
+		nullIfEmpty(row[11]), nullIfEmpty(row[12]), nullIfEmpty(row[13]), created, updated, deletedAt)
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Service) upsertBill(ctx context.Context, row []string) (bool, error) {
+	if len(row) < 14 {
+		return false, nil
+	}
+	id := trimmed(row[0])
+	if id == "" {
+		return false, nil
+	}
+	updated := updatedOrDefault(row[1], s.now())
+	active := true
+	if trimmed(row[11]) != "" {
+		active = parseBool(row[11])
+	}
+	if parseBool(row[2]) {
+		active = false
+	}
+	name := trimmed(row[3])
+	amount := parseInt(row[4])
+	accountID := trimmed(row[5])
+	recurrence := trimmed(row[7])
+	dueDate := trimmed(row[9])
+	valid := name != "" && amount > 0 && accountID != "" && validBillRecurrence(recurrence)
+	if valid {
+		_, err := time.Parse("2006-01-02", dueDate)
+		valid = err == nil
+	}
+	if !valid {
+		if active {
+			return false, nil
+		}
+		_, err := s.db.ExecContext(ctx, `UPDATE bills SET is_active = 0, updated_at = ? WHERE id = ?`, updated, id)
+		return err == nil, err
+	}
+	reminder := int(parseInt(row[10]))
+	if reminder < 0 || reminder > 30 {
+		reminder = 3
+	}
+	var dueDay any
+	if day := parseInt(row[8]); day >= 1 && day <= 31 {
+		dueDay = day
+	}
+	created := updatedOrDefault(row[13], updated)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO bills
+		(id, name, amount, account_id, category_id, recurrence, due_day, due_date,
+		 reminder_days_before, is_active, last_paid_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			name = excluded.name, amount = excluded.amount, account_id = excluded.account_id,
+			category_id = excluded.category_id, recurrence = excluded.recurrence,
+			due_day = excluded.due_day, due_date = excluded.due_date,
+			reminder_days_before = excluded.reminder_days_before, is_active = excluded.is_active,
+			last_paid_at = excluded.last_paid_at, updated_at = excluded.updated_at`,
+		id, name, amount, accountID, nullIfEmpty(row[6]), recurrence, dueDay, dueDate,
+		reminder, boolInt(active), nullIfEmpty(row[12]), created, updated)
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Service) upsertBudget(ctx context.Context, row []string) (bool, error) {
+	if len(row) < 10 {
+		return false, nil
+	}
+	id := trimmed(row[0])
+	if id == "" {
+		return false, nil
+	}
+	updated := updatedOrDefault(row[1], s.now())
+	deleted := parseBool(row[2])
+	name := trimmed(row[3])
+	period := trimmed(row[5])
+	limit := parseInt(row[6])
+	startDate := trimmed(row[7])
+	valid := name != "" && limit > 0 && validBudgetPeriod(period)
+	if valid {
+		_, err := time.Parse("2006-01-02", startDate)
+		valid = err == nil
+	}
+	if !valid {
+		if !deleted {
+			return false, nil
+		}
+		_, err := s.db.ExecContext(ctx, `UPDATE budgets SET is_active = 0, updated_at = ? WHERE id = ?`, updated, id)
+		return err == nil, err
+	}
+	endDate := trimmed(row[8])
+	if endDate != "" {
+		if _, err := time.Parse("2006-01-02", endDate); err != nil {
+			endDate = ""
+		}
+	}
+	created := updatedOrDefault(row[9], updated)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO budgets
+		(id, name, category_id, period, limit_amount, start_date, end_date, is_active, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			name = excluded.name, category_id = excluded.category_id, period = excluded.period,
+			limit_amount = excluded.limit_amount, start_date = excluded.start_date,
+			end_date = excluded.end_date, is_active = excluded.is_active, updated_at = excluded.updated_at`,
+		id, name, nullIfEmpty(row[4]), period, limit, startDate, nullIfEmpty(endDate),
+		boolInt(!deleted), created, updated)
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Service) upsertGoal(ctx context.Context, row []string) (bool, error) {
+	if len(row) < 10 {
+		return false, nil
+	}
+	id := trimmed(row[0])
+	if id == "" {
+		return false, nil
+	}
+	updated := updatedOrDefault(row[1], s.now())
+	archived := parseBool(row[2]) || parseBool(row[8])
+	name := trimmed(row[3])
+	target := parseInt(row[4])
+	valid := name != "" && target > 0
+	if !valid {
+		if !archived {
+			return false, nil
+		}
+		_, err := s.db.ExecContext(ctx, `UPDATE goals SET is_archived = 1, updated_at = ? WHERE id = ?`, updated, id)
+		return err == nil, err
+	}
+	targetDate := trimmed(row[5])
+	if targetDate != "" {
+		if _, err := time.Parse("2006-01-02", targetDate); err != nil {
+			targetDate = ""
+		}
+	}
+	var contribution any
+	if monthly := parseInt(row[7]); monthly > 0 {
+		contribution = monthly
+	}
+	created := updatedOrDefault(row[9], updated)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO goals
+		(id, name, target_amount, target_date, account_id, monthly_contribution,
+		 is_archived, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			name = excluded.name, target_amount = excluded.target_amount,
+			target_date = excluded.target_date, account_id = excluded.account_id,
+			monthly_contribution = excluded.monthly_contribution,
+			is_archived = excluded.is_archived, updated_at = excluded.updated_at`,
+		id, name, target, nullIfEmpty(targetDate), nullIfEmpty(row[6]), contribution,
+		boolInt(archived), created, updated)
 	if err != nil {
 		return false, err
 	}
@@ -1085,6 +1353,30 @@ func updatedOrDefault(value, fallback string) string {
 func validAccountType(value string) bool {
 	switch value {
 	case "cash", "mobile", "bank", "card", "other":
+		return true
+	}
+	return false
+}
+
+func validLoanStatus(value string) bool {
+	switch value {
+	case "active", "partial", "repaid", "written_off", "overdue":
+		return true
+	}
+	return false
+}
+
+func validBillRecurrence(value string) bool {
+	switch value {
+	case "monthly", "weekly", "once":
+		return true
+	}
+	return false
+}
+
+func validBudgetPeriod(value string) bool {
+	switch value {
+	case "monthly", "weekly", "custom", "event", "yearly":
 		return true
 	}
 	return false

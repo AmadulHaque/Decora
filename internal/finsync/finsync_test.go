@@ -21,8 +21,12 @@ import (
 	"github.com/zalando/go-keyring"
 
 	"daystack/internal/accounts"
+	"daystack/internal/bills"
+	"daystack/internal/budgets"
 	"daystack/internal/categories"
+	"daystack/internal/goals"
 	"daystack/internal/ledger"
+	"daystack/internal/loans"
 	"daystack/internal/settings"
 	"daystack/internal/store"
 )
@@ -521,6 +525,90 @@ func TestConnectMigratesAndFlips(t *testing.T) {
 	}
 	if env.fake.creates != 1 {
 		t.Fatalf("spreadsheet creates = %d, want 1", env.fake.creates)
+	}
+}
+
+func TestPhaseTwoEntitiesSync(t *testing.T) {
+	env := setup(t)
+	account, category, _ := env.seed(t)
+	ctx := context.Background()
+
+	loan, err := loans.New(env.store.DB).Create(ctx, loans.Input{
+		PersonName: "Karim", Direction: "receivable", Principal: 50000,
+		Date: "2026-12-01", AccountID: account.ID,
+	})
+	if err != nil {
+		t.Fatalf("create loan: %v", err)
+	}
+	bill, err := bills.New(env.store.DB).Create(ctx, bills.Input{
+		Name: "Internet", Amount: 1200, AccountID: account.ID, CategoryID: category.ID,
+		Recurrence: "monthly", DueDate: "2026-12-20", ReminderDays: 3,
+	})
+	if err != nil {
+		t.Fatalf("create bill: %v", err)
+	}
+	budgetSvc := budgets.New(env.store.DB)
+	budget, err := budgetSvc.Create(ctx, budgets.Input{
+		Name: "Food", CategoryID: category.ID, Period: "monthly", Limit: 15000, StartDate: "2026-12-01",
+	})
+	if err != nil {
+		t.Fatalf("create budget: %v", err)
+	}
+	goalSvc := goals.New(env.store.DB)
+	goal, err := goalSvc.Create(ctx, goals.Input{Name: "Laptop", TargetAmount: 120000, TargetDate: "2027-06-01"})
+	if err != nil {
+		t.Fatalf("create goal: %v", err)
+	}
+
+	env.configure(t)
+	if _, err := env.service.Connect(ctx); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	for tab, id := range map[string]string{
+		"loans": loan.ID, "bills": bill.ID, "budgets": budget.ID, "goals": goal.ID,
+	} {
+		rows := env.fake.sheet(tab)
+		if len(rows) != 2 || rows[1][0] != id {
+			t.Fatalf("%s sheet = %#v", tab, rows)
+		}
+	}
+
+	// A newer row edited in the sheet is applied locally.
+	budgetsSheet := env.fake.sheet("budgets")
+	editedRow := append([]any(nil), budgetsSheet[1]...)
+	editedRow[1] = "2027-01-01T00:00:00Z"
+	editedRow[3] = "Food edited"
+	env.fake.setSheet("budgets", [][]any{budgetsSheet[0], editedRow})
+	if _, err := env.service.pull(ctx); err != nil {
+		t.Fatalf("pull: %v", err)
+	}
+	var budgetName string
+	if err := env.store.DB.QueryRow(`SELECT name FROM budgets WHERE id = ?`, budget.ID).Scan(&budgetName); err != nil {
+		t.Fatal(err)
+	}
+	if budgetName != "Food edited" {
+		t.Fatalf("budget name = %q", budgetName)
+	}
+
+	// Deleting locally queues a push and writes a tombstone to the sheet.
+	if err := goalSvc.Delete(ctx, goal.ID); err != nil {
+		t.Fatalf("delete goal: %v", err)
+	}
+	status, err := env.service.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("sync now: %v", err)
+	}
+	if status.Pending != 0 {
+		t.Fatalf("pending = %d", status.Pending)
+	}
+	tombstoned := false
+	for _, row := range env.fake.sheet("goals")[1:] {
+		if len(row) >= 3 && row[0] == goal.ID && row[2] == "1" {
+			tombstoned = true
+		}
+	}
+	if !tombstoned {
+		t.Fatalf("goals sheet = %#v", env.fake.sheet("goals"))
 	}
 }
 
