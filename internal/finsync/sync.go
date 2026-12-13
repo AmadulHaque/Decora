@@ -294,6 +294,7 @@ func (s *Service) runLocked(ctx context.Context) (Status, error) {
 		return s.Status(ctx)
 	}
 	_ = s.setState(ctx, "last_error", "")
+	_ = s.setState(ctx, "sync_blocked", "")
 	_ = s.setState(ctx, "status_state", "")
 	status, err = s.Status(ctx)
 	if err != nil {

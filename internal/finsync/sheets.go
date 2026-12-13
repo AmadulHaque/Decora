@@ -254,13 +254,23 @@ func (s *Service) BatchGetValues(ctx context.Context, id string, ranges []string
 			}
 			rows = append(rows, values)
 		}
-		tab := valueRange.Range
-		if index := strings.Index(tab, "!"); index >= 0 {
-			tab = tab[:index]
-		}
-		out[tab] = rows
+		out[rangeTab(valueRange.Range)] = rows
 	}
 	return out, nil
+}
+
+// rangeTab returns the tab name from an A1 range. Google quotes sheet names
+// that are not plain identifiers (for example "_meta"), so the quotes have to
+// be stripped before the name can be used as a lookup key.
+func rangeTab(a1Range string) string {
+	if index := strings.Index(a1Range, "!"); index >= 0 {
+		a1Range = a1Range[:index]
+	}
+	tab := strings.TrimSpace(a1Range)
+	if len(tab) >= 2 && tab[0] == '\'' && tab[len(tab)-1] == '\'' {
+		tab = strings.ReplaceAll(tab[1:len(tab)-1], "''", "'")
+	}
+	return tab
 }
 
 func (s *Service) OwnerEmail(ctx context.Context, id string) (string, error) {

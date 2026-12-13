@@ -162,15 +162,12 @@ func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ranges := r.URL.Query()["ranges"]
 		valueRanges := []any{}
 		for _, sheetRange := range ranges {
-			tab := sheetRange
-			if index := strings.Index(tab, "!"); index >= 0 {
-				tab = tab[:index]
-			}
+			tab := rangeTab(sheetRange)
 			rows := f.values[tab]
 			if rows == nil {
 				rows = [][]any{}
 			}
-			valueRanges = append(valueRanges, map[string]any{"range": tab + "!A1:Z", "values": rows})
+			valueRanges = append(valueRanges, map[string]any{"range": fakeA1(tab), "values": rows})
 		}
 		writeJSON(w, map[string]any{"valueRanges": valueRanges})
 	case r.URL.Path == "/v4/spreadsheets/sheet-123/values:batchUpdate" && r.Method == http.MethodPost:
@@ -204,12 +201,20 @@ func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// fakeA1 mimics Google's range serialization: sheet names that are not plain
+// identifiers are quoted, which is what happens to "_meta".
+func fakeA1(tab string) string {
+	if strings.HasPrefix(tab, "_") {
+		return "'" + strings.ReplaceAll(tab, "'", "''") + "'!A1:Z"
+	}
+	return tab + "!A1:Z"
+}
+
 func (f *fakeGoogle) applyRange(sheetRange string, rows [][]any) {
-	tab := sheetRange
+	tab := rangeTab(sheetRange)
 	rowIndex := 1
-	if index := strings.Index(tab, "!"); index >= 0 {
-		cell := tab[index+1:]
-		tab = tab[:index]
+	if index := strings.Index(sheetRange, "!"); index >= 0 {
+		cell := sheetRange[index+1:]
 		cell = strings.TrimPrefix(cell, "A")
 		if end := strings.IndexAny(cell, ":"); end >= 0 {
 			cell = cell[:end]
@@ -703,6 +708,21 @@ func TestOAuthRefreshUsesKeychainToken(t *testing.T) {
 	}
 	if !env.fake.refreshUsed {
 		t.Fatal("refresh grant was not used")
+	}
+}
+
+func TestRangeTabStripsA1Quoting(t *testing.T) {
+	cases := map[string]string{
+		"accounts!A1:Z1000": "accounts",
+		"'_meta'!A1:Z1000":  "_meta",
+		"'My Sheet'!A1:B2":  "My Sheet",
+		"'O''Brien'!A1":     "O'Brien",
+		"_meta":             "_meta",
+	}
+	for input, want := range cases {
+		if got := rangeTab(input); got != want {
+			t.Fatalf("rangeTab(%q) = %q, want %q", input, got, want)
+		}
 	}
 }
 
