@@ -596,6 +596,7 @@ export interface NoteMeta {
   title: string;
   icon?: string;
   parentId?: string;
+  folderId?: string;
   preview: string;
   createdAt: string;
   updatedAt: string;
@@ -607,8 +608,28 @@ export interface Note {
   content: string;
   icon?: string;
   parentId?: string;
+  folderId?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface NoteFolder {
+  id: string;
+  parentId?: string;
+  name: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+  pageCount: number;
+  folderCount: number;
+}
+
+export interface NoteSearchResult {
+  id: string;
+  title: string;
+  preview: string;
+  folderId?: string;
+  folderPath: string;
 }
 
 /* ---------------- Web server ---------------- */
