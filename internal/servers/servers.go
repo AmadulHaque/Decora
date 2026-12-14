@@ -381,6 +381,12 @@ func validate(in Input) error {
 	if strings.TrimSpace(in.Name) == "" {
 		return apperr.New("server_name_required", "server name is required")
 	}
+	return ValidateConnection(in)
+}
+
+// ValidateConnection checks the fields needed to open an SSH connection. The
+// display name is ignored so unsaved form details can be tested before saving.
+func ValidateConnection(in Input) error {
 	if strings.TrimSpace(in.Host) == "" {
 		return apperr.New("server_host_required", "host is required")
 	}

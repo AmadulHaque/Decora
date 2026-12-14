@@ -226,6 +226,16 @@ export function Spinner({ size = 14 }: { size?: number }) {
   );
 }
 
+export function BusyDots() {
+  return (
+    <span className="busy-dots" aria-hidden="true">
+      <span>.</span>
+      <span>.</span>
+      <span>.</span>
+    </span>
+  );
+}
+
 const ICONS: Record<string, ReactNode> = {
   dashboard: (
     <>

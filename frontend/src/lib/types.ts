@@ -366,6 +366,14 @@ export interface ServerProbe {
   latencyMs: number;
 }
 
+export interface ServerTestResult {
+  hostname: string;
+  os: string;
+  kernel: string;
+  latencyMs: number;
+  hostKeyFingerprint: string;
+}
+
 export interface ServerRecord {
   id: string;
   name: string;

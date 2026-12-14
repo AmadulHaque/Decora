@@ -32,6 +32,7 @@ import type {
   ServerOverview,
   ServerProbe,
   ServerRecord,
+  ServerTestResult,
   SettingsMap,
   Summary,
   TableInfo,
@@ -235,6 +236,8 @@ export const api = {
   reorderServers: (ids: string[]) => call<void>("ReorderServers", ids),
   resetHostKey: (id: string) => call<void>("ResetHostKey", id),
   serverTest: (id: string) => call<string>("ServerTest", id),
+  testServerConnection: (input: ServerInput, existingId = "") =>
+    call<ServerTestResult>("TestServerConnection", input, existingId),
   serverProbe: (id: string) => call<ServerProbe>("ServerProbe", id),
   serverOverview: (id: string) => call<ServerOverview>("ServerOverview", id),
   localOverview: () => call<ServerOverview>("LocalOverview"),

@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { api, errorMessage } from "../lib/api";
 import type { ServerInput, ServerRecord } from "../lib/types";
-import { Modal } from "./ui";
+import { BusyDots, Modal } from "./ui";
 
 export default function ServerForm(props: {
   editing?: ServerRecord;
@@ -24,30 +24,34 @@ export default function ServerForm(props: {
   const [groupName, setGroupName] = useState(editing?.groupName ?? "");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testOutcome, setTestOutcome] = useState<{ ok: boolean; message: string } | null>(null);
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  function buildInput(forTest: boolean): ServerInput | null {
     setError("");
+    setTestOutcome(null);
     const portNumber = Number(port);
-    if (!name.trim() || !host.trim() || !username.trim()) {
-      setError("Name, host and username are required.");
-      return;
+    if (!host.trim() || !username.trim() || (!forTest && !name.trim())) {
+      setError(
+        forTest ? "Host and username are required." : "Name, host and username are required.",
+      );
+      return null;
     }
     if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) {
       setError("Port must be between 1 and 65535.");
-      return;
+      return null;
     }
     if (authChoice === "key" && !keyPath.trim()) {
       setError("Private key path is required for key authentication.");
-      return;
+      return null;
     }
     const keepPassword =
       editing?.authType === "password" && !editing.useAgent && editing.hasSecret;
     if (authChoice === "password" && !password && !keepPassword) {
       setError("Password is required for password authentication.");
-      return;
+      return null;
     }
-    const input: ServerInput = {
+    return {
       name: name.trim(),
       host: host.trim(),
       port: portNumber,
@@ -59,6 +63,12 @@ export default function ServerForm(props: {
       password: authChoice === "password" ? password || undefined : undefined,
       keyPassphrase: authChoice === "key" ? keyPassphrase || undefined : undefined,
     };
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const input = buildInput(false);
+    if (!input) return;
     setSaving(true);
     try {
       if (editing) {
@@ -74,6 +84,24 @@ export default function ServerForm(props: {
     }
   }
 
+  async function testConnection() {
+    const input = buildInput(true);
+    if (!input) return;
+    setTesting(true);
+    try {
+      const result = await api.testServerConnection(input, editing?.id ?? "");
+      const details = [result.hostname, result.os, result.kernel].filter(Boolean).join(" · ");
+      setTestOutcome({
+        ok: true,
+        message: `Connected in ${result.latencyMs} ms${details ? ` — ${details}` : ""}.`,
+      });
+    } catch (err) {
+      setTestOutcome({ ok: false, message: errorMessage(err) });
+    } finally {
+      setTesting(false);
+    }
+  }
+
   return (
     <Modal
       title={editing ? "Edit server" : "Add server"}
@@ -83,8 +111,37 @@ export default function ServerForm(props: {
           <button className="btn secondary" type="button" onClick={props.onClose}>
             Cancel
           </button>
-          <button className="btn primary" type="submit" form="server-form" disabled={saving}>
-            {saving ? "Saving…" : editing ? "Save changes" : "Add server"}
+          <button
+            className="btn secondary"
+            type="button"
+            onClick={() => void testConnection()}
+            disabled={testing || saving}
+          >
+            {testing ? (
+              <>
+                Testing
+                <BusyDots />
+              </>
+            ) : (
+              "Test connection"
+            )}
+          </button>
+          <button
+            className="btn primary"
+            type="submit"
+            form="server-form"
+            disabled={saving || testing}
+          >
+            {saving ? (
+              <>
+                Saving
+                <BusyDots />
+              </>
+            ) : editing ? (
+              "Save changes"
+            ) : (
+              "Add server"
+            )}
           </button>
         </>
       }
@@ -187,6 +244,12 @@ export default function ServerForm(props: {
           Passwords and key passphrases are stored in your operating system keychain, never in
           SQLite. They are only read by the SSH layer and are never returned to the frontend.
         </p>
+
+        {testOutcome && (
+          <div className={testOutcome.ok ? "form-note" : "form-error"}>
+            {testOutcome.ok ? <span className="amount-positive">{testOutcome.message}</span> : testOutcome.message}
+          </div>
+        )}
 
         {error && <div className="form-error">{error}</div>}
       </form>
