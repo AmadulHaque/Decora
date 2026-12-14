@@ -133,7 +133,52 @@ type Service struct {
 
 func New(db *sql.DB) *Service { return &Service{db: db} }
 
+// dhaka is fixed at UTC+06:00. Bangladesh has no daylight saving time, and a
+// fixed zone keeps period boundaries deterministic without tzdata.
+var dhaka = time.FixedZone("Asia/Dhaka", 6*60*60)
+
+// nowFunc is overridable in tests so period boundaries are deterministic.
+var nowFunc = func() time.Time { return time.Now().In(dhaka) }
+
+// Today returns the current date in Asia/Dhaka as YYYY-MM-DD.
+func Today() string {
+	return nowFunc().In(dhaka).Format("2006-01-02")
+}
+
+// Now returns the current time in Asia/Dhaka.
+func Now() time.Time {
+	return nowFunc().In(dhaka)
+}
+
+// monthBounds returns the inclusive first and last day of a month. The
+// current month stops at today so future-dated entries count only in the
+// period they belong to.
+func monthBounds(year int, month time.Month) (string, string) {
+	start := time.Date(year, month, 1, 0, 0, 0, 0, dhaka)
+	end := start.AddDate(0, 1, -1)
+	now := nowFunc().In(dhaka)
+	if year == now.Year() && month == now.Month() {
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, dhaka)
+		if today.Before(end) {
+			end = today
+		}
+	}
+	return start.Format("2006-01-02"), end.Format("2006-01-02")
+}
+
+func isLoanKind(kind string) bool {
+	switch Kind(kind) {
+	case LoanOut, LoanIn, LoanRepaymentIn, LoanRepaymentOut:
+		return true
+	}
+	return false
+}
+
 func (s *Service) Create(ctx context.Context, in Input) (Transaction, error) {
+	if isLoanKind(in.Kind) {
+		return Transaction{}, apperr.New("loan_transaction_managed",
+			"loan entries are created from Given & taken, not as plain transactions")
+	}
 	if err := validate(in); err != nil {
 		return Transaction{}, err
 	}
@@ -153,6 +198,18 @@ func (s *Service) Create(ctx context.Context, in Input) (Transaction, error) {
 }
 
 func (s *Service) Update(ctx context.Context, id string, in Input) (Transaction, error) {
+	existing, err := s.Get(ctx, id)
+	if err != nil {
+		return Transaction{}, err
+	}
+	if existing.LoanID != "" || isLoanKind(existing.Kind) {
+		return Transaction{}, apperr.New("loan_transaction_locked",
+			"this entry belongs to a loan — edit the Given & taken record instead")
+	}
+	if isLoanKind(in.Kind) {
+		return Transaction{}, apperr.New("loan_transaction_managed",
+			"loan entries are created from Given & taken, not as plain transactions")
+	}
 	if err := validate(in); err != nil {
 		return Transaction{}, err
 	}
@@ -375,8 +432,9 @@ func (s *Service) PurgeMany(ctx context.Context, ids []string) error {
 func refreshLoanStatus(ctx context.Context, tx *sql.Tx, loanID, now string) error {
 	var principal int64
 	var written sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT principal, written_off_at FROM loans WHERE id = ?`,
-		loanID).Scan(&principal, &written)
+	var dueDate sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT principal, written_off_at, due_date FROM loans WHERE id = ?`,
+		loanID).Scan(&principal, &written, &dueDate)
 	if err == sql.ErrNoRows {
 		return nil
 	}
@@ -392,9 +450,12 @@ func refreshLoanStatus(ctx context.Context, tx *sql.Tx, loanID, now string) erro
 		return err
 	}
 	status := "active"
-	if paid >= principal {
+	switch {
+	case paid >= principal:
 		status = "repaid"
-	} else if paid > 0 {
+	case dueDate.Valid && dueDate.String != "" && dueDate.String < Today():
+		status = "overdue"
+	case paid > 0:
 		status = "partial"
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE loans SET status = ?, updated_at = ? WHERE id = ?`,
@@ -499,7 +560,7 @@ func (s *Service) List(ctx context.Context, f Filter) ([]Transaction, error) {
 // (YYYY-MM-DD). An empty date means today.
 func (s *Service) Balances(ctx context.Context, asOf string) (map[string]int64, error) {
 	if asOf == "" {
-		asOf = time.Now().Format("2006-01-02")
+		asOf = Today()
 	}
 	balances := map[string]int64{}
 
@@ -556,11 +617,17 @@ func applyMovement(balances map[string]int64, kind, direction string, amount int
 }
 
 func (s *Service) MonthlySummary(ctx context.Context, year int, month time.Month) (Summary, error) {
-	start := time.Date(year, month, 1, 0, 0, 0, 0, time.Local)
-	return s.summaryBetween(ctx, start.Format("2006-01-02"), start.AddDate(0, 1, -1).Format("2006-01-02"))
+	start, end := monthBounds(year, month)
+	return s.summaryBetween(ctx, start, end)
 }
 
 func (s *Service) summaryBetween(ctx context.Context, start, end string) (Summary, error) {
+	return s.summaryRange(ctx, start, end)
+}
+
+// summaryRange aggregates income and expense over an optional inclusive date
+// range. Empty bounds mean unbounded (all time).
+func (s *Service) summaryRange(ctx context.Context, start, end string) (Summary, error) {
 	out := Summary{
 		Start:             start,
 		End:               end,
@@ -568,10 +635,19 @@ func (s *Service) summaryBetween(ctx context.Context, start, end string) (Summar
 		IncomeByCategory:  map[string]int64{},
 	}
 
+	where := []string{"deleted_at IS NULL", "kind IN ('income','expense')"}
+	args := []any{}
+	if start != "" {
+		where = append(where, "date >= ?")
+		args = append(args, start)
+	}
+	if end != "" {
+		where = append(where, "date <= ?")
+		args = append(args, end)
+	}
+
 	rows, err := s.db.QueryContext(ctx, `SELECT kind, COALESCE(category_id,''), amount
-		FROM transactions
-		WHERE deleted_at IS NULL AND date BETWEEN ? AND ?
-		  AND kind IN ('income','expense')`, start, end)
+		FROM transactions WHERE `+strings.Join(where, " AND "), args...)
 	if err != nil {
 		return out, err
 	}
@@ -610,32 +686,39 @@ func (s *Service) Dashboard(ctx context.Context) (Dashboard, error) {
 		return out, err
 	}
 
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, type, is_archived FROM accounts ORDER BY sort_order, name`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, type, COALESCE(provider,''),
+		COALESCE(identifier,''), opening_balance, sort_order, is_archived
+		FROM accounts ORDER BY sort_order, name`)
 	if err != nil {
 		return out, err
 	}
 	for rows.Next() {
-		var id, name, typ string
-		var archived int
-		if err := rows.Scan(&id, &name, &typ, &archived); err != nil {
+		var id, name, typ, provider, identifier string
+		var opening int64
+		var sortOrder, archived int
+		if err := rows.Scan(&id, &name, &typ, &provider, &identifier, &opening, &sortOrder, &archived); err != nil {
 			rows.Close()
 			return out, err
 		}
 		if archived == 1 {
 			continue
 		}
-		out.Accounts = append(out.Accounts, AccountView{ID: id, Name: name, Type: typ, Balance: balances[id]})
+		out.Accounts = append(out.Accounts, AccountView{
+			ID: id, Name: name, Type: typ, Provider: provider, Identifier: identifier,
+			OpeningBalance: opening, SortOrder: sortOrder, Balance: balances[id],
+		})
 		out.TotalBalance += balances[id]
 	}
 	rows.Close()
 
-	now := time.Now()
+	now := nowFunc().In(dhaka)
 	month, err := s.MonthlySummary(ctx, now.Year(), now.Month())
 	if err != nil {
 		return out, err
 	}
-	prevStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local).AddDate(0, -1, 0)
-	prev, err := s.summaryBetween(ctx, prevStart.Format("2006-01-02"), prevStart.AddDate(0, 1, -1).Format("2006-01-02"))
+	prevStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, dhaka).AddDate(0, -1, 0)
+	prevEnd := prevStart.AddDate(0, 1, -1)
+	prev, err := s.summaryBetween(ctx, prevStart.Format("2006-01-02"), prevEnd.Format("2006-01-02"))
 	if err != nil {
 		return out, err
 	}
@@ -667,12 +750,12 @@ func (s *Service) CashFlow(ctx context.Context, months int) ([]CashFlowPoint, er
 	if months > 24 {
 		months = 24
 	}
-	now := time.Now()
+	now := nowFunc().In(dhaka)
 	out := make([]CashFlowPoint, 0, months)
 	for i := months - 1; i >= 0; i-- {
-		start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local).AddDate(0, -i, 0)
-		end := start.AddDate(0, 1, -1)
-		sum, err := s.summaryBetween(ctx, start.Format("2006-01-02"), end.Format("2006-01-02"))
+		start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, dhaka).AddDate(0, -i, 0)
+		from, to := monthBounds(start.Year(), start.Month())
+		sum, err := s.summaryBetween(ctx, from, to)
 		if err != nil {
 			return nil, err
 		}
@@ -689,8 +772,7 @@ func (s *Service) CashFlow(ctx context.Context, months int) ([]CashFlowPoint, er
 // AccountSummary returns income and expense for each active account in the
 // given month, useful for the Reports account-wise breakdown.
 func (s *Service) AccountSummary(ctx context.Context, year int, month time.Month) ([]AccountSummary, error) {
-	start := time.Date(year, month, 1, 0, 0, 0, 0, time.Local)
-	end := start.AddDate(0, 1, -1)
+	start, end := monthBounds(year, month)
 	rows, err := s.db.QueryContext(ctx, `SELECT a.id, a.name,
 		COALESCE(SUM(CASE WHEN t.kind = 'income' THEN t.amount ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN t.kind = 'expense' THEN t.amount ELSE 0 END), 0)
@@ -702,7 +784,7 @@ func (s *Service) AccountSummary(ctx context.Context, year int, month time.Month
 		WHERE a.is_archived = 0
 		GROUP BY a.id, a.name
 		ORDER BY a.sort_order, a.name`,
-		start.Format("2006-01-02"), end.Format("2006-01-02"))
+		start, end)
 	if err != nil {
 		return nil, err
 	}
@@ -720,42 +802,183 @@ func (s *Service) AccountSummary(ctx context.Context, year int, month time.Month
 	return out, rows.Err()
 }
 
-func (s *Service) loanTotals(ctx context.Context, out *Dashboard) error {
+type LoanTotals struct {
+	Receivable       int64 `json:"receivable"`
+	Payable          int64 `json:"payable"`
+	ReceivablePeople int   `json:"receivablePeople"`
+	PayablePeople    int   `json:"payablePeople"`
+	OverdueCount     int   `json:"overdueCount"`
+}
+
+// DashboardQuery selects the dashboard period. Period is today, month or all;
+// Month is YYYY-MM when a specific month is requested.
+type DashboardQuery struct {
+	Period string `json:"period"`
+	Month  string `json:"month"`
+}
+
+type AccountOverview struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Type    string `json:"type"`
+	Balance int64  `json:"balance"`
+	Income  int64  `json:"income"`
+	Expense int64  `json:"expense"`
+}
+
+type PeriodDashboard struct {
+	Period            string            `json:"period"`
+	Label             string            `json:"label"`
+	From              string            `json:"from,omitempty"`
+	To                string            `json:"to,omitempty"`
+	Income            int64             `json:"income"`
+	Expense           int64             `json:"expense"`
+	Savings           int64             `json:"savings"`
+	TotalBalance      int64             `json:"totalBalance"`
+	AccountCount      int               `json:"accountCount"`
+	Accounts          []AccountOverview `json:"accounts"`
+	ExpenseByCategory map[string]int64  `json:"expenseByCategory"`
+	Receivable        int64             `json:"receivable"`
+	Payable           int64             `json:"payable"`
+	OverdueCount      int               `json:"overdueCount"`
+}
+
+// DashboardFor returns income, expense, savings and an account overview for
+// one period. Balances and loan outstanding are point-in-time ("now").
+func (s *Service) DashboardFor(ctx context.Context, q DashboardQuery) (PeriodDashboard, error) {
+	out := PeriodDashboard{
+		Accounts:          []AccountOverview{},
+		ExpenseByCategory: map[string]int64{},
+	}
+	period := strings.TrimSpace(q.Period)
+	if period == "" {
+		period = "month"
+	}
+	now := nowFunc().In(dhaka)
+
+	switch period {
+	case "today":
+		out.From, out.To = Today(), Today()
+		out.Label = "Today"
+	case "month":
+		year, month := now.Year(), now.Month()
+		if strings.TrimSpace(q.Month) != "" {
+			parsed, err := time.ParseInLocation("2006-01", q.Month, dhaka)
+			if err != nil {
+				return out, apperr.New("period_invalid", "month must be YYYY-MM")
+			}
+			year, month = parsed.Year(), parsed.Month()
+		}
+		out.From, out.To = monthBounds(year, month)
+		out.Label = time.Date(year, month, 1, 0, 0, 0, 0, dhaka).Format("January 2006")
+	case "all":
+		out.Label = "All time"
+	default:
+		return out, apperr.New("period_invalid", "period must be today, month or all")
+	}
+	out.Period = period
+
+	summary, err := s.summaryRange(ctx, out.From, out.To)
+	if err != nil {
+		return out, err
+	}
+	out.Income = summary.Income
+	out.Expense = summary.Expense
+	out.Savings = summary.Savings
+	out.ExpenseByCategory = summary.ExpenseByCategory
+
+	balances, err := s.Balances(ctx, "")
+	if err != nil {
+		return out, err
+	}
+
+	join := `LEFT JOIN transactions t ON t.account_id = a.id
+		AND t.deleted_at IS NULL AND t.kind IN ('income','expense')`
+	args := []any{}
+	if out.From != "" {
+		join += ` AND t.date >= ?`
+		args = append(args, out.From)
+	}
+	if out.To != "" {
+		join += ` AND t.date <= ?`
+		args = append(args, out.To)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id, a.name, a.type,
+		COALESCE(SUM(CASE WHEN t.kind = 'income' THEN t.amount ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN t.kind = 'expense' THEN t.amount ELSE 0 END), 0)
+		FROM accounts a `+join+`
+		WHERE a.is_archived = 0
+		GROUP BY a.id, a.name, a.type
+		ORDER BY a.sort_order, a.name`, args...)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item AccountOverview
+		if err := rows.Scan(&item.ID, &item.Name, &item.Type, &item.Income, &item.Expense); err != nil {
+			return out, err
+		}
+		item.Balance = balances[item.ID]
+		out.Accounts = append(out.Accounts, item)
+		out.TotalBalance += item.Balance
+	}
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	out.AccountCount = len(out.Accounts)
+
+	totals, err := s.LoanTotals(ctx)
+	if err != nil {
+		return out, err
+	}
+	out.Receivable = totals.Receivable
+	out.Payable = totals.Payable
+	out.OverdueCount = totals.OverdueCount
+	return out, nil
+}
+
+func (s *Service) LoanTotals(ctx context.Context) (LoanTotals, error) {
+	out := LoanTotals{}
 	paid := map[string]int64{}
 	rows, err := s.db.QueryContext(ctx, `SELECT loan_id, COALESCE(SUM(amount),0)
 		FROM loan_payments WHERE deleted_at IS NULL GROUP BY loan_id`)
 	if err != nil {
-		return err
+		return out, err
 	}
 	for rows.Next() {
 		var id string
 		var sum int64
 		if err := rows.Scan(&id, &sum); err != nil {
 			rows.Close()
-			return err
+			return out, err
 		}
 		paid[id] = sum
 	}
 	rows.Close()
 
-	loans, err := s.db.QueryContext(ctx, `SELECT id, direction, person_id, principal
+	loans, err := s.db.QueryContext(ctx, `SELECT id, direction, person_id, principal, COALESCE(due_date,'')
 		FROM loans WHERE deleted_at IS NULL AND written_off_at IS NULL`)
 	if err != nil {
-		return err
+		return out, err
 	}
 	defer loans.Close()
 
+	today := Today()
 	receivablePeople := map[string]bool{}
 	payablePeople := map[string]bool{}
 	for loans.Next() {
-		var id, direction, personID string
+		var id, direction, personID, dueDate string
 		var principal int64
-		if err := loans.Scan(&id, &direction, &personID, &principal); err != nil {
-			return err
+		if err := loans.Scan(&id, &direction, &personID, &principal, &dueDate); err != nil {
+			return out, err
 		}
 		remaining := principal - paid[id]
 		if remaining <= 0 {
 			continue
+		}
+		if dueDate != "" && dueDate < today {
+			out.OverdueCount++
 		}
 		if direction == "receivable" {
 			out.Receivable += remaining
@@ -767,6 +990,18 @@ func (s *Service) loanTotals(ctx context.Context, out *Dashboard) error {
 	}
 	out.ReceivablePeople = len(receivablePeople)
 	out.PayablePeople = len(payablePeople)
+	return out, loans.Err()
+}
+
+func (s *Service) loanTotals(ctx context.Context, out *Dashboard) error {
+	totals, err := s.LoanTotals(ctx)
+	if err != nil {
+		return err
+	}
+	out.Receivable = totals.Receivable
+	out.Payable = totals.Payable
+	out.ReceivablePeople = totals.ReceivablePeople
+	out.PayablePeople = totals.PayablePeople
 	return nil
 }
 

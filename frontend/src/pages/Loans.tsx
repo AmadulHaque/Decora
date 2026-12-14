@@ -63,6 +63,7 @@ export default function Loans(props: {
   const error = query.error;
   const loading = query.loading;
   const [formOpen, setFormOpen] = useState(false);
+  const [editLoan, setEditLoan] = useState<LoanView | null>(null);
   const [repayLoan, setRepayLoan] = useState<LoanView | null>(null);
   const [writeOffLoan, setWriteOffLoan] = useState<LoanView | null>(null);
   const [deleteLoan, setDeleteLoan] = useState<LoanView | null>(null);
@@ -237,6 +238,9 @@ export default function Loans(props: {
                 >
                   {t("loans.writeOff")}
                 </button>
+                <button className="btn ghost small" onClick={() => setEditLoan(loan)}>
+                  <Icon name="edit" size={13} /> {t("common.edit")}
+                </button>
                 <div className="spacer" />
                 <button
                   className="btn ghost small danger-text"
@@ -260,6 +264,20 @@ export default function Loans(props: {
           onClose={() => setFormOpen(false)}
           onSaved={() => {
             setFormOpen(false);
+            props.onChanged();
+          }}
+        />
+      )}
+
+      {editLoan && (
+        <LoanForm
+          i18n={props.i18n}
+          people={people}
+          accounts={accounts}
+          initial={editLoan}
+          onClose={() => setEditLoan(null)}
+          onSaved={() => {
+            setEditLoan(null);
             props.onChanged();
           }}
         />
@@ -308,21 +326,44 @@ function LoanForm(props: {
   i18n: I18n;
   people: Person[];
   accounts: AccountView[];
+  initial?: LoanView;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const { t } = props.i18n;
+  const editing = props.initial;
   const { closing, close } = useAnimatedClose(props.onClose);
-  const [direction, setDirection] = useState<Side>("receivable");
-  const [personId, setPersonId] = useState("");
-  const [principal, setPrincipal] = useState("");
-  const [date, setDate] = useState(todayISO());
-  const [accountId, setAccountId] = useState(props.accounts[0]?.id ?? "");
-  const [dueDate, setDueDate] = useState("");
-  const [note, setNote] = useState("");
+  const initialPrincipal = editing
+    ? String(editing.principal / 100).replace(/\.0+$/, "")
+    : "";
+  const [direction, setDirection] = useState<Side>(editing?.direction ?? "receivable");
+  const [personId, setPersonId] = useState(editing?.personId ?? "");
+  const [principal, setPrincipal] = useState(initialPrincipal);
+  const [date, setDate] = useState(editing?.date ?? todayISO());
+  const [accountId, setAccountId] = useState(editing?.accountId ?? props.accounts[0]?.id ?? "");
+  const [dueDate, setDueDate] = useState(editing?.dueDate ?? "");
+  const [note, setNote] = useState(editing?.note ?? "");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [people, setPeople] = useState(props.people);
+
+  const hasRepayments = (editing?.paid ?? 0) > 0;
+  const settled = editing?.status === "repaid";
+  const dirty =
+    Boolean(editing) &&
+    (direction !== editing!.direction ||
+      personId !== editing!.personId ||
+      principal !== initialPrincipal ||
+      date !== editing!.date ||
+      accountId !== editing!.accountId ||
+      dueDate !== (editing!.dueDate ?? "") ||
+      note !== (editing!.note ?? ""));
+
+  function requestClose() {
+    if (dirty) setDiscardOpen(true);
+    else close();
+  }
 
   const personOptions = useMemo(
     () => people.map((p) => ({ id: p.id, label: p.name, hint: p.phone })),
@@ -357,9 +398,15 @@ function LoanForm(props: {
       setError(t("common.account"));
       return;
     }
+    if (editing && poisha < editing.paid) {
+      setError(
+        `The amount cannot be less than ৳${(editing.paid / 100).toLocaleString()} already repaid.`,
+      );
+      return;
+    }
     setSaving(true);
     try {
-      await api.createLoan({
+      const input = {
         personId,
         direction,
         principal: poisha,
@@ -367,8 +414,13 @@ function LoanForm(props: {
         accountId,
         dueDate: dueDate || undefined,
         note: note.trim() || undefined,
-      });
-      toast(t("loans.created"));
+      };
+      if (editing) {
+        await api.updateLoan(editing.id, input);
+      } else {
+        await api.createLoan(input);
+      }
+      toast(editing ? "Record updated" : t("loans.created"));
       close(props.onSaved);
     } catch (err) {
       setError(errorMessage(err));
@@ -378,12 +430,12 @@ function LoanForm(props: {
 
   return (
     <Modal
-      title={t("loans.new")}
-      onClose={close}
+      title={editing ? "Edit record" : t("loans.new")}
+      onClose={requestClose}
       closing={closing}
       footer={
         <>
-          <button className="btn secondary" type="button" onClick={() => close()}>
+          <button className="btn secondary" type="button" onClick={requestClose}>
             {t("common.cancel")}
           </button>
           <button className="btn primary" type="submit" form="loan-form" disabled={saving}>
@@ -398,6 +450,7 @@ function LoanForm(props: {
           <button
             type="button"
             className={direction === "receivable" ? "active" : ""}
+            disabled={hasRepayments}
             onClick={() => setDirection("receivable")}
           >
             <Icon name="arrowUp" size={13} /> {t("loans.lent")}
@@ -405,11 +458,22 @@ function LoanForm(props: {
           <button
             type="button"
             className={direction === "payable" ? "active" : ""}
+            disabled={hasRepayments}
             onClick={() => setDirection("payable")}
           >
             <Icon name="arrowDown" size={13} /> {t("loans.borrowed")}
           </button>
         </div>
+        {hasRepayments && (
+          <div className="form-note">
+            The type is locked because a repayment has already been recorded.
+          </div>
+        )}
+        {settled && (
+          <div className="form-note">
+            This record is settled. Increasing the amount reopens it as outstanding.
+          </div>
+        )}
 
         <div className="entry-field">
           <span>{t("loans.person")}</span>
@@ -464,6 +528,17 @@ function LoanForm(props: {
 
         {error && <div className="form-error">{error}</div>}
       </form>
+
+      {discardOpen && (
+        <ConfirmDialog
+          title="Discard changes?"
+          message="Your edits to this record have not been saved."
+          confirmLabel="Discard"
+          danger
+          onConfirm={() => close()}
+          onClose={() => setDiscardOpen(false)}
+        />
+      )}
     </Modal>
   );
 }
