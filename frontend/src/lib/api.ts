@@ -28,7 +28,9 @@ import type {
   LoanPaymentInput,
   LoanView,
   Note,
+  NoteFolder,
   NoteMeta,
+  NoteSearchResult,
   Person,
   QueryResult,
   QuickActionResult,
@@ -138,6 +140,12 @@ const WRITE_METHODS = new Set([
   "CreateNote",
   "UpdateNote",
   "DeleteNote",
+  "CreateNoteIn",
+  "MoveNote",
+  "CreateNoteFolder",
+  "RenameNoteFolder",
+  "MoveNoteFolder",
+  "DeleteNoteFolder",
   "BackupNow",
 ]);
 
@@ -456,6 +464,19 @@ export const api = {
   updateNote: (id: string, title: string, content: string, icon = "") =>
     call<Note>("UpdateNote", id, title, content, icon),
   deleteNote: (id: string) => call<void>("DeleteNote", id),
+  createNoteIn: (folderId: string, title = "Untitled", content = "", icon = "notes") =>
+    call<Note>("CreateNoteIn", folderId, title, content, icon),
+  moveNote: (id: string, folderId: string) => call<void>("MoveNote", id, folderId),
+  searchNotes: (query: string) => call<NoteSearchResult[]>("SearchNotes", query),
+  getNoteFolders: () => call<NoteFolder[]>("GetNoteFolders"),
+  createNoteFolder: (name: string, parentId = "") =>
+    call<NoteFolder>("CreateNoteFolder", name, parentId),
+  renameNoteFolder: (id: string, name: string) =>
+    call<NoteFolder>("RenameNoteFolder", id, name),
+  moveNoteFolder: (id: string, parentId: string) =>
+    call<void>("MoveNoteFolder", id, parentId),
+  deleteNoteFolder: (id: string, mode: "move" | "delete") =>
+    call<void>("DeleteNoteFolder", id, mode),
 
   setOpenTabCount: (count: number) => call<void>("SetOpenTabCount", count),
   logClientError: (message: string, stack = "") =>
