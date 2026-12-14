@@ -246,13 +246,20 @@ func TestPublicOnlyKey(t *testing.T) {
 }
 
 func TestLockedPassphraseKey(t *testing.T) {
-	svc, _, _ := newService(t)
+	svc, st, _ := newService(t)
 	ctx := context.Background()
 	key, err := svc.Create(ctx, sshkeys.CreateInput{
 		Name: "Locked", Type: "ed25519", Passphrase: "secret",
 	})
 	if err != nil {
 		t.Fatalf("create: %v", err)
+	}
+	raw, err := os.ReadFile(st.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, []byte("secret")) {
+		t.Fatal("passphrase found in the SQLite file")
 	}
 	if _, _, err := svc.PrivateKey(ctx, key.ID); codeOf(err) != "ssh_key_locked" {
 		t.Fatalf("locked code = %q, err = %v", codeOf(err), err)
