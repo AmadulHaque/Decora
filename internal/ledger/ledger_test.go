@@ -134,10 +134,10 @@ func TestLoanOutIsNotAnExpense(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := svc.Create(ctx, ledger.Input{
-		Kind: "loan_out", Amount: 500000, Date: "2026-12-05",
-		AccountID: cash, PersonID: personID, LoanID: loanID, Note: "বন্ধুকে ধার",
-	}); err != nil {
+	if _, err := s.DB.Exec(`INSERT INTO transactions
+		(id, kind, amount, date, account_id, person_id, loan_id, note, created_at, updated_at)
+		VALUES (?, 'loan_out', 500000, '2026-12-05', ?, ?, ?, 'বন্ধুকে ধার', ?, ?)`,
+		uuid.NewString(), cash, personID, loanID, now, now); err != nil {
 		t.Fatal(err)
 	}
 
