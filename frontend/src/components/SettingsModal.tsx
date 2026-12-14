@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { I18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { formatDate } from "../lib/money";
-import type { BackupInfo, FinanceSyncStatus, SettingsMap } from "../lib/types";
+import type { BackupInfo, FinanceSyncStatus, SettingsMap, VoiceStatus } from "../lib/types";
 import type { ThemeMode } from "../lib/theme";
 import { ALL_SERVICES, SERVICE_META, type ServiceId } from "../lib/services";
 import { formatSavedTime, getSavedAt, subscribeSaved } from "../lib/saved";
@@ -15,6 +15,7 @@ export type SettingsSection =
   | "connection"
   | "services"
   | "security"
+  | "voice"
   | "updates"
   | "backup";
 
@@ -23,6 +24,7 @@ const SECTIONS: { id: SettingsSection; label: string; icon: string }[] = [
   { id: "connection", label: "Connection", icon: "link" },
   { id: "services", label: "Services", icon: "layers" },
   { id: "security", label: "Security", icon: "shield" },
+  { id: "voice", label: "Voice", icon: "mic" },
   { id: "updates", label: "Updates", icon: "download" },
   { id: "backup", label: "Backup", icon: "save" },
 ];
@@ -83,6 +85,7 @@ export default function SettingsModal(props: {
           />
         )}
         {section === "security" && <Security />}
+        {section === "voice" && <VoiceSettings />}
         {section === "updates" && <Updates i18n={props.i18n} version={props.version} />}
         {section === "backup" && <Backup i18n={props.i18n} />}
       </div>
@@ -859,6 +862,193 @@ function Connection() {
           onClose={() => setConfirmDisconnect(false)}
         />
       )}
+    </>
+  );
+}
+
+function VoiceSettings() {
+  const [status, setStatus] = useState<VoiceStatus | null>(null);
+  const [cli, setCli] = useState("");
+  const [model, setModel] = useState("");
+  const [language, setLanguage] = useState("auto");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  const load = useCallback(async () => {
+    setError("");
+    try {
+      const next = await api.getVoiceStatus();
+      setStatus(next);
+      setCli(next.cliPath);
+      setModel(next.modelPath);
+      setLanguage(next.language || "auto");
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function save() {
+    setSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      await api.setVoiceSetting("voice_cli_path", cli.trim());
+      await api.setVoiceSetting("voice_model_path", model.trim());
+      await api.setVoiceSetting("voice_language", language);
+      setMessage("Voice settings saved.");
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function pick(kind: "cli" | "model") {
+    try {
+      const path = await api.pickVoiceFile(kind);
+      if (!path) return;
+      if (kind === "cli") setCli(path);
+      else setModel(path);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  async function reveal() {
+    try {
+      await api.revealVoiceFolder();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  return (
+    <>
+      <h3 className="settings-section-title">Voice</h3>
+      <p className="settings-section-hint">
+        Push-to-talk speech recognition runs locally with whisper.cpp. Microphone audio is
+        never uploaded and is deleted immediately after transcription.
+      </p>
+
+      <div className="card voice-settings-card">
+        <div className="voice-status-row">
+          <span className={`status-dot ${status?.ready ? "" : "off"}`} />
+          <span className="voice-status-text">
+            {loading
+              ? "Checking the speech engine…"
+              : status?.ready
+                ? "Local whisper.cpp is ready"
+                : status?.message || "Speech engine is not ready."}
+          </span>
+          {loading && <Spinner size={13} />}
+        </div>
+        <div className="voice-settings-meta">
+          <span>Engine · whisper.cpp (local)</span>
+          <span>Cloud · off</span>
+        </div>
+      </div>
+
+      <div className="card voice-settings-card">
+        <label className="field">
+          <span>whisper.cpp program</span>
+          <div className="voice-field-row">
+            <input
+              className="text-input mono"
+              value={cli}
+              placeholder="/opt/homebrew/bin/whisper-cli"
+              onChange={(event) => setCli(event.target.value)}
+            />
+            <button type="button" className="btn secondary small" onClick={() => void pick("cli")}>
+              <Icon name="folder" size={13} /> Choose
+            </button>
+          </div>
+        </label>
+
+        <label className="field">
+          <span>GGML model</span>
+          <div className="voice-field-row">
+            <input
+              className="text-input mono"
+              value={model}
+              placeholder="…/Daystack/models/ggml-small.bin"
+              onChange={(event) => setModel(event.target.value)}
+            />
+            <button type="button" className="btn secondary small" onClick={() => void pick("model")}>
+              <Icon name="folder" size={13} /> Choose
+            </button>
+          </div>
+        </label>
+
+        <label className="field">
+          <span>Language</span>
+          <select value={language} onChange={(event) => setLanguage(event.target.value)}>
+            <option value="auto">Auto (Bengali + English)</option>
+            <option value="bn">Bengali</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+
+        <div className="voice-actions">
+          <button type="button" className="btn primary" onClick={() => void save()} disabled={saving}>
+            {saving && <Spinner size={13} />} Save voice settings
+          </button>
+          <button type="button" className="btn secondary" onClick={() => void load()} disabled={saving}>
+            Recheck
+          </button>
+        </div>
+        {message && <p className="text-small amount-positive">{message}</p>}
+        {error && <div className="form-error">{error}</div>}
+      </div>
+
+      <div className="card voice-settings-card">
+        <div className="panel-title">Set up local speech</div>
+        <ol className="voice-setup-list">
+          <li>
+            Install whisper.cpp, for example with Homebrew:{" "}
+            <span className="mono">brew install whisper-cpp</span>
+          </li>
+          <li>
+            Download a GGML model — <span className="mono">ggml-small.bin</span> is the
+            recommended balance, <span className="mono">ggml-base.bin</span> is faster — into
+            the models folder below.
+          </li>
+          <li>Choose both files above and press Save voice settings.</li>
+        </ol>
+        <div className="mono text-faint text-small voice-models-path">
+          {status?.modelsDir || "Models folder"}
+        </div>
+        <button type="button" className="btn secondary small" onClick={() => void reveal()}>
+          <Icon name="folder" size={13} /> Open models folder
+        </button>
+      </div>
+
+      <div className="setting-row">
+        <div>
+          <div className="setting-label">Cloud transcription</div>
+          <div className="setting-hint">
+            Off. Cloud speech is not available in this build, and audio never leaves this
+            device.
+          </div>
+        </div>
+        <label className="switch">
+          <input type="checkbox" checked={false} disabled aria-label="Cloud transcription off" />
+          <span />
+        </label>
+      </div>
+
+      <p className="text-faint text-small">
+        No always-listening and no wake word. Keyboard shortcut: ⌘⇧V (Ctrl+Shift+V on
+        Windows/Linux). Every voice action also has a normal keyboard path.
+      </p>
     </>
   );
 }

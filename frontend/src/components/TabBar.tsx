@@ -21,6 +21,7 @@ export default function TabBar(props: {
   onSettings: () => void;
   onUpdates: () => void;
   onUpgrade: () => void;
+  onVoice: () => void;
   sidebarCollapsed: boolean;
   onToggleSidebar: () => void;
 }) {
@@ -189,6 +190,18 @@ export default function TabBar(props: {
           }}
         >
           <Icon name="panel" size={17} />
+        </button>
+        <button
+          className="topbar-icon-button"
+          type="button"
+          aria-label="Voice command"
+          title="Voice command (⌘⇧V)"
+          onClick={() => {
+            setMenu(null);
+            props.onVoice();
+          }}
+        >
+          <Icon name="mic" size={17} />
         </button>
         <button
           className="topbar-icon-button"
