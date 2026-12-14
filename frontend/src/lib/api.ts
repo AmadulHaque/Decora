@@ -18,6 +18,8 @@ import type {
   DockerApp,
   DockerStatus,
   FileEntry,
+  FinanceDashboardInput,
+  PeriodDashboard,
   FirewallActionInput,
   FirewallStatus,
   Goal,
@@ -186,6 +188,9 @@ export const api = {
   purgeTransactions: (ids: string[]) => call<void>("PurgeTransactions", ids),
 
   getDashboard: () => call<Dashboard>("GetDashboard"),
+  financeDashboard: (input: FinanceDashboardInput) =>
+    call<PeriodDashboard>("FinanceDashboard", input),
+  financeToday: () => call<string>("FinanceToday"),
   getCashFlow: (months = 6) => call<CashFlowPoint[]>("GetCashFlow", months),
   getMonthlySummary: (year: number, month: number) =>
     call<Summary>("GetMonthlySummary", year, month),

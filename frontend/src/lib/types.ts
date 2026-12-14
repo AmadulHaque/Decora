@@ -133,6 +133,48 @@ export interface Dashboard {
   expenseByCategory: Record<string, number>;
 }
 
+export type DashboardPeriod = "today" | "month" | "all";
+
+export interface FinanceDashboardInput {
+  period: DashboardPeriod;
+  month?: string;
+}
+
+export interface AccountOverview {
+  id: string;
+  name: string;
+  type: string;
+  balance: number;
+  income: number;
+  expense: number;
+}
+
+export interface PeriodDashboard {
+  period: DashboardPeriod;
+  label: string;
+  from?: string;
+  to?: string;
+  income: number;
+  expense: number;
+  savings: number;
+  totalBalance: number;
+  accountCount: number;
+  accounts: AccountOverview[];
+  expenseByCategory: Record<string, number>;
+  receivable: number;
+  payable: number;
+  overdueCount: number;
+}
+
+export interface TransactionPreset {
+  nonce: number;
+  from?: string;
+  to?: string;
+  accountId?: string;
+  categoryId?: string;
+  kind?: TransactionKind;
+}
+
 export interface CashFlowPoint {
   month: string;
   label: string;
@@ -352,8 +394,7 @@ export type FinanceRoute =
   | "budgets"
   | "bills"
   | "goals"
-  | "reports"
-  | "tasks";
+  | "reports";
 
 /* ---------------- Servers ---------------- */
 

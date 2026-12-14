@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 import type { I18n } from "../i18n";
 import { api } from "../lib/api";
-import type { FinanceRoute, FinanceSyncStatus, Transaction } from "../lib/types";
+import type {
+  FinanceRoute,
+  FinanceSyncStatus,
+  Transaction,
+  TransactionPreset,
+} from "../lib/types";
 import { Icon } from "../components/ui";
 import Dashboard from "./Dashboard";
 import Transactions from "./Transactions";
@@ -13,7 +18,6 @@ import Budgets from "./Budgets";
 import Bills from "./Bills";
 import Goals from "./Goals";
 import Reports from "./Reports";
-import Tasks from "./Tasks";
 
 const ITEMS: { id: FinanceRoute; icon: string }[] = [
   { id: "dashboard", icon: "dashboard" },
@@ -34,8 +38,11 @@ export default function FinanceTab(props: {
   onRoute: (route: FinanceRoute) => void;
   refreshKey: number;
   accountId?: string;
+  transactionPreset?: TransactionPreset | null;
+  onTransactionPresetConsumed: () => void;
   onClearAccount: () => void;
   onOpenAccount: (id: string) => void;
+  onOpenTransactions: (preset: Omit<TransactionPreset, "nonce">) => void;
   onNewTransaction: (kind: "income" | "expense" | "transfer") => void;
   onEditTransaction: (tx: Transaction) => void;
   onChanged: () => void;
@@ -68,14 +75,6 @@ export default function FinanceTab(props: {
         </nav>
         <div className="sidebar-spacer" />
         <div className="sidebar-foot">
-          <button
-            type="button"
-            className={`nav-item ${props.route === "tasks" ? "active" : ""}`}
-            onClick={() => props.onRoute("tasks")}
-          >
-            <Icon name="check" size={15} />
-            <span>{t("nav.tasks")}</span>
-          </button>
           <button type="button" className="nav-item" onClick={props.onSettings}>
             <Icon name="gear" size={15} />
             <span>{t("nav.settings")}</span>
@@ -95,6 +94,7 @@ export default function FinanceTab(props: {
                 onNewTransaction={() => props.onNewTransaction("expense")}
                 onNavigate={(route) => props.onRoute(route)}
                 onOpenAccount={props.onOpenAccount}
+                onOpenTransactions={props.onOpenTransactions}
               />
             )}
             {props.route === "transactions" && (
@@ -102,6 +102,8 @@ export default function FinanceTab(props: {
                 i18n={props.i18n}
                 refreshKey={props.refreshKey}
                 accountId={props.accountId}
+                preset={props.transactionPreset ?? undefined}
+                onPresetConsumed={props.onTransactionPresetConsumed}
                 onClearAccount={props.onClearAccount}
                 onNew={() => props.onNewTransaction("expense")}
                 onEdit={props.onEditTransaction}
@@ -146,7 +148,6 @@ export default function FinanceTab(props: {
             {props.route === "reports" && (
               <Reports i18n={props.i18n} refreshKey={props.refreshKey} />
             )}
-            {props.route === "tasks" && <Tasks i18n={props.i18n} refreshKey={props.refreshKey} />}
           </div>
         </div>
       </div>

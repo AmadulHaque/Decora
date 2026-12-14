@@ -8,9 +8,11 @@ import type {
   BudgetProgress,
   CashFlowPoint,
   Category,
-  Dashboard as DashboardData,
+  DashboardPeriod,
   FinanceRoute,
+  PeriodDashboard,
   Transaction,
+  TransactionPreset,
 } from "../lib/types";
 import { Icon, Money, Progress, SkeletonRows } from "../components/ui";
 import ConfirmDialog from "../components/ConfirmDialog";
@@ -23,6 +25,8 @@ const EMPTY_BUDGETS: BudgetProgress[] = [];
 const EMPTY_BILLS: Bill[] = [];
 const EMPTY_CATEGORIES: Category[] = [];
 
+type Preset = Omit<TransactionPreset, "nonce">;
+
 export default function Dashboard(props: {
   i18n: I18n;
   refreshKey: number;
@@ -31,20 +35,32 @@ export default function Dashboard(props: {
   onNewTransaction: () => void;
   onNavigate: (route: FinanceRoute) => void;
   onOpenAccount: (id: string) => void;
+  onOpenTransactions: (preset: Preset) => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
+  const [period, setPeriod] = useState<DashboardPeriod>("month");
+  const [month, setMonth] = useState("");
   const query = useCachedQuery(
-    "finance:dashboard",
+    `finance:dashboard:${period}:${month}`,
     async () => {
-      const [dashboard, flow, budgetList, cats, billList] = await Promise.all([
-        api.getDashboard(),
+      const board = await api.financeDashboard({
+        period,
+        month: period === "month" && month ? month : undefined,
+      });
+      const [recent, flow, budgetList, cats, billList] = await Promise.all([
+        api.getTransactions({
+          from: board.from || undefined,
+          to: board.to || undefined,
+          limit: 6,
+        }),
         api.getCashFlow(6),
         api.getBudgets(),
         api.getCategories(""),
         api.getBills(),
       ]);
       return {
-        dashboard,
+        board,
+        recent,
         flow,
         budgets: budgetList,
         categories: cats,
@@ -53,7 +69,8 @@ export default function Dashboard(props: {
     },
     props.refreshKey,
   );
-  const data: DashboardData | null = query.data?.dashboard ?? null;
+  const data: PeriodDashboard | null = query.data?.board ?? null;
+  const recent = query.data?.recent ?? [];
   const cashflow = query.data?.flow ?? EMPTY_CASHFLOW;
   const budgets = query.data?.budgets ?? EMPTY_BUDGETS;
   const bills = query.data?.bills ?? EMPTY_BILLS;
@@ -90,13 +107,7 @@ export default function Dashboard(props: {
     await api.deleteTransaction(tx.id);
     query.setData((prev) =>
       prev
-        ? {
-            ...prev,
-            dashboard: {
-              ...prev.dashboard,
-              recent: prev.dashboard.recent.filter((item) => item.id !== tx.id),
-            },
-          }
+        ? { ...prev, recent: prev.recent.filter((item) => item.id !== tx.id) }
         : prev,
     );
     props.onChanged();
@@ -126,11 +137,17 @@ export default function Dashboard(props: {
     );
   }
 
-  const savingsRate =
-    data && data.monthIncome > 0 ? (data.monthSavings / data.monthIncome) * 100 : 0;
-  const savingsPct = Math.max(0, Math.min(100, savingsRate));
+  const periodLabel = data?.label ?? "This month";
+  const range = data ? { from: data.from, to: data.to } : {};
   const dashboardAccounts = data?.accounts ?? [];
-  const dashboardRecent = data?.recent ?? [];
+  const expenseCategories = Object.entries(data?.expenseByCategory ?? {})
+    .map(([id, amount]) => ({
+      id,
+      name: categoriesById[id]?.name ?? (id ? id : "Uncategorised"),
+      amount,
+    }))
+    .sort((a, b) => b.amount - a.amount);
+  const maxCategory = Math.max(1, ...expenseCategories.map((item) => item.amount));
   const maxFlow = Math.max(1, ...cashflow.flatMap((p) => [p.income, p.expense]));
   const budgetsToShow = [...budgets].sort((a, b) => b.percent - a.percent).slice(0, 4);
   const dueBills = bills.filter(
@@ -138,6 +155,7 @@ export default function Dashboard(props: {
   );
   const overdueBills = dueBills.filter((bill) => bill.status === "overdue").length;
   const dueSoonBills = dueBills.length - overdueBills;
+  const monthValue = month || (data?.from ? data.from.slice(0, 7) : "");
 
   return (
     <>
@@ -149,6 +167,50 @@ export default function Dashboard(props: {
       </header>
 
       <div className="dashboard-toolbar">
+        <div className="segmented">
+          <button
+            type="button"
+            className={period === "today" ? "active" : ""}
+            onClick={() => {
+              setMonth("");
+              setPeriod("today");
+            }}
+          >
+            Today
+          </button>
+          <button
+            type="button"
+            className={period === "month" && !month ? "active" : ""}
+            onClick={() => {
+              setMonth("");
+              setPeriod("month");
+            }}
+          >
+            This month
+          </button>
+          <button
+            type="button"
+            className={period === "all" ? "active" : ""}
+            onClick={() => {
+              setMonth("");
+              setPeriod("all");
+            }}
+          >
+            All time
+          </button>
+        </div>
+        <input
+          type="month"
+          className="dashboard-month"
+          aria-label="Select a month"
+          value={monthValue}
+          onChange={(event) => {
+            const value = event.target.value;
+            setMonth(value);
+            setPeriod("month");
+          }}
+        />
+        <div className="spacer" />
         <button
           type="button"
           className="dashboard-search"
@@ -159,12 +221,7 @@ export default function Dashboard(props: {
           <span style={{ flex: 1, textAlign: "left" }}>Search transactions, accounts…</span>
           <span className="kbd">⌘K</span>
         </button>
-        <div className="spacer" />
-        <button
-          className="btn secondary"
-          onClick={query.refresh}
-          disabled={query.refreshing}
-        >
+        <button className="btn secondary" onClick={query.refresh} disabled={query.refreshing}>
           <Icon name="refresh" size={14} /> Refresh
         </button>
         <button className="btn primary" onClick={props.onNewTransaction}>
@@ -178,6 +235,17 @@ export default function Dashboard(props: {
         </div>
       ) : (
         <>
+          <div className="dashboard-period">
+            <Icon name="calendar" size={14} />
+            <span>Showing</span>
+            <strong>{periodLabel}</strong>
+            {data.from && data.to && data.from !== data.to && (
+              <span className="text-faint text-small">
+                {formatDate(data.from, bengaliNumerals)} – {formatDate(data.to, bengaliNumerals)}
+              </span>
+            )}
+          </div>
+
           {dueBills.length > 0 && (
             <button
               type="button"
@@ -208,53 +276,127 @@ export default function Dashboard(props: {
           )}
 
           <div className="stat-grid">
-            <div className="card">
-              <div className="card-title">{t("dashboard.totalBalance")}</div>
+            <button
+              type="button"
+              className="card stat-card"
+              onClick={() => props.onOpenTransactions({ ...range, kind: "income" })}
+              title="Show these transactions"
+            >
+              <div className="card-title">
+                {t("dashboard.monthIncome")} · {periodLabel}
+              </div>
+              <div className="stat-value income">
+                <Money amount={data.income} bengali={bengaliNumerals} />
+              </div>
+              <div className="stat-hint">Tap to see the income entries</div>
+            </button>
+
+            <button
+              type="button"
+              className="card stat-card"
+              onClick={() => props.onOpenTransactions({ ...range, kind: "expense" })}
+              title="Show these transactions"
+            >
+              <div className="card-title">
+                {t("dashboard.monthExpense")} · {periodLabel}
+              </div>
+              <div className="stat-value expense">
+                <Money amount={data.expense} bengali={bengaliNumerals} />
+              </div>
+              <div className="stat-hint">Tap to see the expense entries</div>
+            </button>
+
+            <button
+              type="button"
+              className="card stat-card"
+              onClick={() => props.onOpenTransactions(range)}
+              title="Show these transactions"
+            >
+              <div className="card-title">Savings · {periodLabel}</div>
+              <div className="stat-value">
+                <Money amount={data.savings} bengali={bengaliNumerals} />
+              </div>
+              <div className="stat-hint">Income minus expense, in BDT</div>
+            </button>
+
+            <button
+              type="button"
+              className="card stat-card"
+              onClick={() => props.onNavigate("accounts")}
+              title="Open accounts"
+            >
+              <div className="card-title">Total balance now</div>
               <div className="stat-value">
                 <Money amount={data.totalBalance} bengali={bengaliNumerals} />
               </div>
               <div className="stat-hint">
-                {dashboardAccounts.length} {t("dashboard.accounts").toLowerCase()}
+                {data.accountCount} {data.accountCount === 1 ? "account" : "accounts"}
               </div>
-            </div>
+            </button>
+          </div>
 
-            <div className="card">
-              <div className="card-title">{t("dashboard.monthIncome")}</div>
-              <div className="stat-value income">
-                <Money amount={data.monthIncome} bengali={bengaliNumerals} />
+          <div className="card flush section-gap">
+            <div className="card-head" style={{ padding: "12px 14px 0", marginBottom: 8 }}>
+              <div>
+                <div className="panel-title" style={{ margin: 0 }}>
+                  Account overview
+                </div>
+                <div className="text-faint text-small">
+                  Balances now · in and out for {periodLabel}
+                </div>
               </div>
-              <div className="stat-hint">
-                {t("dashboard.vsPrev")}:{" "}
-                <Money amount={data.prevIncome} bengali={bengaliNumerals} />
-              </div>
+              <button className="btn ghost small" onClick={() => props.onNavigate("accounts")}>
+                Manage <Icon name="chevronRight" size={12} />
+              </button>
             </div>
-
-            <div className="card">
-              <div className="card-title">{t("dashboard.monthExpense")}</div>
-              <div className="stat-value expense">
-                <Money amount={data.monthExpense} bengali={bengaliNumerals} />
-              </div>
-              <div className="stat-hint">
-                {t("dashboard.savings")}:{" "}
-                <Money amount={data.monthSavings} bengali={bengaliNumerals} />
-              </div>
-            </div>
-
-            <div className="card">
-              <div className="card-title">Savings rate</div>
-              <div className="stat-value">
-                {savingsRate.toFixed(1)}%
-              </div>
-              <div style={{ marginTop: 8 }}>
-                <Progress value={savingsPct} />
-              </div>
-              <div className="stat-hint">
-                {data.monthIncome > 0 ? "of this month's income" : "No income yet"}
-              </div>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Account</th>
+                    <th className="num">Balance now</th>
+                    <th className="num">In · {periodLabel}</th>
+                    <th className="num">Out · {periodLabel}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {dashboardAccounts.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="table-empty">
+                        No accounts yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    dashboardAccounts.map((account) => (
+                      <tr
+                        key={account.id}
+                        className="clickable-row"
+                        onClick={() =>
+                          props.onOpenTransactions({ ...range, accountId: account.id })
+                        }
+                      >
+                        <td>
+                          <div className="row-title">{account.name}</div>
+                          <div className="row-meta">{t(`accounts.type.${account.type}`)}</div>
+                        </td>
+                        <td className={`num ${account.balance < 0 ? "amount-negative" : ""}`}>
+                          <Money amount={account.balance} bengali={bengaliNumerals} />
+                        </td>
+                        <td className="num amount-positive">
+                          <Money amount={account.income} bengali={bengaliNumerals} />
+                        </td>
+                        <td className="num amount-negative">
+                          <Money amount={account.expense} bengali={bengaliNumerals} />
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
 
-          <div className="loan-stat-pair">
+          <div className="loan-stat-pair section-gap">
             <button
               type="button"
               className="card loan-stat-card"
@@ -270,10 +412,9 @@ export default function Dashboard(props: {
                 <Money amount={data.receivable} bengali={bengaliNumerals} />
               </span>
               <span className="stat-hint">
-                {(data.receivablePeople === 1
-                  ? t("dashboard.personCount")
-                  : t("dashboard.peopleCount")
-                ).replace("{count}", String(data.receivablePeople))}
+                {data.overdueCount > 0
+                  ? `${data.overdueCount} overdue`
+                  : "Nothing overdue"}
               </span>
             </button>
             <button
@@ -290,13 +431,91 @@ export default function Dashboard(props: {
               <span className="stat-value expense">
                 <Money amount={data.payable} bengali={bengaliNumerals} />
               </span>
-              <span className="stat-hint">
-                {(data.payablePeople === 1
-                  ? t("dashboard.personCount")
-                  : t("dashboard.peopleCount")
-                ).replace("{count}", String(data.payablePeople))}
-              </span>
+              <span className="stat-hint">Outstanding now</span>
             </button>
+          </div>
+
+          <div className="two-col-even section-gap">
+            <div className="card">
+              <div className="card-head">
+                <div>
+                  <div className="panel-title" style={{ margin: 0 }}>
+                    Expense by category
+                  </div>
+                  <div className="text-faint text-small">{periodLabel}</div>
+                </div>
+                <button
+                  className="btn ghost small"
+                  onClick={() =>
+                    props.onOpenTransactions({ ...range, kind: "expense" })
+                  }
+                >
+                  View all
+                </button>
+              </div>
+              {expenseCategories.length === 0 ? (
+                <p className="text-muted text-small">No expenses in this period.</p>
+              ) : (
+                <div className="budget-list">
+                  {expenseCategories.map((item) => (
+                    <button
+                      key={item.id || "uncategorised"}
+                      type="button"
+                      className="budget-row category-row"
+                      onClick={() =>
+                        props.onOpenTransactions({
+                          ...range,
+                          categoryId: item.id || undefined,
+                          kind: "expense",
+                        })
+                      }
+                    >
+                      <div className="budget-row-head">
+                        <span className="row-title">{item.name}</span>
+                        <span className="money">
+                          <Money amount={item.amount} bengali={bengaliNumerals} />
+                        </span>
+                      </div>
+                      <Progress value={(item.amount / maxCategory) * 100} />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="card">
+              <div className="card-head">
+                <div className="panel-title" style={{ margin: 0 }}>
+                  Budgets
+                </div>
+                <button className="btn ghost small" onClick={() => props.onNavigate("budgets")}>
+                  Manage
+                </button>
+              </div>
+              {budgetsToShow.length === 0 ? (
+                <p className="text-muted text-small">
+                  No budgets yet. Create one to track a monthly limit.
+                </p>
+              ) : (
+                <div className="budget-list">
+                  {budgetsToShow.map((budget) => (
+                    <div key={budget.id} className="budget-row">
+                      <div className="budget-row-head">
+                        <span className="row-title">{budget.name}</span>
+                        <span className="text-faint text-small">
+                          {Math.round(budget.percent)}%
+                        </span>
+                      </div>
+                      <Progress value={budget.percent} />
+                      <div className="row-meta">
+                        <Money amount={budget.spent} bengali={bengaliNumerals} /> of{" "}
+                        <Money amount={budget.limit} bengali={bengaliNumerals} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="card section-gap">
@@ -341,10 +560,16 @@ export default function Dashboard(props: {
 
           <div className="card flush section-gap">
             <div className="card-head" style={{ padding: "12px 14px 0", marginBottom: 8 }}>
-              <div className="panel-title" style={{ margin: 0 }}>
-                {t("dashboard.recent")}
+              <div>
+                <div className="panel-title" style={{ margin: 0 }}>
+                  {t("dashboard.recent")}
+                </div>
+                <div className="text-faint text-small">{periodLabel}</div>
               </div>
-              <button className="btn ghost small" onClick={() => props.onNavigate("transactions")}>
+              <button
+                className="btn ghost small"
+                onClick={() => props.onOpenTransactions(range)}
+              >
                 View all <Icon name="chevronRight" size={12} />
               </button>
             </div>
@@ -360,14 +585,14 @@ export default function Dashboard(props: {
                   </tr>
                 </thead>
                 <tbody>
-                  {dashboardRecent.length === 0 ? (
+                  {recent.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="table-empty">
-                        No transactions yet. Add your first entry.
+                        No transactions in this period.
                       </td>
                     </tr>
                   ) : (
-                    dashboardRecent.map((tx) => {
+                    recent.map((tx) => {
                       const sign = txSign(tx);
                       const category = tx.categoryId ? categoriesById[tx.categoryId] : undefined;
                       return (
@@ -425,77 +650,6 @@ export default function Dashboard(props: {
               </table>
             </div>
           </div>
-
-          <div className="two-col-even section-gap">
-            <div className="card">
-              <div className="card-head">
-                <div className="panel-title" style={{ margin: 0 }}>
-                  {t("dashboard.accounts")}
-                </div>
-                <button className="btn ghost small" onClick={() => props.onNavigate("accounts")}>
-                  Manage
-                </button>
-              </div>
-              <div className="tx-list">
-                {dashboardAccounts.length === 0 ? (
-                  <p className="text-muted text-small">No accounts yet.</p>
-                ) : (
-                  dashboardAccounts.map((account) => (
-                    <button
-                      key={account.id}
-                      className="ledger-row"
-                      onClick={() => props.onOpenAccount(account.id)}
-                    >
-                      <span className="row-avatar">
-                        <Icon name="wallet" size={13} />
-                      </span>
-                      <span className="row-main">
-                        <span className="row-title">{account.name}</span>
-                        <span className="row-meta">{t(`accounts.type.${account.type}`)}</span>
-                      </span>
-                      <span className={`money ${account.balance < 0 ? "expense" : ""}`}>
-                        <Money amount={account.balance} bengali={bengaliNumerals} />
-                      </span>
-                    </button>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div className="card">
-              <div className="card-head">
-                <div className="panel-title" style={{ margin: 0 }}>
-                  Budgets
-                </div>
-                <button className="btn ghost small" onClick={() => props.onNavigate("budgets")}>
-                  Manage
-                </button>
-              </div>
-              {budgetsToShow.length === 0 ? (
-                <p className="text-muted text-small">
-                  No budgets yet. Create one to track a monthly limit.
-                </p>
-              ) : (
-                <div className="budget-list">
-                  {budgetsToShow.map((budget) => (
-                    <div key={budget.id} className="budget-row">
-                      <div className="budget-row-head">
-                        <span className="row-title">{budget.name}</span>
-                        <span className="text-faint text-small">
-                          {Math.round(budget.percent)}%
-                        </span>
-                      </div>
-                      <Progress value={budget.percent} />
-                      <div className="row-meta">
-                        <Money amount={budget.spent} bengali={bengaliNumerals} /> of{" "}
-                        <Money amount={budget.limit} bengali={bengaliNumerals} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
         </>
       )}
 
@@ -522,4 +676,3 @@ export default function Dashboard(props: {
     </>
   );
 }
-
