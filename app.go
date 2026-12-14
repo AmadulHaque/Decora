@@ -961,6 +961,38 @@ func (a *App) DeleteNote(id string) error {
 	return a.notes.Delete(context.Background(), id)
 }
 
+func (a *App) CreateNoteIn(folderID, title, content, icon string) (notes.Note, error) {
+	return a.notes.CreateIn(context.Background(), folderID, title, content, icon)
+}
+
+func (a *App) MoveNote(id, folderID string) error {
+	return a.notes.MoveNote(context.Background(), id, folderID)
+}
+
+func (a *App) SearchNotes(query string) ([]notes.SearchResult, error) {
+	return a.notes.Search(context.Background(), query)
+}
+
+func (a *App) GetNoteFolders() ([]notes.Folder, error) {
+	return a.notes.ListFolders(context.Background())
+}
+
+func (a *App) CreateNoteFolder(name, parentID string) (notes.Folder, error) {
+	return a.notes.CreateFolder(context.Background(), name, parentID)
+}
+
+func (a *App) RenameNoteFolder(id, name string) (notes.Folder, error) {
+	return a.notes.RenameFolder(context.Background(), id, name)
+}
+
+func (a *App) MoveNoteFolder(id, parentID string) error {
+	return a.notes.MoveFolder(context.Background(), id, parentID)
+}
+
+func (a *App) DeleteNoteFolder(id, mode string) error {
+	return a.notes.DeleteFolder(context.Background(), id, mode)
+}
+
 // ---- Budgets ----
 
 func (a *App) GetBudgets() ([]budgets.Budget, error) {
