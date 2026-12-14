@@ -571,10 +571,36 @@ function mockBackend({ theme, brandName }) {
     return session;
   }
 
+  const voiceStatus = {
+    ready: true,
+    engine: "whisper.cpp",
+    cliPath: "/opt/homebrew/bin/whisper-cli",
+    modelPath: "/Users/owner/Library/Application Support/Daystack/models/ggml-small.bin",
+    language: "auto",
+    cloudEnabled: false,
+    message: "Ready — audio is transcribed locally on this device.",
+    modelsDir: "/Users/owner/Library/Application Support/Daystack/models",
+  };
+
   const httpGo = {
     GetVersion: async () => "0.2.0",
     GetSettings: async () => settings,
     SetSetting: async (k, v) => { settings[k] = v; },
+    GetVoiceStatus: async () => ({ ...voiceStatus }),
+    SetVoiceSetting: async (key, value) => {
+      if (key === "voice_cli_path") voiceStatus.cliPath = value;
+      if (key === "voice_model_path") voiceStatus.modelPath = value;
+      if (key === "voice_language") voiceStatus.language = value;
+    },
+    TranscribeVoice: async () => ({
+      text: "৫০০ টাকা বাজার খরচ",
+      language: "bn",
+      durationMs: 1800,
+      engine: "whisper.cpp",
+    }),
+    PickVoiceFile: async (kind) =>
+      kind === "model" ? voiceStatus.modelPath : voiceStatus.cliPath,
+    RevealVoiceFolder: async () => {},
     GetDashboard: async () => {
       const active = accounts.filter((a) => !a.isArchived);
       return {
@@ -1693,6 +1719,22 @@ function mockBackend({ theme, brandName }) {
     return true;
   };
   window.__terminalSessions = terminalSessions;
+  // Headless Chromium hangs on real microphone capture. Replace it with a
+  // silent MediaStreamDestination so the push-to-talk UI can be captured.
+  if (navigator.mediaDevices) {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const context = new AudioContext();
+      const destination = context.createMediaStreamDestination();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      gain.gain.value = 0.05;
+      oscillator.frequency.value = 220;
+      oscillator.connect(gain).connect(destination);
+      oscillator.start();
+      window.__fakeMicContexts = [...(window.__fakeMicContexts || []), context];
+      return destination.stream;
+    };
+  }
   try {
     localStorage.setItem("daystack.theme", theme);
   } catch {}
@@ -1701,7 +1743,9 @@ function mockBackend({ theme, brandName }) {
 // ---------------------------------------------------------------------------
 // Capture
 // ---------------------------------------------------------------------------
-const browser = await chromium.launch();
+const browser = await chromium.launch({
+  args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
+});
 const shots = [];
 
 async function shot(page, name) {
@@ -1719,6 +1763,7 @@ async function run(theme) {
     viewport: { width: VIEW_W, height: VIEW_H },
     deviceScaleFactor: 1,
     colorScheme: theme,
+    permissions: ["microphone"],
   });
   const page = await context.newPage();
   const errors = [];
@@ -1767,6 +1812,26 @@ async function run(theme) {
     await context.close();
     return;
   }
+
+  // Voice push-to-talk shell: intro, recording, transcript, settings.
+  await page.locator(".topbar-actions").getByRole("button", { name: "Voice command" }).click();
+  await page.waitForTimeout(250);
+  await shot(page, `voice-intro-${theme}`);
+  await page.getByRole("button", { name: /Allow microphone/ }).click();
+  await page.waitForTimeout(1400);
+  await shot(page, `voice-recording-${theme}`);
+  await page.locator(".voice-actions").getByRole("button", { name: /Stop & transcribe/ }).click();
+  await page.waitForTimeout(700);
+  await shot(page, `voice-result-${theme}`);
+  await page.locator(".voice-actions").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(200);
+
+  await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Voice", exact: true }).click();
+  await page.waitForTimeout(300);
+  await shot(page, `settings-voice-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
 
   // Create a throwaway server through the UI, verify row/button affordances,
   // cancel once, then delete it for real. Existing mock servers stay intact.
