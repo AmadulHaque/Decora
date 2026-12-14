@@ -2,10 +2,12 @@ package loans_test
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 
 	"daystack/internal/accounts"
+	"daystack/internal/apperr"
 	"daystack/internal/ledger"
 	"daystack/internal/loans"
 	"daystack/internal/store"
@@ -204,5 +206,180 @@ func TestPersonReuseAndSearch(t *testing.T) {
 	found, err := svc.ListPeople(ctx, "raf")
 	if err != nil || len(found) != 1 {
 		t.Fatalf("search = %+v, err %v", found, err)
+	}
+}
+
+func loanErrorCode(err error) string {
+	var target *apperr.Error
+	if errors.As(err, &target) {
+		return target.Code
+	}
+	return ""
+}
+
+func TestUpdateLoanKeepsLedgerAndOutstandingInSync(t *testing.T) {
+	_, svc, led, cash := setup(t)
+	ctx := context.Background()
+
+	loan, err := svc.Create(ctx, loans.Input{
+		PersonName: "Rahim", Direction: "receivable", Principal: 400000,
+		Date: "2026-12-01", AccountID: cash,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	updated, err := svc.Update(ctx, loan.ID, loans.Input{
+		PersonID: loan.PersonID, Direction: "receivable", Principal: 500000,
+		Date: "2026-12-02", AccountID: cash, DueDate: "2099-01-01", Note: "edited",
+	})
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if updated.Principal != 500000 || updated.Remaining != 500000 {
+		t.Errorf("principal/remaining = %d/%d", updated.Principal, updated.Remaining)
+	}
+	if updated.Note != "edited" || updated.Date != "2026-12-02" {
+		t.Errorf("date/note not updated: %+v", updated)
+	}
+	balances, _ := led.Balances(ctx, "")
+	if balances[cash] != 500000 {
+		t.Errorf("balance = %d, want 500000", balances[cash])
+	}
+
+	due, err := svc.Update(ctx, loan.ID, loans.Input{
+		PersonID: loan.PersonID, Direction: "receivable", Principal: 500000,
+		Date: "2026-12-02", AccountID: cash, DueDate: "2020-01-05",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if due.Status != "overdue" {
+		t.Errorf("status = %q, want overdue", due.Status)
+	}
+
+	txs, err := led.List(ctx, ledger.Filter{Kinds: []string{"loan_out"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(txs) != 1 || txs[0].Amount != 500000 || txs[0].AccountID != cash {
+		t.Errorf("principal entries = %+v", txs)
+	}
+}
+
+func TestUpdateLoanBlocksAmountBelowRepaidAndTypeChange(t *testing.T) {
+	_, svc, _, cash := setup(t)
+	ctx := context.Background()
+
+	loan, err := svc.Create(ctx, loans.Input{
+		PersonName: "Karim", Direction: "receivable", Principal: 100000,
+		Date: "2026-12-01", AccountID: cash,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.AddPayment(ctx, loans.PaymentInput{
+		LoanID: loan.ID, Amount: 60000, Date: "2026-12-04", AccountID: cash,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = svc.Update(ctx, loan.ID, loans.Input{
+		PersonID: loan.PersonID, Direction: "receivable", Principal: 50000,
+		Date: "2026-12-01", AccountID: cash,
+	})
+	if code := loanErrorCode(err); code != "loan_amount_below_paid" {
+		t.Fatalf("below paid code = %q, err = %v", code, err)
+	}
+
+	_, err = svc.Update(ctx, loan.ID, loans.Input{
+		PersonID: loan.PersonID, Direction: "payable", Principal: 100000,
+		Date: "2026-12-01", AccountID: cash,
+	})
+	if code := loanErrorCode(err); code != "loan_direction_locked" {
+		t.Fatalf("type change code = %q, err = %v", code, err)
+	}
+
+	// Equal to the repaid total is allowed and settles the loan.
+	settled, err := svc.Update(ctx, loan.ID, loans.Input{
+		PersonID: loan.PersonID, Direction: "receivable", Principal: 60000,
+		Date: "2026-12-01", AccountID: cash,
+	})
+	if err != nil {
+		t.Fatalf("settle by edit: %v", err)
+	}
+	if settled.Remaining != 0 || settled.Status != "repaid" {
+		t.Errorf("settled = %+v", settled)
+	}
+}
+
+func TestUpdateLoanDirectionFlipWithoutRepayments(t *testing.T) {
+	_, svc, led, cash := setup(t)
+	ctx := context.Background()
+
+	loan, err := svc.Create(ctx, loans.Input{
+		PersonName: "Nadia", Direction: "receivable", Principal: 100000,
+		Date: "2026-12-01", AccountID: cash,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	flipped, err := svc.Update(ctx, loan.ID, loans.Input{
+		PersonID: loan.PersonID, Direction: "payable", Principal: 100000,
+		Date: "2026-12-01", AccountID: cash,
+	})
+	if err != nil {
+		t.Fatalf("flip: %v", err)
+	}
+	if flipped.Direction != "payable" || flipped.Status != "active" {
+		t.Errorf("flipped = %+v", flipped)
+	}
+	balances, _ := led.Balances(ctx, "")
+	if balances[cash] != 1100000 {
+		t.Errorf("balance after flip = %d, want 1100000", balances[cash])
+	}
+	txs, _ := led.List(ctx, ledger.Filter{Kinds: []string{"loan_out", "loan_in"}})
+	if len(txs) != 1 || txs[0].Kind != "loan_in" {
+		t.Errorf("principal entries after flip = %+v", txs)
+	}
+}
+
+func TestUpdateLoanMovesAccountAndReopensSettledEntry(t *testing.T) {
+	s, svc, led, cash := setup(t)
+	ctx := context.Background()
+
+	bank, err := accounts.New(s.DB).Create(ctx, accounts.Input{
+		Name: "Bank", Type: "bank", OpeningBalance: 0,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	loan, err := svc.Create(ctx, loans.Input{
+		PersonName: "Shila", Direction: "receivable", Principal: 100000,
+		Date: "2026-12-01", AccountID: cash,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.AddPayment(ctx, loans.PaymentInput{
+		LoanID: loan.ID, Amount: 100000, Date: "2026-12-05", AccountID: cash,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := svc.Update(ctx, loan.ID, loans.Input{
+		PersonID: loan.PersonID, Direction: "receivable", Principal: 150000,
+		Date: "2026-12-01", AccountID: bank.ID,
+	})
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	if reopened.Remaining != 50000 || reopened.Status != "partial" {
+		t.Errorf("reopened = %+v", reopened)
+	}
+
+	balances, _ := led.Balances(ctx, "")
+	if balances[cash] != 1100000 || balances[bank.ID] != -150000 {
+		t.Errorf("balances = cash %d bank %d", balances[cash], balances[bank.ID])
 	}
 }

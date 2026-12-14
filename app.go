@@ -1068,6 +1068,10 @@ func (a *App) CreateLoan(in loans.Input) (loans.Loan, error) {
 	return a.loans.Create(context.Background(), in)
 }
 
+func (a *App) UpdateLoan(id string, in loans.Input) (loans.Loan, error) {
+	return a.loans.Update(context.Background(), id, in)
+}
+
 func (a *App) AddLoanPayment(in loans.PaymentInput) (loans.Loan, error) {
 	return a.loans.AddPayment(context.Background(), in)
 }

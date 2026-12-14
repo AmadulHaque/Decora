@@ -3,6 +3,8 @@ package loans
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -141,22 +143,8 @@ func (s *Service) CreatePerson(ctx context.Context, name, phone, note string) (P
 func (s *Service) Create(ctx context.Context, in Input) (Loan, error) {
 	in.Direction = strings.TrimSpace(in.Direction)
 	in.PersonName = strings.TrimSpace(in.PersonName)
-	if in.Direction != "receivable" && in.Direction != "payable" {
-		return Loan{}, apperr.New("loan_direction_invalid", "loan direction must be receivable or payable")
-	}
-	if in.Principal <= 0 {
-		return Loan{}, apperr.New("loan_amount_invalid", "loan amount must be positive")
-	}
-	if _, err := time.Parse("2006-01-02", in.Date); err != nil {
-		return Loan{}, apperr.New("loan_date_invalid", "date must be YYYY-MM-DD")
-	}
-	if in.DueDate != "" {
-		if _, err := time.Parse("2006-01-02", in.DueDate); err != nil {
-			return Loan{}, apperr.New("loan_due_date_invalid", "due date must be YYYY-MM-DD")
-		}
-	}
-	if strings.TrimSpace(in.AccountID) == "" {
-		return Loan{}, apperr.New("account_required", "account is required")
+	if err := validateLoanInput(in); err != nil {
+		return Loan{}, err
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -196,6 +184,150 @@ func (s *Service) Create(ctx context.Context, in Input) (Loan, error) {
 		return Loan{}, err
 	}
 	return s.GetLoan(ctx, id)
+}
+
+// Update edits a loan and its opening ledger entry in place. Repayments stay
+// attached, and the outstanding balance is recomputed from the new principal.
+func (s *Service) Update(ctx context.Context, id string, in Input) (Loan, error) {
+	in.Direction = strings.TrimSpace(in.Direction)
+	if err := validateLoanInput(in); err != nil {
+		return Loan{}, err
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Loan{}, err
+	}
+	defer tx.Rollback()
+
+	var currentDirection string
+	var written sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT direction, written_off_at
+		FROM loans WHERE id = ? AND deleted_at IS NULL`, id).
+		Scan(&currentDirection, &written)
+	if err == sql.ErrNoRows {
+		return Loan{}, apperr.New("loan_not_found", "loan not found")
+	}
+	if err != nil {
+		return Loan{}, err
+	}
+
+	var paid int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM loan_payments
+		WHERE loan_id = ? AND deleted_at IS NULL`, id).Scan(&paid); err != nil {
+		return Loan{}, err
+	}
+	if in.Principal < paid {
+		return Loan{}, apperr.New("loan_amount_below_paid",
+			"the amount cannot be less than ৳"+takaString(paid)+" already repaid")
+	}
+	if in.Direction != currentDirection && paid > 0 {
+		return Loan{}, apperr.New("loan_direction_locked",
+			"the type cannot change after a repayment has been recorded")
+	}
+
+	personID, err := resolvePerson(ctx, tx, in.PersonID, in.PersonName, in.Phone)
+	if err != nil {
+		return Loan{}, err
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	if _, err := tx.ExecContext(ctx, `UPDATE loans SET
+		person_id = ?, direction = ?, principal = ?, date = ?, account_id = ?,
+		due_date = ?, note = ?, updated_at = ?
+		WHERE id = ?`,
+		personID, in.Direction, in.Principal, in.Date, in.AccountID,
+		nullIfEmpty(in.DueDate), nullIfEmpty(in.Note), now, id); err != nil {
+		return Loan{}, err
+	}
+
+	kind := "loan_out"
+	if in.Direction == "payable" {
+		kind = "loan_in"
+	}
+	var principalTx string
+	err = tx.QueryRowContext(ctx, `SELECT id FROM transactions
+		WHERE loan_id = ? AND kind IN ('loan_out','loan_in') AND deleted_at IS NULL
+		ORDER BY created_at LIMIT 1`, id).Scan(&principalTx)
+	switch {
+	case err == sql.ErrNoRows:
+		// A loan imported from outside Daystack may not have an opening entry.
+		principalTx = uuid.NewString()
+		if _, err := tx.ExecContext(ctx, `INSERT INTO transactions
+			(id, kind, amount, date, account_id, person_id, loan_id, note, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			principalTx, kind, in.Principal, in.Date, in.AccountID, personID, id,
+			nullIfEmpty(in.Note), now, now); err != nil {
+			return Loan{}, err
+		}
+	case err != nil:
+		return Loan{}, err
+	default:
+		if _, err := tx.ExecContext(ctx, `UPDATE transactions SET
+			kind = ?, amount = ?, date = ?, account_id = ?, person_id = ?, note = ?, updated_at = ?
+			WHERE id = ?`,
+			kind, in.Principal, in.Date, in.AccountID, personID, nullIfEmpty(in.Note), now,
+			principalTx); err != nil {
+			return Loan{}, err
+		}
+	}
+
+	// Keep every repayment row pointing at the same person as the loan.
+	if _, err := tx.ExecContext(ctx, `UPDATE transactions SET person_id = ?, updated_at = ?
+		WHERE loan_id = ? AND id <> ? AND deleted_at IS NULL`, personID, now, id, principalTx); err != nil {
+		return Loan{}, err
+	}
+
+	status := "active"
+	if written.Valid && written.String != "" {
+		status = "written_off"
+	} else {
+		switch {
+		case paid >= in.Principal:
+			status = "repaid"
+		case in.DueDate != "" && in.DueDate < ledger.Today():
+			status = "overdue"
+		case paid > 0:
+			status = "partial"
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE loans SET status = ?, updated_at = ? WHERE id = ?`,
+		status, now, id); err != nil {
+		return Loan{}, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return Loan{}, err
+	}
+	return s.GetLoan(ctx, id)
+}
+
+func takaString(poisha int64) string {
+	if poisha%100 == 0 {
+		return strconv.FormatInt(poisha/100, 10)
+	}
+	return fmt.Sprintf("%d.%02d", poisha/100, poisha%100)
+}
+
+func validateLoanInput(in Input) error {
+	if in.Direction != "receivable" && in.Direction != "payable" {
+		return apperr.New("loan_direction_invalid", "loan direction must be receivable or payable")
+	}
+	if in.Principal <= 0 {
+		return apperr.New("loan_amount_invalid", "loan amount must be positive")
+	}
+	if _, err := time.Parse("2006-01-02", in.Date); err != nil {
+		return apperr.New("loan_date_invalid", "date must be YYYY-MM-DD")
+	}
+	if in.DueDate != "" {
+		if _, err := time.Parse("2006-01-02", in.DueDate); err != nil {
+			return apperr.New("loan_due_date_invalid", "due date must be YYYY-MM-DD")
+		}
+	}
+	if strings.TrimSpace(in.AccountID) == "" {
+		return apperr.New("account_required", "account is required")
+	}
+	return nil
 }
 
 // AddPayment records one repayment instalment and its ledger entry atomically.
