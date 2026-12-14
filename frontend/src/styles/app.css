@@ -215,6 +215,18 @@
   overflow: hidden;
 }
 
+.tab-host {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tab-host.is-hidden {
+  display: none;
+}
+
 .scroll-page {
   flex: 1;
   min-height: 0;
@@ -2258,6 +2270,17 @@ textarea.text-input {
   color: var(--expense);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.terminal-host {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.terminal-host.is-hidden {
+  display: none;
 }
 
 .terminal {

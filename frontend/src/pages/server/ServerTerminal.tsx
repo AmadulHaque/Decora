@@ -29,7 +29,7 @@ function makeTab(): Tab {
   };
 }
 
-export default function ServerTerminal(props: { server?: ServerRecord }) {
+export default function ServerTerminal(props: { server?: ServerRecord; active?: boolean }) {
   const [tabs, setTabs] = useState<Tab[]>(() => [makeTab()]);
   const [activeId, setActiveId] = useState<string>(() => tabs[0].id);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -216,7 +216,7 @@ export default function ServerTerminal(props: { server?: ServerRecord }) {
                 else panes.current.delete(tab.id);
               }}
               serverId={serverId}
-              active={tab.id === activeId}
+              active={tab.id === activeId && (props.active ?? true)}
               onTitle={(label, meta) => updateTitle(tab.id, label, meta)}
               onStatus={(status, message) => updateStatus(tab.id, status, message)}
               onSelectionChange={(selected) => {
