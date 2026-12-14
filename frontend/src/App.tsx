@@ -22,6 +22,7 @@ import {
 import TabBar, { type NewTabItem } from "./components/TabBar";
 import SettingsModal, { type SettingsSection } from "./components/SettingsModal";
 import TransactionForm from "./components/TransactionForm";
+import VoicePanel from "./components/VoicePanel";
 import { Modal } from "./components/ui";
 import ToastHost from "./components/ToastHost";
 import RecoveryOverlay from "./components/RecoveryOverlay";
@@ -66,6 +67,7 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
   const [confirmQuitOpen, setConfirmQuitOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
 
   const [servers, setServers] = useState<ServerRecord[]>([]);
   const [databases, setDatabases] = useState<DatabaseRecord[]>([]);
@@ -201,6 +203,18 @@ export default function App() {
 
   useEffect(() => onConfirmQuit(() => setConfirmQuitOpen(true)), []);
 
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const combo =
+        (event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "v";
+      if (!combo) return;
+      event.preventDefault();
+      setVoiceOpen((open) => !open);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const bump = useCallback(() => setRefreshKey((k) => k + 1), []);
 
   const openNewTransaction = useCallback((kind: TransactionKind) => {
@@ -228,6 +242,7 @@ export default function App() {
     setEditingTx(null);
     setSettingsOpen(false);
     setConfirmQuitOpen(false);
+    setVoiceOpen(false);
   }, []);
 
   const changeSetting = useCallback(async (key: string, value: string) => {
@@ -414,6 +429,7 @@ export default function App() {
         onSettings={() => openSettings("general")}
         onUpdates={() => openSettings("updates")}
         onUpgrade={() => openSettings("services")}
+        onVoice={() => setVoiceOpen(true)}
         sidebarCollapsed={sidebarCollapsed}
         onToggleSidebar={() => setSidebarCollapsed((value) => !value)}
       />
@@ -497,6 +513,16 @@ export default function App() {
           onChange={changeSetting}
           onThemeChange={changeTheme}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {voiceOpen && (
+        <VoicePanel
+          onClose={() => setVoiceOpen(false)}
+          onOpenSettings={() => {
+            setVoiceOpen(false);
+            openSettings("voice");
+          }}
         />
       )}
 
