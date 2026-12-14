@@ -7,6 +7,7 @@ import type {
   Category,
   Transaction,
   TransactionKind,
+  TransactionPreset,
 } from "../lib/types";
 import type { I18n } from "../i18n";
 import { EmptyState, Icon, Money, SkeletonRows } from "../components/ui";
@@ -33,6 +34,8 @@ export default function Transactions(props: {
   i18n: I18n;
   refreshKey: number;
   accountId?: string;
+  preset?: TransactionPreset;
+  onPresetConsumed?: () => void;
   onClearAccount: () => void;
   onNew: () => void;
   onEdit: (tx: Transaction) => void;
@@ -85,6 +88,19 @@ export default function Transactions(props: {
   useEffect(() => {
     setAccountId(props.accountId ?? "");
   }, [props.accountId]);
+
+  useEffect(() => {
+    if (!props.preset) return;
+    setFrom(props.preset.from ?? "");
+    setTo(props.preset.to ?? "");
+    setCategoryId(props.preset.categoryId ?? "");
+    setKind(props.preset.kind ?? "");
+    setAccountId(props.preset.accountId ?? "");
+    setSearchInput("");
+    setSearch("");
+    props.onPresetConsumed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.preset?.nonce]);
 
   const categoriesByID = useMemo(() => {
     const map: Record<string, Category> = {};

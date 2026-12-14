@@ -655,6 +655,66 @@ function mockBackend({ theme, brandName }) {
       };
     },
     GetCashFlow: async () => cashflow,
+    FinanceToday: async () => now,
+    FinanceDashboard: async (q) => {
+      const period = q?.period || "month";
+      const month = q?.month || now.slice(0, 7);
+      const [year, monthNumber] = month.split("-").map(Number);
+      const lastDay = new Date(year, monthNumber, 0).getDate();
+      const from = period === "today" ? now : period === "month" ? `${month}-01` : "";
+      let to = period === "today" ? now : period === "month" ? `${month}-${String(lastDay).padStart(2, "0")}` : "";
+      if (period === "month" && month === now.slice(0, 7)) to = now;
+      const inRange = (date) => (!from || date >= from) && (!to || date <= to);
+      const live = transactions.filter((item) => !item.deletedAt && inRange(item.date));
+      const sum = (list) => list.reduce((total, item) => total + item.amount, 0);
+      const income = sum(live.filter((item) => item.kind === "income"));
+      const expense = sum(live.filter((item) => item.kind === "expense"));
+      const expenseByCategory = {};
+      for (const item of live) {
+        if (item.kind !== "expense") continue;
+        const key = item.categoryId || "";
+        expenseByCategory[key] = (expenseByCategory[key] || 0) + item.amount;
+      }
+      const active = accounts.filter((account) => !account.isArchived);
+      const accountRows = active.map((account) => ({
+        id: account.id,
+        name: account.name,
+        type: account.type,
+        balance: account.balance,
+        income: sum(live.filter((item) => item.accountId === account.id && item.kind === "income")),
+        expense: sum(live.filter((item) => item.accountId === account.id && item.kind === "expense")),
+      }));
+      const openLoans = loans.filter((loan) => loan.status !== "written_off" && loan.remaining > 0);
+      const label =
+        period === "today"
+          ? "Today"
+          : period === "all"
+            ? "All time"
+            : new Date(`${month}-01T00:00:00`).toLocaleDateString("en-US", {
+                month: "long",
+                year: "numeric",
+              });
+      return {
+        period,
+        label,
+        from,
+        to,
+        income,
+        expense,
+        savings: income - expense,
+        totalBalance: active.reduce((total, account) => total + account.balance, 0),
+        accountCount: accountRows.length,
+        accounts: accountRows,
+        expenseByCategory,
+        receivable: openLoans
+          .filter((loan) => loan.direction === "receivable")
+          .reduce((total, loan) => total + loan.remaining, 0),
+        payable: openLoans
+          .filter((loan) => loan.direction === "payable")
+          .reduce((total, loan) => total + loan.remaining, 0),
+        overdueCount: openLoans.filter((loan) => loan.dueDate && loan.dueDate < now).length,
+      };
+    },
     GetBudgets: async () => budgets.filter((b) => b.isActive !== false),
     CreateBudget: async (input) => ({
       ...budgets[0],
@@ -958,6 +1018,21 @@ function mockBackend({ theme, brandName }) {
         updatedAt: now,
       });
       return loan;
+    },
+    UpdateLoan: async (id, input) => {
+      const loan = loans.find((entry) => entry.id === id);
+      if (!loan) return null;
+      Object.assign(loan, {
+        personId: input.personId || loan.personId,
+        direction: input.direction,
+        principal: input.principal,
+        remaining: Math.max(0, input.principal - loan.paid),
+        date: input.date,
+        accountId: input.accountId,
+        dueDate: input.dueDate,
+        note: input.note,
+      });
+      return { ...loan };
     },
     AddLoanPayment: async (input) => {
       const loan = loans.find((l) => l.id === input.loanId);
@@ -2413,6 +2488,31 @@ async function run(theme) {
   await page.waitForTimeout(400);
   await shot(page, `finance-dashboard-${theme}`);
 
+  const dashboardToolbar = page.locator(".dashboard-toolbar");
+  await dashboardToolbar.getByRole("button", { name: "Today", exact: true }).click();
+  await page.waitForTimeout(350);
+  await shot(page, `finance-dashboard-today-${theme}`);
+  await dashboardToolbar.getByRole("button", { name: "All time", exact: true }).click();
+  await page.waitForTimeout(350);
+  await shot(page, `finance-dashboard-all-${theme}`);
+  await page.locator(".dashboard-month").fill("2026-11");
+  await page.waitForTimeout(350);
+  await shot(page, `finance-dashboard-month-${theme}`);
+  await dashboardToolbar.getByRole("button", { name: "This month", exact: true }).click();
+  await page.waitForTimeout(350);
+  const overviewRows = page
+    .locator(".card")
+    .filter({ hasText: "Account overview" })
+    .locator(".data-table tbody tr");
+  if ((await overviewRows.count()) < 2) {
+    throw new Error("account overview did not render the accounts");
+  }
+  await page.locator(".category-row").first().click();
+  await page.waitForTimeout(300);
+  await shot(page, `finance-dashboard-drilldown-${theme}`);
+  await page.locator(".finance-sidebar").getByRole("button", { name: "Dashboard" }).click();
+  await page.waitForTimeout(300);
+
   await page.locator(".dashboard-search").click();
   await page.waitForTimeout(200);
   await page.locator(".palette input").fill("ban");
@@ -2431,7 +2531,6 @@ async function run(theme) {
     ["Bills", "finance-bills"],
     ["Goals", "finance-goals"],
     ["Reports", "finance-reports"],
-    ["Tasks", "finance-tasks"],
   ]) {
     await page.locator(".finance-sidebar").getByRole("button", { name: label }).click();
     await page.waitForTimeout(350);
@@ -2576,6 +2675,15 @@ async function run(theme) {
       await shot(page, `loan-repay-${theme}`);
       await page.keyboard.press("Escape");
       await page.waitForTimeout(300);
+      await page.locator(".loan-card").first().getByRole("button", { name: "Edit", exact: true }).click();
+      await page.waitForTimeout(250);
+      await shot(page, `loan-edit-${theme}`);
+      await page.locator('[role="dialog"]').getByLabel(/Note/).fill("Edited note");
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(200);
+      await shot(page, `loan-edit-discard-${theme}`);
+      await page.getByRole("button", { name: "Discard", exact: true }).click();
+      await page.waitForTimeout(250);
     }
 
     if (label === "Budgets") {

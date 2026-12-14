@@ -23,7 +23,6 @@ const ROUTES: { route: FinanceRoute; label: string; icon: string }[] = [
   { route: "loans", label: "Given & taken", icon: "users" },
   { route: "budgets", label: "Budgets", icon: "chart" },
   { route: "reports", label: "Reports", icon: "chart" },
-  { route: "tasks", label: "Tasks", icon: "check" },
 ];
 
 export default function CommandPalette(props: {
