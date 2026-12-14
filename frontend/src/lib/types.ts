@@ -680,6 +680,106 @@ export interface WebServerAddSiteInput {
   target: string;
 }
 
+/* ---------------- Docker ---------------- */
+
+export interface DockerContainer {
+  id: string;
+  name: string;
+  image: string;
+  state: string;
+  status: string;
+  ports: string;
+  createdAt: string;
+}
+
+export interface DockerImage {
+  id: string;
+  repository: string;
+  tag: string;
+  size: string;
+  created: string;
+}
+
+export interface DockerVolume {
+  name: string;
+  driver: string;
+  mountpoint: string;
+}
+
+export interface DockerNetwork {
+  id: string;
+  name: string;
+  driver: string;
+  scope: string;
+}
+
+export interface DockerStatus {
+  installed: boolean;
+  version: string;
+  active: boolean;
+  containers: DockerContainer[];
+  images: DockerImage[];
+  volumes: DockerVolume[];
+  networks: DockerNetwork[];
+}
+
+export interface DockerActionInput {
+  action: string;
+  id?: string;
+  image?: string;
+  name?: string;
+  ports?: string;
+  env?: string;
+  command?: string;
+  restart?: string;
+}
+
+/* ---------------- Firewall ---------------- */
+
+export interface FirewallRule {
+  index: number;
+  to: string;
+  action: string;
+  from: string;
+  comment: string;
+  direction: string;
+  proto: string;
+  port: string;
+  v6: boolean;
+}
+
+export interface FirewallBackend {
+  name: string;
+  label: string;
+  installed: boolean;
+  active: boolean;
+  defaultIncoming: string;
+  defaultOutgoing: string;
+  defaultRouted: string;
+  logging: string;
+  rules: FirewallRule[];
+}
+
+export interface FirewallStatus {
+  backend: string;
+  ufw: FirewallBackend;
+  iptables: FirewallBackend;
+}
+
+export interface FirewallActionInput {
+  action: string;
+  index?: number;
+  rule?: string;
+  direction?: string;
+  port?: string;
+  protocol?: string;
+  from?: string;
+  comment?: string;
+  incoming?: string;
+  outgoing?: string;
+  routed?: string;
+}
+
 /* ---------------- System databases ---------------- */
 
 export interface SystemActionResult {

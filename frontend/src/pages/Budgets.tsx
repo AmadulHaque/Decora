@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { I18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { formatDate, parseAmount } from "../lib/money";
 import { toast } from "../lib/toast";
 import type { BudgetProgress, Category } from "../lib/types";
+import { useCachedQuery } from "../lib/cache";
 import {
   EmptyState,
   Icon,
@@ -16,6 +17,9 @@ import {
   useAnimatedClose,
 } from "../components/ui";
 import ConfirmDialog from "../components/ConfirmDialog";
+
+const EMPTY_BUDGETS: BudgetProgress[] = [];
+const EMPTY_CATEGORIES: Category[] = [];
 
 const PERIODS = [
   { value: "monthly", key: "budgets.period.monthly" },
@@ -36,10 +40,18 @@ export default function Budgets(props: {
   onChanged: () => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
-  const [budgets, setBudgets] = useState<BudgetProgress[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const query = useCachedQuery(
+    "finance:budgets",
+    async () => {
+      const [list, cats] = await Promise.all([api.getBudgets(), api.getCategories("expense")]);
+      return { budgets: list, categories: cats };
+    },
+    props.refreshKey,
+  );
+  const budgets = query.data?.budgets ?? EMPTY_BUDGETS;
+  const categories = query.data?.categories ?? EMPTY_CATEGORIES;
+  const loading = query.loading;
+  const error = query.error;
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<BudgetProgress | undefined>();
   const [pendingDelete, setPendingDelete] = useState<BudgetProgress | null>(null);
@@ -54,29 +66,11 @@ export default function Budgets(props: {
     setFormOpen(true);
   }
 
-  useEffect(() => {
-    let alive = true;
-    Promise.all([api.getBudgets(), api.getCategories("expense")])
-      .then(([list, cats]) => {
-        if (!alive) return;
-        setBudgets(list);
-        setCategories(cats);
-        setError("");
-      })
-      .catch((e) => {
-        if (alive) setError(errorMessage(e));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [props.refreshKey]);
-
   async function remove(budget: BudgetProgress) {
     await api.deleteBudget(budget.id);
-    setBudgets((prev) => prev.filter((b) => b.id !== budget.id));
+    query.setData((prev) =>
+      prev ? { ...prev, budgets: prev.budgets.filter((b) => b.id !== budget.id) } : prev,
+    );
     props.onChanged();
     toast(t("budgets.deleted"), {
       action: {

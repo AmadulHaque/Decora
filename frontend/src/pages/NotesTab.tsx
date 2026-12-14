@@ -7,6 +7,7 @@ import type { Note, NoteMeta } from "../lib/types";
 import { EmptyState, Icon, Spinner } from "../components/ui";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { toast } from "../lib/toast";
+import { clearCache, readCache, useCachedQuery, writeCache } from "../lib/cache";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -23,47 +24,57 @@ export default function NotesTab(props: {
   const [dirty, setDirty] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [preview, setPreview] = useState(false);
-  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
+  const loadedIdRef = useRef("");
+
+  const noteKey = props.selectedId ? `notes:note:${props.selectedId}` : "";
+  const loadedNote = useCachedQuery<Note>(
+    noteKey,
+    () => api.getNote(props.selectedId as string),
+    0,
+    Boolean(props.selectedId),
+  );
+  const error = actionError || loadedNote.error;
 
   useEffect(() => {
     if (!props.selectedId) {
+      loadedIdRef.current = "";
       setNote(null);
       setDirty(false);
+      setSaveState("idle");
+      setActionError("");
       return;
     }
-    let cancelled = false;
-    api
-      .getNote(props.selectedId)
-      .then((next) => {
-        if (cancelled) return;
-        setNote(next);
-        setDirty(false);
-        setSaveState("idle");
-        setError("");
-      })
-      .catch((e) => {
-        if (!cancelled) setError(errorMessage(e));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [props.selectedId]);
+    if (loadedIdRef.current === props.selectedId) return;
+    loadedIdRef.current = props.selectedId;
+    setNote(readCache<Note>(noteKey) ?? null);
+    setDirty(false);
+    setSaveState("idle");
+    setActionError("");
+  }, [props.selectedId, noteKey]);
+
+  useEffect(() => {
+    const next = loadedNote.data;
+    if (!next || dirty) return;
+    setNote(next);
+  }, [loadedNote.data, dirty]);
 
   const saveNow = useCallback(async () => {
     if (!note || !dirty) return;
     setSaveState("saving");
-    setError("");
+    setActionError("");
     try {
       const updated = await api.updateNote(note.id, note.title, note.content, note.icon ?? "");
+      writeCache(`notes:note:${note.id}`, updated);
       setNote((current) => (current ? { ...current, ...updated } : updated));
       setDirty(false);
       setSaveState("saved");
       props.onDataChanged();
     } catch (e) {
       setSaveState("error");
-      setError(errorMessage(e));
+      setActionError(errorMessage(e));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note, dirty]);
@@ -107,13 +118,14 @@ export default function NotesTab(props: {
       props.onDataChanged();
       props.onSelect(created.id);
     } catch (e) {
-      setError(errorMessage(e));
+      setActionError(errorMessage(e));
     }
   }
 
   async function deleteNote() {
     if (!note) return;
     await api.deleteNote(note.id);
+    clearCache(`notes:note:${note.id}`);
     toast(`Deleted “${note.title || "Untitled"}”`);
     props.onDataChanged();
     props.onSelect("");

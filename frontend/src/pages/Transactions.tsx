@@ -12,6 +12,11 @@ import type { I18n } from "../i18n";
 import { EmptyState, Icon, Money, SkeletonRows } from "../components/ui";
 import { TxRow } from "../components/TransactionRow";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { useCachedQuery } from "../lib/cache";
+
+const EMPTY_TRANSACTIONS: Transaction[] = [];
+const EMPTY_ACCOUNTS: AccountView[] = [];
+const EMPTY_CATEGORIES: Category[] = [];
 
 const KINDS: TransactionKind[] = [
   "income",
@@ -43,12 +48,34 @@ export default function Transactions(props: {
   const [categoryId, setCategoryId] = useState("");
   const [kind, setKind] = useState<TransactionKind | "">("");
   const [accountId, setAccountId] = useState(props.accountId ?? "");
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [accounts, setAccounts] = useState<AccountView[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
   const [pendingDelete, setPendingDelete] = useState<Transaction | null>(null);
+
+  const filtersKey = [from, to, accountId, categoryId, kind, search].join("\u0000");
+  const query = useCachedQuery(
+    `finance:transactions:${filtersKey}`,
+    async () => {
+      const [txs, accs, cats] = await Promise.all([
+        api.getTransactions({
+          from: from || undefined,
+          to: to || undefined,
+          accountId: accountId || undefined,
+          categoryId: categoryId || undefined,
+          kinds: kind ? [kind] : undefined,
+          search: search || undefined,
+          limit: 500,
+        }),
+        api.getAccountViews(false),
+        api.getCategories(""),
+      ]);
+      return { transactions: txs, accounts: accs, categories: cats };
+    },
+    props.refreshKey,
+  );
+  const transactions = query.data?.transactions ?? EMPTY_TRANSACTIONS;
+  const accounts = query.data?.accounts ?? EMPTY_ACCOUNTS;
+  const categories = query.data?.categories ?? EMPTY_CATEGORIES;
+  const error = query.error;
+  const loading = query.loading;
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(searchInput.trim()), 220);
@@ -58,39 +85,6 @@ export default function Transactions(props: {
   useEffect(() => {
     setAccountId(props.accountId ?? "");
   }, [props.accountId]);
-
-  useEffect(() => {
-    let alive = true;
-    Promise.all([
-      api.getTransactions({
-        from: from || undefined,
-        to: to || undefined,
-        accountId: accountId || undefined,
-        categoryId: categoryId || undefined,
-        kinds: kind ? [kind] : undefined,
-        search: search || undefined,
-        limit: 500,
-      }),
-      api.getAccountViews(false),
-      api.getCategories(""),
-    ])
-      .then(([txs, accs, cats]) => {
-        if (!alive) return;
-        setTransactions(txs);
-        setAccounts(accs);
-        setCategories(cats);
-        setError("");
-      })
-      .catch((e) => {
-        if (alive) setError(errorMessage(e));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [from, to, search, categoryId, kind, accountId, props.refreshKey]);
 
   const categoriesByID = useMemo(() => {
     const map: Record<string, Category> = {};
@@ -146,7 +140,14 @@ export default function Transactions(props: {
 
   async function remove(tx: Transaction) {
     await api.deleteTransaction(tx.id);
-    setTransactions((prev) => prev.filter((item) => item.id !== tx.id));
+    query.setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            transactions: prev.transactions.filter((item) => item.id !== tx.id),
+          }
+        : prev,
+    );
     props.onChanged();
     toast(t("transactions.deleted"), {
       action: {

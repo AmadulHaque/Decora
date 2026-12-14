@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { I18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { formatDate } from "../lib/money";
@@ -12,6 +12,7 @@ import type {
 } from "../lib/types";
 import { Icon, Money } from "../components/ui";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { useCachedQuery } from "../lib/cache";
 import { SERVICE_META, type ServiceId } from "../lib/services";
 import { toast } from "../lib/toast";
 import ServerForm from "../components/ServerForm";
@@ -55,8 +56,14 @@ export default function Home(props: {
   onOpenSettings: () => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [error, setError] = useState("");
+  const dashboard = useCachedQuery<DashboardData>(
+    "home:dashboard",
+    () => api.getDashboard(),
+    props.refreshKey,
+  );
+  const data = dashboard.data ?? null;
+  const [actionError, setActionError] = useState("");
+  const error = actionError || dashboard.error;
   const [serverFilter, setServerFilter] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
@@ -144,16 +151,6 @@ export default function Home(props: {
     }
   }
 
-  useEffect(() => {
-    api
-      .getDashboard()
-      .then((d) => {
-        setData(d);
-        setError("");
-      })
-      .catch((e) => setError(errorMessage(e)));
-  }, [props.refreshKey]);
-
   const groups = useMemo(() => {
     const q = serverFilter.trim().toLowerCase();
     const filtered = visibleServers.filter((s) =>
@@ -207,7 +204,7 @@ export default function Home(props: {
       await api.reorderServers(order.map((s) => s.id));
       props.onDataChanged();
     } catch (e) {
-      setError(errorMessage(e));
+      setActionError(errorMessage(e));
     }
   }
 
@@ -221,7 +218,7 @@ export default function Home(props: {
       await api.updateServer(dragged.id, serverInput(dragged, group));
       props.onDataChanged();
     } catch (e) {
-      setError(errorMessage(e));
+      setActionError(errorMessage(e));
     }
   }
 
@@ -245,7 +242,7 @@ export default function Home(props: {
       props.onDataChanged();
       props.onOpenNotes(note.id);
     } catch (e) {
-      setError(errorMessage(e));
+      setActionError(errorMessage(e));
     }
   }
 
@@ -277,9 +274,9 @@ export default function Home(props: {
         added++;
       }
       props.onDataChanged();
-      if (added === 0) setError("No servers found in that file.");
+      if (added === 0) setActionError("No servers found in that file.");
     } catch (e) {
-      setError(errorMessage(e));
+      setActionError(errorMessage(e));
     } finally {
       if (importRef.current) importRef.current.value = "";
     }

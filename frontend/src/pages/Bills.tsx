@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { I18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { formatDate, parseAmount, todayISO } from "../lib/money";
 import { toast } from "../lib/toast";
 import type { AccountView, Bill, BillRecurrence, Category } from "../lib/types";
+import { useCachedQuery } from "../lib/cache";
 import {
   EmptyState,
   Icon,
@@ -19,6 +20,10 @@ import ConfirmDialog from "../components/ConfirmDialog";
 function fill(template: string, count: number): string {
   return template.replace("{count}", String(count));
 }
+
+const EMPTY_BILLS: Bill[] = [];
+const EMPTY_ACCOUNTS: AccountView[] = [];
+const EMPTY_CATEGORIES: Category[] = [];
 
 const RECURRENCES: { value: BillRecurrence; key: string }[] = [
   { value: "monthly", key: "bills.recurrence.monthly" },
@@ -45,36 +50,27 @@ export default function Bills(props: {
   onChanged: () => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
-  const [bills, setBills] = useState<Bill[]>([]);
-  const [accounts, setAccounts] = useState<AccountView[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const query = useCachedQuery(
+    "finance:bills",
+    async () => {
+      const [billList, accountList, categoryList] = await Promise.all([
+        api.getBills(),
+        api.getAccountViews(false),
+        api.getCategories("expense"),
+      ]);
+      return { bills: billList, accounts: accountList, categories: categoryList };
+    },
+    props.refreshKey,
+  );
+  const bills = query.data?.bills ?? EMPTY_BILLS;
+  const accounts = query.data?.accounts ?? EMPTY_ACCOUNTS;
+  const categories = query.data?.categories ?? EMPTY_CATEGORIES;
+  const loading = query.loading;
+  const error = query.error;
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Bill | undefined>();
   const [pendingDelete, setPendingDelete] = useState<Bill | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    Promise.all([api.getBills(), api.getAccountViews(false), api.getCategories("expense")])
-      .then(([billList, accountList, categoryList]) => {
-        if (!alive) return;
-        setBills(billList);
-        setAccounts(accountList);
-        setCategories(categoryList);
-        setError("");
-      })
-      .catch((e) => {
-        if (alive) setError(errorMessage(e));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [props.refreshKey]);
 
   const counts = useMemo(() => {
     const out = { overdue: 0, due_soon: 0, upcoming: 0, paid: 0 };
@@ -96,7 +92,14 @@ export default function Bills(props: {
     setPayingId(bill.id);
     try {
       const updated = await api.payBill(bill.id);
-      setBills((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      query.setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              bills: prev.bills.map((item) => (item.id === updated.id ? updated : item)),
+            }
+          : prev,
+      );
       toast(t("bills.paidToast"));
       props.onChanged();
     } catch (e) {
@@ -108,7 +111,9 @@ export default function Bills(props: {
 
   async function remove(bill: Bill) {
     await api.deleteBill(bill.id);
-    setBills((prev) => prev.filter((item) => item.id !== bill.id));
+    query.setData((prev) =>
+      prev ? { ...prev, bills: prev.bills.filter((item) => item.id !== bill.id) } : prev,
+    );
     toast(t("bills.deleted"));
     props.onChanged();
   }

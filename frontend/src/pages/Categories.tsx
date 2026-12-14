@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { FormEvent } from "react";
 import type { I18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import type { Category, CategoryKind } from "../lib/types";
+import { useCachedQuery } from "../lib/cache";
 import { toast } from "../lib/toast";
 import {
   EmptyState,
@@ -13,6 +14,8 @@ import {
   useAnimatedClose,
 } from "../components/ui";
 import ConfirmDialog from "../components/ConfirmDialog";
+
+const EMPTY_CATEGORIES: Category[] = [];
 
 const KINDS: CategoryKind[] = ["expense", "income", "transfer"];
 const COLORS = ["#64748b", "#16a34a", "#0284c7", "#7c3aed", "#ea580c", "#ca8a04", "#db2777"];
@@ -27,33 +30,17 @@ export default function Categories(props: {
   onChanged: () => void;
 }) {
   const { t } = props.i18n;
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const query = useCachedQuery<Category[]>(
+    "finance:categories",
+    () => api.getCategories(""),
+    props.refreshKey,
+  );
+  const categories = query.data ?? EMPTY_CATEGORIES;
+  const loading = query.loading;
+  const error = query.error;
   const [filter, setFilter] = useState<"all" | CategoryKind>("all");
   const [formOpen, setFormOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Category | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    api
-      .getCategories("")
-      .then((list) => {
-        if (!alive) return;
-        setCategories(list);
-        setError("");
-      })
-      .catch((e) => {
-        if (alive) setError(errorMessage(e));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [props.refreshKey]);
 
   const visible = categories.filter((category) => filter === "all" || category.kind === filter);
   const groups = (filter === "all" ? KINDS : [filter]).filter((kind) =>
@@ -62,7 +49,7 @@ export default function Categories(props: {
 
   async function remove(category: Category) {
     await api.deleteCategory(category.id);
-    setCategories((prev) => prev.filter((item) => item.id !== category.id));
+    query.setData((prev) => (prev ?? []).filter((item) => item.id !== category.id));
     toast(t("categories.deleted"));
     props.onChanged();
   }

@@ -4,6 +4,7 @@ import { toast } from "../../lib/toast";
 import type { CronJob, CronJobInput, CronStatus } from "../../lib/types";
 import { EmptyState, Icon, Modal, Spinner } from "../../components/ui";
 import ConfirmDialog from "../../components/ConfirmDialog";
+import { useCachedQuery } from "../../lib/cache";
 
 const PRESETS: { label: string; schedule: string }[] = [
   { label: "Every minute", schedule: "* * * * *" },
@@ -18,9 +19,6 @@ const PRESETS: { label: string; schedule: string }[] = [
 export default function ServerCron(props: { serverId: string; reloadKey?: number }) {
   const [tab, setTab] = useState<"user" | "system">("user");
   const [user, setUser] = useState("root");
-  const [status, setStatus] = useState<CronStatus | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [addOpen, setAddOpen] = useState(false);
   const [variableOpen, setVariableOpen] = useState(false);
@@ -28,21 +26,15 @@ export default function ServerCron(props: { serverId: string; reloadKey?: number
   const [logsOpen, setLogsOpen] = useState(false);
   const [removeJob, setRemoveJob] = useState<CronJob | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      setStatus(await api.cronStatus(props.serverId, user));
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [props.serverId, user]);
-
-  useEffect(() => {
-    void load();
-  }, [load, props.reloadKey]);
+  const query = useCachedQuery<CronStatus>(
+    `server:${props.serverId}:cron:${user}`,
+    () => api.cronStatus(props.serverId, user),
+    props.reloadKey ?? 0,
+  );
+  const status = query.data ?? null;
+  const loading = query.loading;
+  const error = query.error;
+  const load = query.revalidate;
 
   const users = status?.users ?? ["root"];
   const ready = status?.user === user;

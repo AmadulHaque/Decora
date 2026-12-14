@@ -14,7 +14,11 @@ import type {
   DatabaseInput,
   DatabaseInfo,
   DatabaseRecord,
+  DockerActionInput,
+  DockerStatus,
   FileEntry,
+  FirewallActionInput,
+  FirewallStatus,
   Goal,
   GoalContributionInput,
   GoalInput,
@@ -122,6 +126,7 @@ const WRITE_METHODS = new Set([
   "DeleteServer",
   "ReorderServers",
   "ResetHostKey",
+  "FirewallAction",
   "ServerWriteFile",
   "QuickAction",
   "CreateDatabase",
@@ -249,6 +254,14 @@ export const api = {
     call<QuickActionsStatus>("QuickActionsStatus", serverId),
   quickAction: (serverId: string, action: string, params: Record<string, string> = {}) =>
     call<QuickActionResult>("QuickAction", serverId, action, params),
+  dockerStatus: (serverId: string) =>
+    call<DockerStatus>("DockerStatus", serverId),
+  dockerAction: (serverId: string, input: DockerActionInput) =>
+    call<SystemActionResult>("DockerAction", serverId, input),
+  firewallStatus: (serverId: string) =>
+    call<FirewallStatus>("FirewallStatus", serverId),
+  firewallAction: (serverId: string, input: FirewallActionInput) =>
+    call<SystemActionResult>("FirewallAction", serverId, input),
   webServerStatus: (serverId: string) =>
     call<WebServerStatus>("WebServerStatus", serverId),
   webServerAction: (serverId: string, action: string, name: string) =>

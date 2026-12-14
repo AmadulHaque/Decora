@@ -7,6 +7,11 @@ import type { I18n } from "../i18n";
 import { EmptyState, Icon, Money, SkeletonRows } from "../components/ui";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { txSign } from "../components/TransactionRow";
+import { useCachedQuery } from "../lib/cache";
+
+const EMPTY_TRANSACTIONS: Transaction[] = [];
+const EMPTY_ACCOUNTS: AccountView[] = [];
+const EMPTY_CATEGORIES: Category[] = [];
 
 function fill(template: string, count: number): string {
   return template.replace("{count}", String(count));
@@ -18,40 +23,36 @@ export default function Trash(props: {
   onChanged: () => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [accounts, setAccounts] = useState<AccountView[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
+  const query = useCachedQuery(
+    "finance:trash",
+    async () => {
+      const [txs, accs, cats] = await Promise.all([
+        api.getTransactions({ trash: true, limit: 1000 }),
+        api.getAccountViews(true),
+        api.getCategories(""),
+      ]);
+      return { transactions: txs, accounts: accs, categories: cats };
+    },
+    props.refreshKey,
+  );
+  const transactions = query.data?.transactions ?? EMPTY_TRANSACTIONS;
+  const accounts = query.data?.accounts ?? EMPTY_ACCOUNTS;
+  const categories = query.data?.categories ?? EMPTY_CATEGORIES;
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const loading = query.loading;
+  const [actionError, setActionError] = useState("");
+  const error = actionError || query.error;
   const [purgeOpen, setPurgeOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    let alive = true;
-    Promise.all([
-      api.getTransactions({ trash: true, limit: 1000 }),
-      api.getAccountViews(true),
-      api.getCategories(""),
-    ])
-      .then(([txs, accs, cats]) => {
-        if (!alive) return;
-        setTransactions(txs);
-        setAccounts(accs);
-        setCategories(cats);
-        setSelected(new Set());
-        setError("");
-      })
-      .catch((e) => {
-        if (alive) setError(errorMessage(e));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [props.refreshKey]);
+    setSelected((prev) => {
+      if (prev.size === 0) return prev;
+      const ids = new Set(transactions.map((tx) => tx.id));
+      const next = new Set([...prev].filter((id) => ids.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [transactions]);
 
   const categoriesById = useMemo(() => {
     const map: Record<string, Category> = {};
@@ -88,15 +89,19 @@ export default function Trash(props: {
   async function restore(ids: string[]) {
     if (ids.length === 0) return;
     setBusy(true);
-    setError("");
+    setActionError("");
     try {
       await api.restoreTransactions(ids);
-      setTransactions((prev) => prev.filter((tx) => !ids.includes(tx.id)));
+      query.setData((prev) =>
+        prev
+          ? { ...prev, transactions: prev.transactions.filter((tx) => !ids.includes(tx.id)) }
+          : prev,
+      );
       setSelected(new Set());
       toast(fill(t("trash.restored"), ids.length));
       props.onChanged();
     } catch (e) {
-      setError(errorMessage(e));
+      setActionError(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -104,7 +109,11 @@ export default function Trash(props: {
 
   async function purge(ids: string[]) {
     await api.purgeTransactions(ids);
-    setTransactions((prev) => prev.filter((tx) => !ids.includes(tx.id)));
+    query.setData((prev) =>
+      prev
+        ? { ...prev, transactions: prev.transactions.filter((tx) => !ids.includes(tx.id)) }
+        : prev,
+    );
     setSelected(new Set());
     toast(fill(t("trash.purged"), ids.length));
     props.onChanged();

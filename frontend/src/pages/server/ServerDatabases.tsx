@@ -12,6 +12,7 @@ import type {
 } from "../../lib/types";
 import { EmptyState, Icon, Modal, Spinner } from "../../components/ui";
 import ConfirmDialog from "../../components/ConfirmDialog";
+import { useCachedQuery } from "../../lib/cache";
 
 const ENGINE_TABS = [
   { engine: "mysql", label: "MySQL / MariaDB" },
@@ -34,9 +35,6 @@ function rowMeta(parts: (string | undefined)[]): string {
 
 export default function ServerDatabases(props: { serverId: string; reloadKey?: number }) {
   const [engine, setEngine] = useState("postgresql");
-  const [status, setStatus] = useState<DatabasesStatus | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [showSystem, setShowSystem] = useState(false);
   const [createDb, setCreateDb] = useState(false);
@@ -53,21 +51,15 @@ export default function ServerDatabases(props: { serverId: string; reloadKey?: n
   const [removeUser, setRemoveUser] = useState<DatabaseUser | null>(null);
   const [uninstall, setUninstall] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      setStatus(await api.databasesStatus(props.serverId, engine));
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [props.serverId, engine]);
-
-  useEffect(() => {
-    void load();
-  }, [load, props.reloadKey]);
+  const query = useCachedQuery<DatabasesStatus>(
+    `server:${props.serverId}:databases:${engine}`,
+    () => api.databasesStatus(props.serverId, engine),
+    props.reloadKey ?? 0,
+  );
+  const status = query.data ?? null;
+  const loading = query.loading;
+  const error = query.error;
+  const load = query.revalidate;
 
   const engines = status?.engines ?? [];
   const current = engines.find((entry) => entry.engine === engine);

@@ -1,33 +1,20 @@
-import { useCallback, useEffect, useState } from "react";
-import { api, errorMessage } from "../../lib/api";
+import { api } from "../../lib/api";
 import type { ServerOverview } from "../../lib/types";
 import { Icon, Progress } from "../../components/ui";
+import { useCachedQuery } from "../../lib/cache";
 
 export default function ServerOverviewPanel(props: { serverId?: string }) {
-  const [overview, setOverview] = useState<ServerOverview | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const query = useCachedQuery<ServerOverview>(
+    `server:${props.serverId ?? "local"}:overview`,
+    () => (props.serverId ? api.serverOverview(props.serverId) : api.localOverview()),
+  );
+  const overview = query.data ?? null;
+  const load = query.refresh;
 
-  const load = useCallback(() => {
-    setLoading(true);
-    const request = props.serverId
-      ? api.serverOverview(props.serverId)
-      : api.localOverview();
-    request
-      .then((data) => {
-        setOverview(data);
-        setError("");
-      })
-      .catch((e) => setError(errorMessage(e)))
-      .finally(() => setLoading(false));
-  }, [props.serverId]);
-
-  useEffect(load, [load]);
-
-  if (error) {
+  if (query.error && !overview) {
     return (
       <div>
-        <div className="form-error">{error}</div>
+        <div className="form-error">{query.error}</div>
         <button className="btn secondary" style={{ marginTop: 12 }} onClick={load}>
           <Icon name="refresh" size={14} /> Retry
         </button>
@@ -35,7 +22,7 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
     );
   }
 
-  if (!overview || loading) {
+  if (!overview) {
     return <p className="loading-line">Connecting and reading system status…</p>;
   }
 

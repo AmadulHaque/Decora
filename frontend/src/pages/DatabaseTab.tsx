@@ -8,6 +8,7 @@ import type {
   TableInfo,
 } from "../lib/types";
 import { EmptyState, Icon, Modal, Spinner } from "../components/ui";
+import { readCache, writeCache } from "../lib/cache";
 
 type Mode = "data" | "sql" | "roles";
 
@@ -25,12 +26,14 @@ function endpoint(db: DatabaseRecord): string {
 
 export default function DatabaseTab(props: { database: DatabaseRecord }) {
   const db = props.database;
-  const [info, setInfo] = useState<DatabaseInfo | null>(null);
-  const [databases, setDatabases] = useState<string[]>([]);
-  const [schemas, setSchemas] = useState<string[]>([]);
-  const [database, setDatabase] = useState("");
-  const [schema, setSchema] = useState("");
-  const [tables, setTables] = useState<TableInfo[]>([]);
+  const infoKey = `database:info:${db.id}`;
+  const cachedInfo = readCache<DatabaseInfo>(infoKey);
+  const [info, setInfo] = useState<DatabaseInfo | null>(cachedInfo ?? null);
+  const [databases, setDatabases] = useState<string[]>(cachedInfo?.databases ?? []);
+  const [schemas, setSchemas] = useState<string[]>(cachedInfo?.schemas ?? []);
+  const [database, setDatabase] = useState(cachedInfo?.database ?? "");
+  const [schema, setSchema] = useState(cachedInfo?.schema ?? "");
+  const [tables, setTables] = useState<TableInfo[]>(cachedInfo?.tables ?? []);
   const [filter, setFilter] = useState("");
   const [selectedTable, setSelectedTable] = useState("");
   const [mode, setMode] = useState<Mode>("data");
@@ -39,17 +42,27 @@ export default function DatabaseTab(props: { database: DatabaseRecord }) {
   const [roles, setRoles] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cachedInfo);
   const [busy, setBusy] = useState(false);
   const [newTableOpen, setNewTableOpen] = useState(false);
   const importRef = useRef<HTMLInputElement | null>(null);
   const queryRef = useRef<HTMLTextAreaElement | null>(null);
 
   const connect = useCallback(async () => {
-    setLoading(true);
+    const cached = readCache<DatabaseInfo>(infoKey);
+    if (cached) {
+      setInfo(cached);
+      setDatabases(cached.databases);
+      setSchemas(cached.schemas);
+      setDatabase(cached.database);
+      setSchema(cached.schema);
+      setTables(cached.tables);
+    }
+    setLoading(!cached);
     setError("");
     try {
       const next = await api.getDatabaseInfo(db.id);
+      writeCache(infoKey, next);
       setInfo(next);
       setDatabases(next.databases);
       setSchemas(next.schemas);
@@ -63,7 +76,7 @@ export default function DatabaseTab(props: { database: DatabaseRecord }) {
     } finally {
       setLoading(false);
     }
-  }, [db.id]);
+  }, [db.id, infoKey]);
 
   useEffect(() => {
     void connect();

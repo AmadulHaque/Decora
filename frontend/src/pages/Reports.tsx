@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { api, errorMessage } from "../lib/api";
+import { useMemo, useState } from "react";
+import { api } from "../lib/api";
 import { formatDate, monthRange } from "../lib/money";
 import type {
   AccountSummary,
@@ -10,6 +10,12 @@ import type {
 } from "../lib/types";
 import type { I18n } from "../i18n";
 import { Card, Icon, Money, SkeletonRows } from "../components/ui";
+import { useCachedQuery } from "../lib/cache";
+
+const EMPTY_CASHFLOW: CashFlowPoint[] = [];
+const EMPTY_ACCOUNTS: AccountSummary[] = [];
+const EMPTY_LOANS: LoanView[] = [];
+const EMPTY_CATEGORIES: Category[] = [];
 
 function fill(template: string, value: string | number): string {
   return template
@@ -22,38 +28,32 @@ export default function Reports(props: { i18n: I18n; refreshKey: number }) {
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [cashflow, setCashflow] = useState<CashFlowPoint[]>([]);
-  const [accounts, setAccounts] = useState<AccountSummary[]>([]);
-  const [loans, setLoans] = useState<LoanView[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let alive = true;
-    Promise.all([
-      api.getMonthlySummary(year, month),
-      api.getCashFlow(6),
-      api.getAccountSummary(year, month),
-      api.getLoans(),
-      api.getCategories(""),
-    ])
-      .then(([s, flow, accountRows, loanRows, cats]) => {
-        if (!alive) return;
-        setSummary(s);
-        setCashflow(flow);
-        setAccounts(accountRows);
-        setLoans(loanRows);
-        setCategories(cats);
-        setError("");
-      })
-      .catch((e) => {
-        if (alive) setError(errorMessage(e));
-      });
-    return () => {
-      alive = false;
-    };
-  }, [year, month, props.refreshKey]);
+  const query = useCachedQuery(
+    `finance:reports:${year}-${month}`,
+    async () => {
+      const [s, flow, accountRows, loanRows, cats] = await Promise.all([
+        api.getMonthlySummary(year, month),
+        api.getCashFlow(6),
+        api.getAccountSummary(year, month),
+        api.getLoans(),
+        api.getCategories(""),
+      ]);
+      return {
+        summary: s,
+        cashflow: flow,
+        accounts: accountRows,
+        loans: loanRows,
+        categories: cats,
+      };
+    },
+    props.refreshKey,
+  );
+  const summary: Summary | null = query.data?.summary ?? null;
+  const cashflow = query.data?.cashflow ?? EMPTY_CASHFLOW;
+  const accounts = query.data?.accounts ?? EMPTY_ACCOUNTS;
+  const loans = query.data?.loans ?? EMPTY_LOANS;
+  const categories = query.data?.categories ?? EMPTY_CATEGORIES;
+  const error = query.error;
 
   const byID = useMemo(() => {
     const map: Record<string, Category> = {};

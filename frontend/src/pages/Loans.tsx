@@ -22,6 +22,11 @@ import {
 } from "../components/ui";
 import Combobox from "../components/Combobox";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { useCachedQuery } from "../lib/cache";
+
+const EMPTY_LOANS: LoanView[] = [];
+const EMPTY_PEOPLE: Person[] = [];
+const EMPTY_ACCOUNTS: AccountView[] = [];
 
 type Side = "receivable" | "payable";
 
@@ -39,37 +44,28 @@ export default function Loans(props: {
   onChanged: () => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
-  const [loans, setLoans] = useState<LoanView[]>([]);
-  const [people, setPeople] = useState<Person[]>([]);
-  const [accounts, setAccounts] = useState<AccountView[]>([]);
+  const query = useCachedQuery(
+    "finance:loans",
+    async () => {
+      const [loanList, personList, accountList] = await Promise.all([
+        api.getLoans(),
+        api.getPeople(""),
+        api.getAccountViews(false),
+      ]);
+      return { loans: loanList, people: personList, accounts: accountList };
+    },
+    props.refreshKey,
+  );
+  const loans = query.data?.loans ?? EMPTY_LOANS;
+  const people = query.data?.people ?? EMPTY_PEOPLE;
+  const accounts = query.data?.accounts ?? EMPTY_ACCOUNTS;
   const [side, setSide] = useState<Side>("receivable");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const error = query.error;
+  const loading = query.loading;
   const [formOpen, setFormOpen] = useState(false);
   const [repayLoan, setRepayLoan] = useState<LoanView | null>(null);
   const [writeOffLoan, setWriteOffLoan] = useState<LoanView | null>(null);
   const [deleteLoan, setDeleteLoan] = useState<LoanView | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    Promise.all([api.getLoans(), api.getPeople(""), api.getAccountViews(false)])
-      .then(([loanList, personList, accountList]) => {
-        if (!alive) return;
-        setLoans(loanList);
-        setPeople(personList);
-        setAccounts(accountList);
-        setError("");
-      })
-      .catch((e) => {
-        if (alive) setError(errorMessage(e));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [props.refreshKey]);
 
   const totals = useMemo(() => {
     let receivable = 0;

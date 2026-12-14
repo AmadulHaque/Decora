@@ -13,6 +13,8 @@ import ServerRuntimes from "./server/ServerRuntimes";
 import ServerCron from "./server/ServerCron";
 import ServerProcesses from "./server/ServerProcesses";
 import ServerUsers from "./server/ServerUsers";
+import ServerFirewall from "./server/ServerFirewall";
+import ServerDocker from "./server/ServerDocker";
 
 type Section =
   | "overview"
@@ -94,6 +96,7 @@ export default function ServerTab(props: { server?: ServerRecord }) {
   const [connectionError, setConnectionError] = useState("");
   const [notice, setNotice] = useState("");
   const [sectionReload, setSectionReload] = useState(0);
+  const [firewallBackend, setFirewallBackend] = useState<"ufw" | "iptables">("ufw");
   const probeSeq = useRef(0);
 
   const nav = NAV.filter((item) => !(!server && item.serverOnly));
@@ -188,13 +191,31 @@ export default function ServerTab(props: { server?: ServerRecord }) {
               {section === "files" && "Files"}
               {meta?.title}
             </span>
+            {section === "firewall" && (
+              <div className="segmented" role="group" aria-label="Firewall engine">
+                <button
+                  type="button"
+                  className={firewallBackend === "ufw" ? "active" : ""}
+                  onClick={() => setFirewallBackend("ufw")}
+                >
+                  ufw
+                </button>
+                <button
+                  type="button"
+                  className={firewallBackend === "iptables" ? "active" : ""}
+                  onClick={() => setFirewallBackend("iptables")}
+                >
+                  iptables
+                </button>
+              </div>
+            )}
             {server && (
               <span className="mono text-faint text-small">
                 {server.username}@{server.host}:{server.port}
               </span>
             )}
             <div className="toolbar-spacer" />
-            {server && (section === "web" || section === "databases" || section === "runtimes" || section === "cron" || section === "processes" || section === "users") && (
+            {server && (section === "docker" || section === "web" || section === "databases" || section === "runtimes" || section === "cron" || section === "processes" || section === "users" || section === "firewall") && (
               <button
                 className="icon-button"
                 title="Refresh"
@@ -281,15 +302,28 @@ export default function ServerTab(props: { server?: ServerRecord }) {
             {section === "users" && server && (
               <ServerUsers key={server.id} serverId={server.id} reloadKey={sectionReload} />
             )}
+            {section === "firewall" && server && (
+              <ServerFirewall
+                key={server.id}
+                serverId={server.id}
+                backend={firewallBackend}
+                reloadKey={sectionReload}
+              />
+            )}
+            {section === "docker" && server && (
+              <ServerDocker key={server.id} serverId={server.id} reloadKey={sectionReload} />
+            )}
             {section !== "overview" &&
               section !== "quick" &&
               section !== "files" &&
+              section !== "docker" &&
               section !== "web" &&
               section !== "databases" &&
               section !== "runtimes" &&
               section !== "cron" &&
               section !== "processes" &&
               section !== "users" &&
+              section !== "firewall" &&
               meta &&
               server && (
                 <ServerSectionPanel
