@@ -951,6 +951,57 @@ function mockBackend({ theme, brandName }) {
       };
       return outputs[section] || `No ${section} data in the mock backend.`;
     },
+    FirewallStatus: async () => ({
+      backend: "ufw",
+      ufw: {
+        name: "ufw",
+        label: "UFW",
+        installed: true,
+        active: true,
+        defaultIncoming: "deny",
+        defaultOutgoing: "allow",
+        defaultRouted: "disabled",
+        logging: "on (low)",
+        rules: [
+          { index: 1, to: "22/tcp", action: "ALLOW IN", from: "Anywhere", comment: "", direction: "in", proto: "tcp", port: "22", v6: false },
+          { index: 2, to: "80/tcp", action: "ALLOW IN", from: "Anywhere", comment: "", direction: "in", proto: "tcp", port: "80", v6: false },
+          { index: 3, to: "443/tcp", action: "ALLOW IN", from: "Anywhere", comment: "", direction: "in", proto: "tcp", port: "443", v6: false },
+          { index: 4, to: "5432/tcp", action: "ALLOW OUT", from: "Anywhere", comment: "", direction: "out", proto: "tcp", port: "5432", v6: false },
+          { index: 5, to: "22/tcp (v6)", action: "ALLOW IN", from: "Anywhere (v6)", comment: "", direction: "in", proto: "tcp", port: "22", v6: true },
+          { index: 6, to: "80/tcp (v6)", action: "ALLOW IN", from: "Anywhere (v6)", comment: "", direction: "in", proto: "tcp", port: "80", v6: true },
+          { index: 7, to: "443/tcp (v6)", action: "ALLOW IN", from: "Anywhere (v6)", comment: "", direction: "in", proto: "tcp", port: "443", v6: true },
+          { index: 8, to: "5432/tcp (v6)", action: "ALLOW OUT", from: "Anywhere (v6)", comment: "", direction: "out", proto: "tcp", port: "5432", v6: true },
+        ],
+      },
+      iptables: {
+        name: "iptables",
+        label: "iptables",
+        installed: true,
+        active: true,
+        defaultIncoming: "drop",
+        defaultOutgoing: "accept",
+        defaultRouted: "drop",
+        logging: "",
+        rules: [
+          { index: 1, to: "any", action: "ALLOW IN", from: "Anywhere", comment: "INPUT", direction: "in", proto: "", port: "", v6: false },
+          { index: 2, to: "22/tcp", action: "ALLOW IN", from: "Anywhere", comment: "INPUT", direction: "in", proto: "tcp", port: "22", v6: false },
+          { index: 3, to: "80/tcp", action: "ALLOW IN", from: "Anywhere", comment: "INPUT", direction: "in", proto: "tcp", port: "80", v6: false },
+          { index: 4, to: "443/tcp", action: "ALLOW IN", from: "Anywhere", comment: "INPUT", direction: "in", proto: "tcp", port: "443", v6: false },
+          { index: 5, to: "any", action: "ALLOW OUT", from: "Anywhere", comment: "OUTPUT", direction: "out", proto: "", port: "", v6: false },
+        ],
+      },
+    }),
+    FirewallAction: async () => ({ output: "", message: "Done", exitCode: 0 }),
+    DockerStatus: async () => ({
+      installed: false,
+      version: "",
+      active: false,
+      containers: [],
+      images: [],
+      volumes: [],
+      networks: [],
+    }),
+    DockerAction: async () => ({ output: "", message: "Done", exitCode: 0 }),
     ServerExec: async (id, command) => ({ output: `$ ${command}\n(real output would appear here)\n`, cwd: "~", exitCode: 0 }),
     QuickActionsStatus: async () => ({
       actions: {

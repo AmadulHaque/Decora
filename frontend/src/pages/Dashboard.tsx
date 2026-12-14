@@ -16,6 +16,12 @@ import { Icon, Money, Progress, SkeletonRows } from "../components/ui";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { txSign } from "../components/TransactionRow";
 import CommandPalette from "../components/CommandPalette";
+import { useCachedQuery } from "../lib/cache";
+
+const EMPTY_CASHFLOW: CashFlowPoint[] = [];
+const EMPTY_BUDGETS: BudgetProgress[] = [];
+const EMPTY_BILLS: Bill[] = [];
+const EMPTY_CATEGORIES: Category[] = [];
 
 export default function Dashboard(props: {
   i18n: I18n;
@@ -27,45 +33,33 @@ export default function Dashboard(props: {
   onOpenAccount: (id: string) => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [cashflow, setCashflow] = useState<CashFlowPoint[]>([]);
-  const [budgets, setBudgets] = useState<BudgetProgress[]>([]);
-  const [bills, setBills] = useState<Bill[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [error, setError] = useState("");
-  const [tick, setTick] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const query = useCachedQuery(
+    "finance:dashboard",
+    async () => {
+      const [dashboard, flow, budgetList, cats, billList] = await Promise.all([
+        api.getDashboard(),
+        api.getCashFlow(6),
+        api.getBudgets(),
+        api.getCategories(""),
+        api.getBills(),
+      ]);
+      return {
+        dashboard,
+        flow,
+        budgets: budgetList,
+        categories: cats,
+        bills: billList,
+      };
+    },
+    props.refreshKey,
+  );
+  const data: DashboardData | null = query.data?.dashboard ?? null;
+  const cashflow = query.data?.flow ?? EMPTY_CASHFLOW;
+  const budgets = query.data?.budgets ?? EMPTY_BUDGETS;
+  const bills = query.data?.bills ?? EMPTY_BILLS;
+  const categories = query.data?.categories ?? EMPTY_CATEGORIES;
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Transaction | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    Promise.all([
-      api.getDashboard(),
-      api.getCashFlow(6),
-      api.getBudgets(),
-      api.getCategories(""),
-      api.getBills(),
-    ])
-      .then(([dashboard, flow, budgetList, cats, billList]) => {
-        if (!alive) return;
-        setData(dashboard);
-        setCashflow(flow);
-        setBudgets(budgetList);
-        setCategories(cats);
-        setBills(billList);
-        setError("");
-      })
-      .catch((e) => {
-        if (alive) setError(errorMessage(e));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [tick, props.refreshKey]);
 
   const openPalette = useCallback(() => setPaletteOpen(true), []);
 
@@ -94,8 +88,16 @@ export default function Dashboard(props: {
 
   async function remove(tx: Transaction) {
     await api.deleteTransaction(tx.id);
-    setData((prev) =>
-      prev ? { ...prev, recent: prev.recent.filter((item) => item.id !== tx.id) } : prev,
+    query.setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            dashboard: {
+              ...prev.dashboard,
+              recent: prev.dashboard.recent.filter((item) => item.id !== tx.id),
+            },
+          }
+        : prev,
     );
     props.onChanged();
     toast(t("transactions.deleted"), {
@@ -114,10 +116,12 @@ export default function Dashboard(props: {
     });
   }
 
-  if (error) {
+  if (query.error && !data) {
     return (
       <div className="form-error">
-        {error === "backend_unavailable" ? t("common.backendUnavailable") : error}
+        {query.error === "backend_unavailable"
+          ? t("common.backendUnavailable")
+          : query.error}
       </div>
     );
   }
@@ -158,8 +162,8 @@ export default function Dashboard(props: {
         <div className="spacer" />
         <button
           className="btn secondary"
-          onClick={() => setTick((n) => n + 1)}
-          disabled={loading}
+          onClick={query.refresh}
+          disabled={query.refreshing}
         >
           <Icon name="refresh" size={14} /> Refresh
         </button>

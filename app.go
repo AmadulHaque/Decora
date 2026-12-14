@@ -440,6 +440,22 @@ func (a *App) QuickAction(serverID, action string, params map[string]string) (re
 	return a.remote.QuickAction(context.Background(), serverID, action, params)
 }
 
+func (a *App) DockerStatus(serverID string) (remote.DockerStatus, error) {
+	return a.remote.DockerStatus(context.Background(), serverID)
+}
+
+func (a *App) DockerAction(serverID string, in remote.DockerActionInput) (remote.SystemActionResult, error) {
+	return a.remote.DockerAction(context.Background(), serverID, in)
+}
+
+func (a *App) FirewallStatus(serverID string) (remote.FirewallStatus, error) {
+	return a.remote.FirewallStatus(context.Background(), serverID)
+}
+
+func (a *App) FirewallAction(serverID string, in remote.FirewallActionInput) (remote.SystemActionResult, error) {
+	return a.remote.FirewallAction(context.Background(), serverID, in)
+}
+
 func (a *App) WebServerStatus(serverID string) (remote.WebServerStatus, error) {
 	return a.remote.WebServerStatus(context.Background(), serverID)
 }

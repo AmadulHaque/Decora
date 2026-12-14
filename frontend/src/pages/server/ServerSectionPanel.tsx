@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import { api, errorMessage } from "../../lib/api";
+import { api } from "../../lib/api";
 import { Icon } from "../../components/ui";
+import { useCachedQuery } from "../../lib/cache";
 
 export default function ServerSectionPanel(props: {
   serverId: string;
@@ -8,23 +8,12 @@ export default function ServerSectionPanel(props: {
   title: string;
   description: string;
 }) {
-  const [output, setOutput] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(() => {
-    setLoading(true);
-    api
-      .serverSection(props.serverId, props.section)
-      .then((text) => {
-        setOutput(text);
-        setError("");
-      })
-      .catch((e) => setError(errorMessage(e)))
-      .finally(() => setLoading(false));
-  }, [props.serverId, props.section]);
-
-  useEffect(load, [load]);
+  const query = useCachedQuery<string>(
+    `server:${props.serverId}:section:${props.section}`,
+    () => api.serverSection(props.serverId, props.section),
+  );
+  const output = query.data ?? "";
+  const load = query.refresh;
 
   return (
     <div>
@@ -33,13 +22,13 @@ export default function ServerSectionPanel(props: {
           {props.description}
         </p>
         <div className="spacer" />
-        <button className="btn secondary" onClick={load} disabled={loading}>
+        <button className="btn secondary" onClick={load} disabled={query.refreshing}>
           <Icon name="refresh" size={14} /> Refresh
         </button>
       </div>
 
-      {error && <div className="form-error">{error}</div>}
-      {loading && !output ? (
+      {query.error && <div className="form-error">{query.error}</div>}
+      {query.loading && !output ? (
         <p className="loading-line">Running {props.title.toLowerCase()} checks…</p>
       ) : (
         <pre className="code-block">{output.trim() || "No output returned."}</pre>

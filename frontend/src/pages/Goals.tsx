@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { I18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { formatDate, parseAmount, todayISO } from "../lib/money";
 import { toast } from "../lib/toast";
 import type { AccountView, Goal, GoalContribution } from "../lib/types";
+import { useCachedQuery } from "../lib/cache";
 import {
   EmptyState,
   Icon,
@@ -17,6 +18,9 @@ import {
 } from "../components/ui";
 import ConfirmDialog from "../components/ConfirmDialog";
 
+const EMPTY_GOALS: Goal[] = [];
+const EMPTY_ACCOUNTS: AccountView[] = [];
+
 function fill(template: string, value: string | number): string {
   return template.replace("{count}", String(value)).replace("{date}", String(value));
 }
@@ -27,35 +31,26 @@ export default function Goals(props: {
   onChanged: () => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
-  const [goals, setGoals] = useState<Goal[]>([]);
-  const [accounts, setAccounts] = useState<AccountView[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const query = useCachedQuery(
+    "finance:goals",
+    async () => {
+      const [goalList, accountList] = await Promise.all([
+        api.getGoals(),
+        api.getAccountViews(false),
+      ]);
+      return { goals: goalList, accounts: accountList };
+    },
+    props.refreshKey,
+  );
+  const goals = query.data?.goals ?? EMPTY_GOALS;
+  const accounts = query.data?.accounts ?? EMPTY_ACCOUNTS;
+  const loading = query.loading;
+  const error = query.error;
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Goal | undefined>();
   const [moneyGoal, setMoneyGoal] = useState<Goal | null>(null);
   const [pendingWithdraw, setPendingWithdraw] = useState<GoalContribution | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Goal | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    Promise.all([api.getGoals(), api.getAccountViews(false)])
-      .then(([goalList, accountList]) => {
-        if (!alive) return;
-        setGoals(goalList);
-        setAccounts(accountList);
-        setError("");
-      })
-      .catch((e) => {
-        if (alive) setError(errorMessage(e));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [props.refreshKey]);
 
   const totals = useMemo(() => {
     let saved = 0;
@@ -68,10 +63,15 @@ export default function Goals(props: {
   }, [goals]);
 
   function replaceGoal(updated: Goal) {
-    setGoals((prev) => {
-      const exists = prev.some((goal) => goal.id === updated.id);
-      if (!exists) return [...prev, updated];
-      return prev.map((goal) => (goal.id === updated.id ? updated : goal));
+    query.setData((prev) => {
+      const list = prev?.goals ?? [];
+      const exists = list.some((goal) => goal.id === updated.id);
+      return {
+        goals: exists
+          ? list.map((goal) => (goal.id === updated.id ? updated : goal))
+          : [...list, updated],
+        accounts: prev?.accounts ?? [],
+      };
     });
   }
 
@@ -83,7 +83,9 @@ export default function Goals(props: {
 
   async function remove(goal: Goal) {
     await api.deleteGoal(goal.id);
-    setGoals((prev) => prev.filter((item) => item.id !== goal.id));
+    query.setData((prev) =>
+      prev ? { ...prev, goals: prev.goals.filter((item) => item.id !== goal.id) } : prev,
+    );
     toast(t("goals.deleted"));
     props.onChanged();
   }

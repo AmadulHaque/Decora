@@ -4,6 +4,7 @@ import { toast } from "../../lib/toast";
 import type { RuntimeVersion, RuntimeVersionOption, RuntimesStatus } from "../../lib/types";
 import { EmptyState, Icon, Spinner } from "../../components/ui";
 import ConfirmDialog from "../../components/ConfirmDialog";
+import { useCachedQuery } from "../../lib/cache";
 
 const RUNTIME_TABS = ["node", "bun", "go", "php"];
 
@@ -15,30 +16,21 @@ function sourceLabel(source: string): string {
 
 export default function ServerRuntimes(props: { serverId: string; reloadKey?: number }) {
   const [runtime, setRuntime] = useState("node");
-  const [status, setStatus] = useState<RuntimesStatus | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [options, setOptions] = useState<RuntimeVersionOption[]>([]);
   const [selectedVersion, setSelectedVersion] = useState("");
   const [nvmUser, setNvmUser] = useState("root");
   const [removeVersion, setRemoveVersion] = useState<RuntimeVersion | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      setStatus(await api.runtimesStatus(props.serverId));
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [props.serverId]);
-
-  useEffect(() => {
-    void load();
-  }, [load, props.reloadKey]);
+  const query = useCachedQuery<RuntimesStatus>(
+    `server:${props.serverId}:runtimes`,
+    () => api.runtimesStatus(props.serverId),
+    props.reloadKey ?? 0,
+  );
+  const status = query.data ?? null;
+  const loading = query.loading;
+  const error = query.error;
+  const load = query.revalidate;
 
   useEffect(() => {
     let active = true;

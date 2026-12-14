@@ -1,35 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { I18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import type { Task } from "../lib/types";
 import { EmptyState, Icon, SkeletonRows } from "../components/ui";
+import { useCachedQuery } from "../lib/cache";
+
+const EMPTY_TASKS: Task[] = [];
 
 export default function Tasks(props: { i18n: I18n; refreshKey: number }) {
   const { t } = props.i18n;
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const query = useCachedQuery<Task[]>("finance:tasks", () => api.getTasks(), props.refreshKey);
+  const tasks = query.data ?? EMPTY_TASKS;
   const [title, setTitle] = useState("");
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const loading = query.loading;
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    api
-      .getTasks()
-      .then((list) => {
-        if (alive) setTasks(list);
-      })
-      .catch((e) => {
-        if (alive) setError(errorMessage(e));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [props.refreshKey]);
 
   const open = useMemo(() => tasks.filter((task) => !task.done), [tasks]);
   const done = useMemo(() => tasks.filter((task) => task.done), [tasks]);
@@ -40,7 +26,7 @@ export default function Tasks(props: { i18n: I18n; refreshKey: number }) {
     setSaving(true);
     try {
       const task = await api.createTask(title.trim());
-      setTasks((prev) => [...prev, task]);
+      query.setData((prev) => [...(prev ?? []), task]);
       setTitle("");
     } catch (err) {
       setError(errorMessage(err));
@@ -52,7 +38,9 @@ export default function Tasks(props: { i18n: I18n; refreshKey: number }) {
   async function toggle(task: Task) {
     try {
       await api.setTaskDone(task.id, !task.done);
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, done: !t.done } : t)));
+      query.setData((prev) =>
+        (prev ?? []).map((t) => (t.id === task.id ? { ...t, done: !t.done } : t)),
+      );
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -61,7 +49,7 @@ export default function Tasks(props: { i18n: I18n; refreshKey: number }) {
   async function remove(task: Task) {
     try {
       await api.deleteTask(task.id);
-      setTasks((prev) => prev.filter((t) => t.id !== task.id));
+      query.setData((prev) => (prev ?? []).filter((t) => t.id !== task.id));
     } catch (e) {
       setError(errorMessage(e));
     }

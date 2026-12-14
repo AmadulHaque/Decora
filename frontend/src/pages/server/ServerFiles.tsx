@@ -4,6 +4,7 @@ import type { FileEntry } from "../../lib/types";
 import { EmptyState, Icon, Modal, Spinner } from "../../components/ui";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import { toast } from "../../lib/toast";
+import { readCache, writeCache } from "../../lib/cache";
 
 function formatBytes(size: number): string {
   if (size <= 0) return "—";
@@ -63,10 +64,15 @@ const DIALOG_ACTIONS: Record<DialogKind, string> = {
 };
 
 export default function ServerFiles(props: { serverId: string }) {
+  const filesKey = useCallback(
+    (dir: string) => `server:${props.serverId}:files:${dir}`,
+    [props.serverId],
+  );
+  const initialEntries = readCache<FileEntry[]>(filesKey(""));
   const [path, setPath] = useState("");
   const [pathInput, setPathInput] = useState("~");
-  const [entries, setEntries] = useState<FileEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [entries, setEntries] = useState<FileEntry[]>(initialEntries ?? []);
+  const [loading, setLoading] = useState(initialEntries === undefined);
   const [busy, setBusy] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
   const [filter, setFilter] = useState("");
@@ -84,11 +90,18 @@ export default function ServerFiles(props: { serverId: string }) {
 
   const load = useCallback(
     (dir: string) => {
-      setLoading(true);
+      const cached = readCache<FileEntry[]>(filesKey(dir));
+      if (cached) {
+        setEntries(cached);
+        setPath(dir);
+        setPathInput(dir || "~");
+      }
+      setLoading(cached === undefined);
       setError("");
       api
         .serverFiles(props.serverId, dir)
         .then((list) => {
+          writeCache(filesKey(dir), list);
           setEntries(list);
           setPath(dir);
           setPathInput(dir || "~");
@@ -96,7 +109,7 @@ export default function ServerFiles(props: { serverId: string }) {
         .catch((e) => setError(errorMessage(e)))
         .finally(() => setLoading(false));
     },
-    [props.serverId],
+    [props.serverId, filesKey],
   );
 
   useEffect(() => load(""), [load]);

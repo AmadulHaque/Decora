@@ -7205,3 +7205,372 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------------- Firewall ---------------- */
+
+.fw-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-bottom: var(--space-4);
+}
+
+.fw-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.fw-status-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text-faint);
+}
+
+.fw-status-icon.on {
+  background: var(--income-soft);
+  color: var(--income);
+}
+
+.fw-status-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.fw-status-title {
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 650;
+}
+
+.fw-status-sub {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.fw-status-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+
+.fw-rules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.fw-rules-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.fw-rules-head h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 650;
+}
+
+.fw-rules-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.fw-rules-actions .btn.ghost {
+  padding: 0 8px;
+}
+
+.fw-table-card {
+  overflow: hidden;
+}
+
+.fw-table th,
+.fw-table td {
+  padding: 11px 14px;
+}
+
+.fw-table th {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.fw-index {
+  width: 48px;
+  color: var(--text-faint);
+}
+
+.fw-row-actions {
+  width: 48px;
+  text-align: right;
+}
+
+.fw-action {
+  display: inline-block;
+  padding: 2px 7px;
+  border: 1px solid color-mix(in srgb, var(--income) 28%, transparent);
+  border-radius: 4px;
+  background: var(--income-soft);
+  color: var(--income);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.fw-action.deny {
+  border-color: color-mix(in srgb, var(--expense) 30%, transparent);
+  background: var(--expense-soft);
+  color: var(--expense);
+}
+
+.fw-action.limit {
+  border-color: color-mix(in srgb, var(--warning) 30%, transparent);
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.fw-rule-modal {
+  width: min(460px, 100%);
+}
+
+.fw-rule-modal .modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.toolbar > .segmented {
+  margin-left: 4px;
+}
+
+@media (max-width: 720px) {
+  .fw-status {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .fw-status-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+/* ---------------- Docker ---------------- */
+
+.docker-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-bottom: var(--space-4);
+}
+
+.docker-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 24px 16px;
+  text-align: center;
+}
+
+.docker-empty-mark {
+  display: grid;
+  place-items: center;
+  margin-bottom: 6px;
+  color: var(--text-faint);
+}
+
+.docker-empty-title {
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 650;
+}
+
+.docker-empty-hint {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.docker-empty .btn {
+  margin-top: 10px;
+}
+
+.docker-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.docker-status-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text-faint);
+}
+
+.docker-status-icon.on {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.docker-status-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.docker-status-title {
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 650;
+}
+
+.docker-status-sub {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.docker-status-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+
+.docker-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.docker-tabs .segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.docker-table-card {
+  overflow: hidden;
+}
+
+.docker-table th {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.docker-table td {
+  padding-top: 11px;
+  padding-bottom: 11px;
+}
+
+.docker-table th:last-child,
+.docker-table td:last-child {
+  width: 160px;
+}
+
+.docker-name {
+  font-weight: 650;
+}
+
+.docker-id {
+  margin-top: 2px;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+
+.docker-image {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.docker-state-text {
+  margin-top: 2px;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.docker-ports {
+  max-width: 240px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.docker-created {
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.docker-mount {
+  max-width: 460px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.field textarea.docker-env-input {
+  height: 68px;
+  min-height: 68px;
+  padding: 7px 9px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.services-table td {
+  padding-top: 15px;
+  padding-bottom: 15px;
+}
+
+@media (max-width: 720px) {
+  .docker-status {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .docker-status-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .docker-tabs {
+    flex-wrap: wrap;
+  }
+}

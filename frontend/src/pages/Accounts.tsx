@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { FormEvent } from "react";
 import { api, errorMessage } from "../lib/api";
 import { formatMoney, parseAmount } from "../lib/money";
@@ -7,6 +7,9 @@ import type { AccountType, AccountView } from "../lib/types";
 import type { I18n } from "../i18n";
 import { Card, EmptyState, Icon, Modal, Money, SkeletonRows, Spinner, useAnimatedClose } from "../components/ui";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { useCachedQuery } from "../lib/cache";
+
+const EMPTY_ACCOUNTS: AccountView[] = [];
 
 const TYPES: AccountType[] = ["cash", "mobile", "bank", "card", "other"];
 
@@ -26,33 +29,18 @@ export default function Accounts(props: {
   onOpenAccount: (id: string) => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
-  const [accounts, setAccounts] = useState<AccountView[]>([]);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const query = useCachedQuery<AccountView[]>(
+    "finance:accounts",
+    () => api.getAccountViews(true),
+    props.refreshKey,
+  );
+  const accounts = query.data ?? EMPTY_ACCOUNTS;
+  const error = query.error;
+  const loading = query.loading;
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<AccountView | undefined>();
   const [pendingArchive, setPendingArchive] = useState<AccountView | null>(null);
   const [pendingDelete, setPendingDelete] = useState<AccountView | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    api
-      .getAccountViews(true)
-      .then((list) => {
-        if (!alive) return;
-        setAccounts(list);
-        setError("");
-      })
-      .catch((e) => {
-        if (alive) setError(errorMessage(e));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [props.refreshKey]);
 
   const active = accounts.filter((a) => !a.isArchived);
   const archived = accounts.filter((a) => a.isArchived);
@@ -68,7 +56,7 @@ export default function Accounts(props: {
   }
 
   function replaceAccount(updated: AccountView) {
-    setAccounts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    query.setData((prev) => (prev ?? []).map((a) => (a.id === updated.id ? updated : a)));
   }
 
   async function archive(account: AccountView) {
@@ -87,7 +75,7 @@ export default function Accounts(props: {
 
   async function remove(account: AccountView) {
     await api.deleteAccount(account.id);
-    setAccounts((prev) => prev.filter((a) => a.id !== account.id));
+    query.setData((prev) => (prev ?? []).filter((a) => a.id !== account.id));
     props.onChanged();
     toast(t("accounts.deletedToast"));
   }

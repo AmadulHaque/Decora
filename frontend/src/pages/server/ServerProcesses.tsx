@@ -10,6 +10,9 @@ import type {
 } from "../../lib/types";
 import { Icon, Modal, Spinner } from "../../components/ui";
 import ConfirmDialog from "../../components/ConfirmDialog";
+import { useCachedQuery } from "../../lib/cache";
+
+const EMPTY_PORTS: ListeningPortInfo[] = [];
 
 type Tab = "processes" | "services" | "ports";
 
@@ -29,11 +32,6 @@ function processArgs(process: ProcessInfo): string {
 
 export default function ServerProcesses(props: { serverId: string; reloadKey?: number }) {
   const [tab, setTab] = useState<Tab>("processes");
-  const [processes, setProcesses] = useState<ProcessesStatus | null>(null);
-  const [services, setServices] = useState<ServicesStatus | null>(null);
-  const [ports, setPorts] = useState<ListeningPortInfo[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [processFilter, setProcessFilter] = useState("");
   const [serviceFilter, setServiceFilter] = useState("");
@@ -51,67 +49,41 @@ export default function ServerProcesses(props: { serverId: string; reloadKey?: n
   } | null>(null);
   const [confirmService, setConfirmService] = useState<SystemService | null>(null);
 
+  const processesQuery = useCachedQuery<ProcessesStatus>(
+    `server:${props.serverId}:processes`,
+    () => api.processesStatus(props.serverId),
+    props.reloadKey ?? 0,
+  );
+  const servicesQuery = useCachedQuery<ServicesStatus>(
+    `server:${props.serverId}:services`,
+    () => api.servicesStatus(props.serverId),
+    props.reloadKey ?? 0,
+  );
+  const portsQuery = useCachedQuery<ListeningPortInfo[]>(
+    `server:${props.serverId}:ports`,
+    () => api.listeningPorts(props.serverId),
+    props.reloadKey ?? 0,
+  );
+  const processes = processesQuery.data ?? null;
+  const services = servicesQuery.data ?? null;
+  const ports = portsQuery.data ?? EMPTY_PORTS;
+  const loading = processesQuery.loading || servicesQuery.loading || portsQuery.loading;
+  const error = processesQuery.error || servicesQuery.error || portsQuery.error;
+
   const loadProcesses = useCallback(
-    async (silent = false) => {
-      if (!silent) setLoading(true);
-      setError("");
-      try {
-        setProcesses(await api.processesStatus(props.serverId));
-      } catch (e) {
-        setError(errorMessage(e));
-      } finally {
-        if (!silent) setLoading(false);
-      }
+    async (_silent = false) => {
+      await processesQuery.revalidate();
     },
-    [props.serverId],
+    [processesQuery.revalidate],
   );
 
   const loadServices = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      setServices(await api.servicesStatus(props.serverId));
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [props.serverId]);
+    await servicesQuery.revalidate();
+  }, [servicesQuery.revalidate]);
 
   const loadPorts = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      setPorts(await api.listeningPorts(props.serverId));
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [props.serverId]);
-
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const [processList, serviceList, portList] = await Promise.all([
-        api.processesStatus(props.serverId),
-        api.servicesStatus(props.serverId),
-        api.listeningPorts(props.serverId),
-      ]);
-      setProcesses(processList);
-      setServices(serviceList);
-      setPorts(portList);
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [props.serverId]);
-
-  useEffect(() => {
-    void loadAll();
-  }, [loadAll, props.reloadKey]);
+    await portsQuery.revalidate();
+  }, [portsQuery.revalidate]);
 
   useEffect(() => {
     if (!autoRefresh || tab !== "processes") return;

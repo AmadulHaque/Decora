@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
-import { api, errorMessage } from "../../lib/api";
+import { useCallback, useState } from "react";
+import { api } from "../../lib/api";
 import { toast } from "../../lib/toast";
+import { useCachedQuery } from "../../lib/cache";
 import type {
   QuickActionResult,
   QuickActionsStatus,
@@ -156,28 +157,17 @@ const GROUPS: GroupSpec[] = [
 ];
 
 export default function ServerQuickActions(props: { server?: ServerRecord }) {
-  const [status, setStatus] = useState<QuickActionsStatus | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [dialog, setDialog] = useState<QuickDialogKind | null>(null);
   const [confirm, setConfirm] = useState<RowSpec | null>(null);
   const serverId = props.server?.id ?? "";
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      setStatus(await api.quickActionsStatus(serverId));
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [serverId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const query = useCachedQuery<QuickActionsStatus>(
+    `server:${serverId || "local"}:quick-actions`,
+    () => api.quickActionsStatus(serverId),
+  );
+  const status = query.data ?? null;
+  const loading = query.loading;
+  const error = query.error;
+  const load = query.revalidate;
 
   const run: QuickRun = useCallback(
     async (action: string, params: Record<string, string> = {}): Promise<QuickActionResult> => {

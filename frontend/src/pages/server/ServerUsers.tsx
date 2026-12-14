@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { toast } from "../../lib/toast";
 import type {
@@ -12,8 +12,11 @@ import type {
 } from "../../lib/types";
 import { Icon, Modal, Spinner } from "../../components/ui";
 import ConfirmDialog from "../../components/ConfirmDialog";
+import { useCachedQuery } from "../../lib/cache";
 
 const SHELLS = ["/bin/bash", "/bin/sh", "/bin/zsh", "/bin/fish", "/usr/sbin/nologin", "/sbin/nologin"];
+
+const EMPTY_SESSIONS: SessionInfo[] = [];
 
 type Tab = "users" | "groups" | "sessions";
 
@@ -55,10 +58,6 @@ function useUserSubmit(onSaved: () => Promise<void>) {
 
 export default function ServerUsers(props: { serverId: string; reloadKey?: number }) {
   const [tab, setTab] = useState<Tab>("users");
-  const [status, setStatus] = useState<UsersStatus | null>(null);
-  const [sessions, setSessions] = useState<SessionInfo[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [filter, setFilter] = useState("");
   const [showSystem, setShowSystem] = useState(false);
@@ -71,23 +70,22 @@ export default function ServerUsers(props: { serverId: string; reloadKey?: numbe
   const [deleteGroup, setDeleteGroup] = useState<SystemGroup | null>(null);
   const [sudoOpen, setSudoOpen] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const [users, who] = await Promise.all([api.usersStatus(props.serverId), api.userSessions(props.serverId)]);
-      setStatus(users);
-      setSessions(who);
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [props.serverId]);
-
-  useEffect(() => {
-    void load();
-  }, [load, props.reloadKey]);
+  const query = useCachedQuery(
+    `server:${props.serverId}:users`,
+    async () => {
+      const [users, who] = await Promise.all([
+        api.usersStatus(props.serverId),
+        api.userSessions(props.serverId),
+      ]);
+      return { status: users, sessions: who };
+    },
+    props.reloadKey ?? 0,
+  );
+  const status: UsersStatus | null = query.data?.status ?? null;
+  const sessions = query.data?.sessions ?? EMPTY_SESSIONS;
+  const loading = query.loading;
+  const error = query.error;
+  const load = query.revalidate;
 
   const users = status?.users ?? [];
   const groups = status?.groups ?? [];

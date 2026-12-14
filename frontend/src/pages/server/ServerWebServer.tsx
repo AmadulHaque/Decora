@@ -9,6 +9,7 @@ import type {
 } from "../../lib/types";
 import { EmptyState, Icon, Modal, Spinner } from "../../components/ui";
 import ConfirmDialog from "../../components/ConfirmDialog";
+import { useCachedQuery } from "../../lib/cache";
 
 type SiteKind = "static" | "php" | "proxy";
 
@@ -40,9 +41,6 @@ async function copyText(text: string) {
 }
 
 export default function ServerWebServer(props: { serverId: string; reloadKey?: number }) {
-  const [status, setStatus] = useState<WebServerStatus | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [addOpen, setAddOpen] = useState(false);
   const [logs, setLogs] = useState<{ name: string; kind: "access" | "error"; label: string } | null>(null);
@@ -50,21 +48,15 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
   const [removeSite, setRemoveSite] = useState<WebServerSite | null>(null);
   const [uninstall, setUninstall] = useState<WebServerInfo | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      setStatus(await api.webServerStatus(props.serverId));
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [props.serverId]);
-
-  useEffect(() => {
-    void load();
-  }, [load, props.reloadKey]);
+  const query = useCachedQuery<WebServerStatus>(
+    `server:${props.serverId}:web`,
+    () => api.webServerStatus(props.serverId),
+    props.reloadKey ?? 0,
+  );
+  const status = query.data ?? null;
+  const loading = query.loading;
+  const error = query.error;
+  const load = query.revalidate;
 
   const act = useCallback(
     async (name: string, action: string) => {
