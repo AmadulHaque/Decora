@@ -143,6 +143,7 @@ export default function ServerSshKeys(props: { serverId?: string }) {
                 <th>Fingerprint</th>
                 <th>Installed on</th>
                 <th>Created</th>
+                <th>Last used</th>
                 <th />
               </tr>
             </thead>
@@ -182,6 +183,7 @@ export default function ServerSshKeys(props: { serverId?: string }) {
                     )}
                   </td>
                   <td>{prettyDate(key.createdAt)}</td>
+                  <td>{prettyDate(key.lastUsedAt)}</td>
                   <td>
                     <div className="proc-actions">
                       <button
@@ -222,7 +224,7 @@ export default function ServerSshKeys(props: { serverId?: string }) {
               ))}
               {visible.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="table-empty">
+                  <td colSpan={7} className="table-empty">
                     No matching keys.
                   </td>
                 </tr>
