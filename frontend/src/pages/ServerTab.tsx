@@ -88,6 +88,7 @@ const SECTION_META: Record<string, { title: string; description: string }> = {
 export default function ServerTab(props: { server?: ServerRecord }) {
   const server = props.server;
   const [section, setSection] = useState<Section>("overview");
+  const [terminalMounted, setTerminalMounted] = useState(false);
   const [connection, setConnection] = useState<"idle" | "checking" | "ok" | "error">("idle");
   const [probe, setProbe] = useState<ServerProbe | null>(null);
   const [connectionError, setConnectionError] = useState("");
@@ -101,6 +102,10 @@ export default function ServerTab(props: { server?: ServerRecord }) {
     if (!nav.some((item) => item.id === section)) setSection("overview");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [server?.id]);
+
+  useEffect(() => {
+    if (section === "terminal") setTerminalMounted(true);
+  }, [section]);
 
   useEffect(() => {
     probeSeq.current++;
@@ -247,9 +252,13 @@ export default function ServerTab(props: { server?: ServerRecord }) {
           </div>
         )}
 
-        {section === "terminal" ? (
-          <ServerTerminal server={server} />
-        ) : (
+        {terminalMounted && (
+          <div className={`terminal-host ${section === "terminal" ? "" : "is-hidden"}`}>
+            <ServerTerminal server={server} active={section === "terminal"} />
+          </div>
+        )}
+
+        {section !== "terminal" && (
           <div className="content-scroll">
             {section === "overview" && <ServerOverviewPanel serverId={server?.id} />}
             {section === "quick" && <ServerQuickActions server={server} />}

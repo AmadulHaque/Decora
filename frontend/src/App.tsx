@@ -387,10 +387,6 @@ export default function App() {
   }
 
   const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0] ?? HOME_TAB;
-  const activeServer =
-    activeTab.kind === "server" && activeTab.refId !== "local"
-      ? servers.find((s) => s.id === activeTab.refId)
-      : undefined;
   const activeDatabase =
     activeTab.kind === "database" ? databases.find((d) => d.id === activeTab.refId) : undefined;
 
@@ -442,7 +438,20 @@ export default function App() {
             onSettings={() => openSettings("general")}
           />
         )}
-        {activeTab.kind === "server" && <ServerTab server={activeServer} />}
+        {tabs
+          .filter((tab) => tab.kind === "server")
+          .map((tab) => {
+            const server =
+              tab.refId !== "local" ? servers.find((s) => s.id === tab.refId) : undefined;
+            return (
+              <div
+                key={tab.id}
+                className={`tab-host ${tab.id === activeTab.id ? "" : "is-hidden"}`}
+              >
+                <ServerTab server={server} />
+              </div>
+            );
+          })}
         {activeTab.kind === "database" && activeDatabase && (
           <DatabaseTab database={activeDatabase} />
         )}

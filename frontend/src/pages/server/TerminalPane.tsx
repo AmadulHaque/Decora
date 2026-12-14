@@ -259,6 +259,7 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(
 
       const resize = new ResizeObserver(() => {
         if (disposed || !activeRef.current) return;
+        if (host.clientWidth === 0 || host.clientHeight === 0) return;
         try {
           fit.fit();
         } catch {
@@ -305,6 +306,8 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(
       activeRef.current = props.active;
       if (!props.active) return;
       const frame = requestAnimationFrame(() => {
+        const host = hostRef.current;
+        if (!host || host.clientWidth === 0 || host.clientHeight === 0) return;
         try {
           fitRef.current?.fit();
         } catch {
