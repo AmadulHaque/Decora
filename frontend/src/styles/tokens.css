@@ -72,7 +72,13 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  --topbar-height: 42px;
+  --topbar-height: 52px;
+  --topbar-bg: var(--bg);
+  --tab-bg: var(--surface-3);
+  --tab-hover: var(--surface-2);
+  --tab-active-bg: var(--surface-raised);
+  --tab-border: color-mix(in srgb, var(--border) 55%, transparent);
+  --tab-shadow: 0 1px 2px rgb(30 28 24 / 0.08);
   --sidebar-width: 212px;
   --sidebar-width-collapsed: 60px;
   --control-height: 30px;
@@ -136,6 +142,13 @@
   --focus: rgb(85 140 250 / 0.45);
   --shadow-card: none;
   --shadow-pop: 0 20px 56px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.4);
+
+  --topbar-bg: var(--surface);
+  --tab-bg: var(--surface-2);
+  --tab-hover: var(--surface-3);
+  --tab-active-bg: var(--surface-3);
+  --tab-border: var(--border);
+  --tab-shadow: 0 1px 3px rgb(0 0 0 / 0.28);
 }
 
 * {

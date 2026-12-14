@@ -110,8 +110,8 @@ branch until the owner reviews the screenshots and the real-app check.
   collapsible sections; migration enables Finance plus services with existing data.
 - Blank-app fix: Dashboard nil slices now encode as arrays; React error boundary + global
   recovery bar; client errors append to `client-errors.log`.
-- Saving: immediate writes, WAL/synchronous NORMAL, top-bar Saved time, Notes 700 ms
-  debounce + blur save. Backups and restore remain manual.
+- Saving: immediate writes, WAL/synchronous NORMAL, last-saved time in Settings, Notes
+  700 ms debounce + blur save. Backups and restore remain manual.
 - SQLite and markdown helpers, remote overview parsers, local terminal cwd persistence.
 - Settings persistence, theme cache, app name/icon application, confirm-quit modal.
 - Screenshot harness injects a fake `window.go.main.App` with realistic data; it never

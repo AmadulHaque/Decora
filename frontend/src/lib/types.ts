@@ -689,6 +689,8 @@ export interface DockerContainer {
   state: string;
   status: string;
   ports: string;
+  cpu: string;
+  mem: string;
   createdAt: string;
 }
 
@@ -713,14 +715,41 @@ export interface DockerNetwork {
   scope: string;
 }
 
+export interface DockerDiskUsage {
+  type: string;
+  total: string;
+  active: string;
+  size: string;
+  reclaimable: string;
+}
+
+export interface DockerInstalledApp {
+  id: string;
+  port: number;
+  state: string;
+}
+
+export interface DockerApp {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  icon: string;
+  color: string;
+  port: number;
+}
+
 export interface DockerStatus {
   installed: boolean;
   version: string;
   active: boolean;
+  compose: boolean;
   containers: DockerContainer[];
   images: DockerImage[];
   volumes: DockerVolume[];
   networks: DockerNetwork[];
+  diskUsage: DockerDiskUsage[];
+  apps: DockerInstalledApp[];
 }
 
 export interface DockerActionInput {
@@ -732,6 +761,10 @@ export interface DockerActionInput {
   env?: string;
   command?: string;
   restart?: string;
+  app?: string;
+  port?: number;
+  prune?: string;
+  driver?: string;
 }
 
 /* ---------------- Firewall ---------------- */

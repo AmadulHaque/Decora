@@ -444,6 +444,10 @@ func (a *App) DockerStatus(serverID string) (remote.DockerStatus, error) {
 	return a.remote.DockerStatus(context.Background(), serverID)
 }
 
+func (a *App) DockerApps() ([]remote.DockerApp, error) {
+	return remote.DockerApps(), nil
+}
+
 func (a *App) DockerAction(serverID string, in remote.DockerActionInput) (remote.SystemActionResult, error) {
 	return a.remote.DockerAction(context.Background(), serverID, in)
 }
@@ -826,6 +830,22 @@ func (a *App) DeleteServerFile(id, path string) error {
 
 func (a *App) ChmodServerFile(id, path, mode string) error {
 	return a.remote.ChmodFile(context.Background(), id, path, mode)
+}
+
+func (a *App) CopyServerFile(id, source, destDir string) (string, error) {
+	return a.remote.CopyFile(context.Background(), id, source, destDir)
+}
+
+func (a *App) MoveServerFile(id, source, destDir string) (string, error) {
+	return a.remote.MoveFile(context.Background(), id, source, destDir)
+}
+
+func (a *App) UploadServerFolder(id, dir string) (string, error) {
+	folder, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Choose a folder to upload"})
+	if err != nil || folder == "" {
+		return "", err
+	}
+	return a.remote.UploadFolder(context.Background(), id, dir, folder)
 }
 
 func (a *App) UploadServerFile(id, dir string) (string, error) {

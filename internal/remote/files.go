@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -276,6 +278,137 @@ func (s *Service) ChmodFile(ctx context.Context, serverID, targetPath, mode stri
 		return fmt.Errorf("chmod %s: %w", target, err)
 	}
 	return nil
+}
+
+func (s *Service) CopyFile(ctx context.Context, serverID, source, destDir string) (string, error) {
+	return s.transferFile(ctx, serverID, source, destDir, false)
+}
+
+func (s *Service) MoveFile(ctx context.Context, serverID, source, destDir string) (string, error) {
+	return s.transferFile(ctx, serverID, source, destDir, true)
+}
+
+func (s *Service) transferFile(ctx context.Context, serverID, source, destDir string, move bool) (string, error) {
+	sc, cleanup, err := s.sftpClient(ctx, serverID)
+	if err != nil {
+		return "", err
+	}
+	home, _ := sc.Getwd()
+	cleanup()
+
+	src := remotePath(source, home)
+	dst := path.Join(remotePath(destDir, home), path.Base(src))
+	if src == dst {
+		return "", errors.New("source and destination are the same")
+	}
+	src = path.Clean(src)
+	dst = path.Clean(dst)
+	if src == dst {
+		return "", errors.New("source and destination are the same")
+	}
+	out, code, err := s.run(ctx, serverID, transferScript(src, dst, move))
+	if err != nil {
+		return "", err
+	}
+	if code != 0 {
+		return "", errors.New(outputTail(out))
+	}
+	return dst, nil
+}
+
+func transferScript(src, dst string, move bool) string {
+	command := "cp -a --"
+	if move {
+		command = "mv --"
+	}
+	return fmt.Sprintf(
+		"if [ -e %s ]; then echo 'A file or folder with that name already exists.' >&2; exit 1; fi\n%s %s %s\necho %s",
+		quote(dst), command, quote(src), quote(dst), quote(dst),
+	)
+}
+
+func (s *Service) UploadFolder(ctx context.Context, serverID, dir, localDir string) (string, error) {
+	info, err := os.Stat(localDir)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", errors.New("choose a folder to upload")
+	}
+	sc, cleanup, err := s.sftpClient(ctx, serverID)
+	if err != nil {
+		return "", err
+	}
+	defer cleanup()
+
+	home, _ := sc.Getwd()
+	base := filepath.Base(localDir)
+	if base == "" || base == "." || base == string(filepath.Separator) {
+		return "", errors.New("choose a folder to upload")
+	}
+	target := path.Join(remotePath(dir, home), base)
+	if _, err := sc.Stat(target); err == nil {
+		return "", errors.New("a folder with that name already exists")
+	}
+	if err := sc.MkdirAll(target); err != nil {
+		return "", fmt.Errorf("create folder %s: %w", target, err)
+	}
+
+	var total int64
+	err = filepath.WalkDir(localDir, func(localPath string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if localPath == localDir {
+			return nil
+		}
+		relative, err := filepath.Rel(localDir, localPath)
+		if err != nil {
+			return err
+		}
+		remoteTarget := path.Join(target, filepath.ToSlash(relative))
+		if entry.IsDir() {
+			return sc.MkdirAll(remoteTarget)
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		fileInfo, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if fileInfo.Size() > maxFileTransfer {
+			return fmt.Errorf("%s is larger than %d MB", entry.Name(), maxFileTransfer/(1024*1024))
+		}
+		total += fileInfo.Size()
+		if total > maxFileTransfer {
+			return fmt.Errorf("folder is larger than %d MB", maxFileTransfer/(1024*1024))
+		}
+		return copyLocalToRemote(sc, localPath, remoteTarget)
+	})
+	if err != nil {
+		_ = sc.RemoveAll(target)
+		return "", err
+	}
+	return target, nil
+}
+
+func copyLocalToRemote(sc *sftp.Client, localPath, remotePath string) error {
+	in, err := os.Open(localPath)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := sc.OpenFile(remotePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", remotePath, err)
+	}
+	_, copyErr := io.Copy(out, in)
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
 }
 
 func (s *Service) UploadFile(ctx context.Context, serverID, dir, name string, data []byte) (string, error) {

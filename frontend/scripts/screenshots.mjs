@@ -993,14 +993,78 @@ function mockBackend({ theme, brandName }) {
     }),
     FirewallAction: async () => ({ output: "", message: "Done", exitCode: 0 }),
     DockerStatus: async () => ({
-      installed: false,
-      version: "",
-      active: false,
-      containers: [],
-      images: [],
-      volumes: [],
-      networks: [],
+      installed: true,
+      version: "Docker version 29.10.2, build 7d4bcd8",
+      active: true,
+      compose: true,
+      containers: [
+        {
+          id: "3f2a1c9d8e7b",
+          name: "web-1",
+          image: "ghcr.io/acme/web:2",
+          state: "running",
+          status: "Up 3 days",
+          ports: "0.0.0.0:443->443/tcp",
+          cpu: "0.15%",
+          mem: "24.5MiB / 7.8GiB",
+          createdAt: "2026-12-01 10:00:00 +0000 UTC",
+        },
+        {
+          id: "9b8c7d6e5f4a",
+          name: "db-1",
+          image: "postgres:16",
+          state: "exited",
+          status: "Exited (0) 2 hours ago",
+          ports: "5432/tcp",
+          cpu: "0.00%",
+          mem: "0B / 0B",
+          createdAt: "2026-11-28 09:00:00 +0000 UTC",
+        },
+      ],
+      images: [
+        { id: "sha256:1a2b3c4d5e6f", repository: "ghcr.io/acme/web", tag: "2", size: "184MB", created: "2 weeks ago" },
+        { id: "sha256:6f5e4d3c2b1a", repository: "postgres", tag: "16", size: "432MB", created: "3 weeks ago" },
+      ],
+      volumes: [{ name: "pgdata", driver: "local", mountpoint: "/var/lib/docker/volumes/pgdata/_data" }],
+      networks: [
+        { id: "fe98a8574aff", name: "bridge", driver: "bridge", scope: "local" },
+        { id: "f737def9f4fe", name: "host", driver: "host", scope: "local" },
+        { id: "566f4eddddee", name: "none", driver: "null", scope: "local" },
+      ],
+      diskUsage: [
+        { type: "Images", total: "2", active: "1", size: "616MB", reclaimable: "432MB" },
+        { type: "Containers", total: "2", active: "1", size: "112MB", reclaimable: "34MB" },
+        { type: "Local Volumes", total: "1", active: "1", size: "48MB", reclaimable: "0B" },
+        { type: "Build Cache", total: "0", active: "0", size: "0B", reclaimable: "0B" },
+      ],
+      apps: [],
     }),
+    DockerApps: async () => [
+      { id: "n8n", name: "n8n", category: "Automation", description: "Automate work across your apps with visual workflows, webhooks and AI steps.", icon: "bolt", color: "#ea4b71", port: 5678 },
+      { id: "uptime-kuma", name: "Uptime Kuma", category: "Monitoring", description: "Watch your websites, APIs and servers, and get an alert the moment one goes down.", icon: "activity", color: "#3bd671", port: 3001 },
+      { id: "vaultwarden", name: "Vaultwarden", category: "Security", description: "A password manager for you and your team that works with the Bitwarden apps and browser extensions.", icon: "lock", color: "#175ddc", port: 8080 },
+      { id: "nextcloud", name: "Nextcloud", category: "Files & office", description: "Files, calendars, contacts and sharing for your team, like Google Drive on your own server.", icon: "folder", color: "#0082c9", port: 8081 },
+      { id: "odoo", name: "Odoo", category: "Business", description: "Run the business in one place: CRM, sales, invoicing, inventory, projects and more, as apps you switch on.", icon: "package", color: "#714b67", port: 8069 },
+      { id: "twenty", name: "Twenty", category: "Business", description: "A modern CRM for your customers, deals and pipeline, shaped around how your team sells.", icon: "users", color: "#2c2c2c", port: 3000 },
+      { id: "open-webui", name: "Open WebUI", category: "AI", description: "A private ChatGPT-style workspace for your team, on the AI models and API keys you choose.", icon: "notes", color: "#1f2937", port: 3002 },
+      { id: "flowise", name: "Flowise", category: "AI", description: "Build AI agents and chatbots on your own documents with drag and drop, then add them to your site or apps.", icon: "code", color: "#4b3f72", port: 3003 },
+      { id: "mattermost", name: "Mattermost", category: "Teamwork", description: "Team chat with channels, threads, calls and file sharing, like Slack, with your messages on your server.", icon: "list", color: "#1e325c", port: 8065 },
+      { id: "nocodb", name: "NocoDB", category: "Business", description: "Spreadsheet-style databases for your team, like Airtable, with forms, views and an API.", icon: "table", color: "#2f6fed", port: 8082 },
+      { id: "paperless-ngx", name: "Paperless-ngx", category: "Files & office", description: "Scan, file and search every invoice, contract and letter, with text recognition and automatic tags.", icon: "file", color: "#2e7d32", port: 8000 },
+      { id: "docuseal", name: "DocuSeal", category: "Business", description: "Send contracts and forms to sign online, like DocuSign, and keep the signed copies on your server.", icon: "edit", color: "#5b21b6", port: 3004 },
+      { id: "stirling-pdf", name: "Stirling PDF", category: "Files & office", description: "Merge, split, sign, compress, convert and edit PDFs in the browser, without sending them to anyone.", icon: "file", color: "#d94141", port: 8083 },
+      { id: "gitea", name: "Gitea", category: "Developer tools", description: "Host your Git repositories with issues, pull requests, packages and CI, like a private GitHub.", icon: "code", color: "#609926", port: 3005 },
+      { id: "ghost", name: "Ghost", category: "Websites", description: "Publish a blog or newsletter and grow paid memberships, on your own server.", icon: "globe", color: "#15171a", port: 2368 },
+      { id: "umami", name: "Umami", category: "Analytics", description: "Simple, privacy-friendly website analytics without cookies or a consent banner.", icon: "chart", color: "#2563eb", port: 3006 },
+      { id: "metabase", name: "Metabase", category: "Analytics", description: "Dashboards and charts on your own databases, so the whole team can answer questions without SQL.", icon: "chart", color: "#509ee3", port: 3007 },
+      { id: "grafana", name: "Grafana", category: "Monitoring", description: "Dashboards and alerts for your metrics, logs and databases.", icon: "activity", color: "#f46800", port: 3008 },
+      { id: "listmonk", name: "listmonk", category: "Marketing", description: "Send newsletters and manage mailing lists of any size, with your own email provider.", icon: "receipt", color: "#e88c30", port: 9000 },
+      { id: "kimai", name: "Kimai", category: "Business", description: "Track the time your team spends on clients and projects, and turn it into timesheets and invoices.", icon: "clock", color: "#3b82f6", port: 8001 },
+      { id: "postgresql", name: "PostgreSQL", category: "Databases", description: "A reliable relational database for your apps, with the pgAdmin-compatible tools you already know.", icon: "database", color: "#336791", port: 5432 },
+      { id: "mysql", name: "MySQL", category: "Databases", description: "The most popular open-source database, ready for your web and business apps.", icon: "database", color: "#00758f", port: 3306 },
+      { id: "redis", name: "Redis", category: "Databases", description: "A fast in-memory store for caches, queues and sessions.", icon: "layers", color: "#dc382d", port: 6379 },
+      { id: "mongodb", name: "MongoDB", category: "Databases", description: "A document database for modern apps, with flexible JSON-style records.", icon: "database", color: "#47a248", port: 27017 },
+    ],
     DockerAction: async () => ({ output: "", message: "Done", exitCode: 0 }),
     ServerExec: async (id, command) => ({ output: `$ ${command}\n(real output would appear here)\n`, cwd: "~", exitCode: 0 }),
     QuickActionsStatus: async () => ({
@@ -1079,23 +1143,20 @@ function mockBackend({ theme, brandName }) {
       terminalSessions.delete(sessionId);
     },
     ServerFiles: async () => [
-      { name: ".agents", path: "/.agents", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
-      { name: ".claude", path: "/.claude", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
-      { name: ".git", path: "/.git", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
-      { name: "app", path: "/app", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
-      { name: "bootstrap", path: "/bootstrap", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
-      { name: "config", path: "/config", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
-      { name: "database", path: "/database", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
-      { name: "public", path: "/public", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
-      { name: "resources", path: "/resources", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
-      { name: "routes", path: "/routes", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
-      { name: "storage", path: "/storage", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxrwxr-x", modeOctal: "0775", owner: "deploy", group: "deploy" },
-      { name: "vendor", path: "/vendor", isDir: true, size: 0, modTime: "2026-12-10T15:43:00Z", mode: "drwxr-xr-x", modeOctal: "0755", owner: "deploy", group: "deploy" },
-      { name: ".env", path: "/.env", isDir: false, size: 1240, modTime: "2026-12-10T15:43:00Z", mode: "-rw-------", modeOctal: "0600", owner: "root", group: "root" },
-      { name: "artisan", path: "/artisan", isDir: false, size: 1686, modTime: "2026-12-10T15:43:00Z", mode: "-rwxr-xr-x", modeOctal: "0755", owner: "deploy", group: "deploy" },
-      { name: "composer.json", path: "/composer.json", isDir: false, size: 3024, modTime: "2026-12-10T15:43:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "deploy", group: "deploy" },
-      { name: "README.md", path: "/README.md", isDir: false, size: 6420, modTime: "2026-12-10T15:43:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "deploy", group: "deploy" },
+      { name: ".bun", path: "/root/.bun", isDir: true, size: 0, modTime: "2026-12-12T18:18:00Z", mode: "drwxr-xr-x", modeOctal: "0755", owner: "root", group: "root" },
+      { name: ".cache", path: "/root/.cache", isDir: true, size: 0, modTime: "2026-12-05T04:44:00Z", mode: "drwx------", modeOctal: "0700", owner: "root", group: "root" },
+      { name: ".config", path: "/root/.config", isDir: true, size: 0, modTime: "2026-12-11T16:12:00Z", mode: "drwx------", modeOctal: "0700", owner: "root", group: "root" },
+      { name: ".local", path: "/root/.local", isDir: true, size: 0, modTime: "2026-12-05T08:38:00Z", mode: "drwx------", modeOctal: "0700", owner: "root", group: "root" },
+      { name: ".ssh", path: "/root/.ssh", isDir: true, size: 0, modTime: "2026-12-05T04:30:00Z", mode: "drwx------", modeOctal: "0700", owner: "root", group: "root" },
+      { name: ".step", path: "/root/.step", isDir: true, size: 0, modTime: "2026-12-12T13:09:00Z", mode: "drwx------", modeOctal: "0700", owner: "root", group: "root" },
+      { name: ".bash_history", path: "/root/.bash_history", isDir: false, size: 2765, modTime: "2026-12-13T15:19:00Z", mode: "-rw-------", modeOctal: "0600", owner: "root", group: "root" },
+      { name: ".bashrc", path: "/root/.bashrc", isDir: false, size: 3072, modTime: "2024-04-22T13:04:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "root", group: "root" },
+      { name: ".lesshst", path: "/root/.lesshst", isDir: false, size: 20, modTime: "2026-12-10T13:09:00Z", mode: "-rw-------", modeOctal: "0600", owner: "root", group: "root" },
+      { name: ".profile", path: "/root/.profile", isDir: false, size: 161, modTime: "2024-04-22T13:04:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "root", group: "root" },
     ],
+    CopyServerFile: async () => "",
+    MoveServerFile: async () => "",
+    UploadServerFolder: async () => "",
     ServerReadFile: async () => "# Production notes\n\nService is healthy.\n",
     ServerWriteFile: async () => {},
     LocalOverview: async () => ({
@@ -1786,7 +1847,11 @@ async function run(theme) {
   await shot(page, `add-database-${theme}`);
   await page.keyboard.press("Escape");
 
-  const homeTab = () => page.getByRole("tab", { name: "Home" }).first().click();
+  const homeTab = async () => {
+    await page.getByRole("button", { name: "All services" }).click();
+    await page.getByRole("menuitem", { name: "Home", exact: true }).click();
+    await page.waitForTimeout(150);
+  };
 
   await page
     .locator(".service-row")
@@ -2109,14 +2174,14 @@ async function run(theme) {
   await shot(page, `notes-preview-${theme}`);
   await page.locator(".tab.active .tab-close").click();
   await page.waitForTimeout(150);
-  await page.locator(".topbar-actions").getByRole("button", { name: "New tab" }).click();
+  await page.getByRole("button", { name: "New tab" }).click();
   await page.getByRole("menuitem", { name: "Notes" }).click();
   await page.waitForTimeout(250);
   await shot(page, `notes-empty-${theme}`);
   await homeTab();
 
   // Open Finance through the "+" menu.
-  await page.locator(".topbar-actions").getByRole("button", { name: "New tab" }).click();
+  await page.getByRole("button", { name: "New tab" }).click();
   await page.getByRole("menuitem", { name: "Finance" }).click();
   await page.waitForTimeout(400);
   await shot(page, `finance-dashboard-${theme}`);
@@ -2349,14 +2414,20 @@ async function run(theme) {
 
   // Home is a singleton: clicking the Home menu item focuses the existing tab.
   for (let i = 0; i < 3; i += 1) {
-    await page.locator(".topbar-actions").getByRole("button", { name: "New tab" }).click();
+    await page.getByRole("button", { name: "New tab" }).click();
     await page.getByRole("menuitem", { name: "Home", exact: true }).click();
     await page.waitForTimeout(150);
   }
   await page.waitForTimeout(250);
-  const homeTabCount = await page.getByRole("tab", { name: "Home", exact: true }).count();
-  if (homeTabCount !== 1) {
-    throw new Error(`Home singleton failed: found ${homeTabCount} Home tabs`);
+  const homeTabCount = await page
+    .locator(".tab-list .tab")
+    .filter({ hasText: "Home" })
+    .count();
+  const homeGridActive = await page.locator(".topbar-grid.active").count();
+  if (homeTabCount !== 0 || homeGridActive !== 1) {
+    throw new Error(
+      `Home singleton failed: ${homeTabCount} Home pills, grid active ${homeGridActive}`,
+    );
   }
   await shot(page, `home-singleton-${theme}`);
   await page.getByRole("tab", { name: "Finance" }).click();

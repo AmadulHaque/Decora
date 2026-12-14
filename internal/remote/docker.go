@@ -2,9 +2,12 @@ package remote
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -15,6 +18,8 @@ type DockerContainer struct {
 	State     string `json:"state"`
 	Status    string `json:"status"`
 	Ports     string `json:"ports"`
+	CPU       string `json:"cpu"`
+	Mem       string `json:"mem"`
 	CreatedAt string `json:"createdAt"`
 }
 
@@ -39,14 +44,31 @@ type DockerNetwork struct {
 	Scope  string `json:"scope"`
 }
 
+type DockerDiskUsage struct {
+	Type        string `json:"type"`
+	Total       string `json:"total"`
+	Active      string `json:"active"`
+	Size        string `json:"size"`
+	Reclaimable string `json:"reclaimable"`
+}
+
+type DockerInstalledApp struct {
+	ID    string `json:"id"`
+	Port  int    `json:"port"`
+	State string `json:"state"`
+}
+
 type DockerStatus struct {
-	Installed  bool              `json:"installed"`
-	Version    string            `json:"version"`
-	Active     bool              `json:"active"`
-	Containers []DockerContainer `json:"containers"`
-	Images     []DockerImage     `json:"images"`
-	Volumes    []DockerVolume    `json:"volumes"`
-	Networks   []DockerNetwork   `json:"networks"`
+	Installed  bool                 `json:"installed"`
+	Version    string               `json:"version"`
+	Active     bool                 `json:"active"`
+	Compose    bool                 `json:"compose"`
+	Containers []DockerContainer    `json:"containers"`
+	Images     []DockerImage        `json:"images"`
+	Volumes    []DockerVolume       `json:"volumes"`
+	Networks   []DockerNetwork      `json:"networks"`
+	DiskUsage  []DockerDiskUsage    `json:"diskUsage"`
+	Apps       []DockerInstalledApp `json:"apps"`
 }
 
 type DockerActionInput struct {
@@ -58,6 +80,10 @@ type DockerActionInput struct {
 	Env     string `json:"env"`
 	Command string `json:"command"`
 	Restart string `json:"restart"`
+	App     string `json:"app"`
+	Port    int    `json:"port"`
+	Prune   string `json:"prune"`
+	Driver  string `json:"driver"`
 }
 
 const dockerStatusScript = `
@@ -72,10 +98,30 @@ if command -v docker >/dev/null 2>&1; then
   fi
   if [ -n "$DOCKER" ]; then
     printf 'ACTIVE\t1\n'
+    if $DOCKER compose version >/dev/null 2>&1; then printf 'COMPOSE\t1\n'; else printf 'COMPOSE\t0\n'; fi
     $DOCKER ps -a --format 'CTR	{{.ID}}	{{.Names}}	{{.Image}}	{{.State}}	{{.Status}}	{{.Ports}}	{{.CreatedAt}}' 2>/dev/null
     $DOCKER images --format 'IMG	{{.ID}}	{{.Repository}}	{{.Tag}}	{{.Size}}	{{.CreatedSince}}' 2>/dev/null
     $DOCKER volume ls --format 'VOL	{{.Name}}	{{.Driver}}	{{.Mountpoint}}' 2>/dev/null
     $DOCKER network ls --format 'NET	{{.ID}}	{{.Name}}	{{.Driver}}	{{.Scope}}' 2>/dev/null
+    $DOCKER system df --format 'DF	{{.Type}}	{{.TotalCount}}	{{.Active}}	{{.Size}}	{{.Reclaimable}}' 2>/dev/null
+    $DOCKER stats --no-stream --format 'STAT	{{.ID}}	{{.CPUPerc}}	{{.MemUsage}}' 2>/dev/null
+    APPS_ROOT=/opt/daystack-apps
+    if [ -d "$APPS_ROOT" ]; then
+      for dir in "$APPS_ROOT"/*; do
+        [ -d "$dir" ] || continue
+        app=$(basename "$dir")
+        port=$(cat "$dir/.port" 2>/dev/null || true)
+        states=$($DOCKER ps -a --filter "label=com.docker.compose.project=daystack-$app" --format '{{.State}}' 2>/dev/null)
+        if echo "$states" | grep -q '^running$'; then
+          state=running
+        elif [ -n "$states" ]; then
+          state=stopped
+        else
+          state=missing
+        fi
+        printf 'APP\t%s\t%s\t%s\n' "$app" "$port" "$state"
+      done
+    fi
   else
     printf 'ACTIVE\t0\n'
   fi
@@ -130,7 +176,10 @@ func parseDockerStatus(out string) DockerStatus {
 		Images:     []DockerImage{},
 		Volumes:    []DockerVolume{},
 		Networks:   []DockerNetwork{},
+		DiskUsage:  []DockerDiskUsage{},
+		Apps:       []DockerInstalledApp{},
 	}
+	stats := map[string][2]string{}
 	for _, raw := range strings.Split(out, "\n") {
 		line := strings.TrimRight(raw, "\r")
 		switch {
@@ -138,8 +187,39 @@ func parseDockerStatus(out string) DockerStatus {
 			status.Installed = strings.TrimSpace(strings.TrimPrefix(line, "INSTALLED\t")) == "1"
 		case strings.HasPrefix(line, "ACTIVE\t"):
 			status.Active = strings.TrimSpace(strings.TrimPrefix(line, "ACTIVE\t")) == "1"
+		case strings.HasPrefix(line, "COMPOSE\t"):
+			status.Compose = strings.TrimSpace(strings.TrimPrefix(line, "COMPOSE\t")) == "1"
 		case strings.HasPrefix(line, "VERSION\t"):
 			status.Version = strings.TrimSpace(strings.TrimPrefix(line, "VERSION\t"))
+		case strings.HasPrefix(line, "DF\t"):
+			fields := strings.Split(strings.TrimPrefix(line, "DF\t"), "\t")
+			if len(fields) < 5 {
+				continue
+			}
+			status.DiskUsage = append(status.DiskUsage, DockerDiskUsage{
+				Type:        fields[0],
+				Total:       fields[1],
+				Active:      fields[2],
+				Size:        fields[3],
+				Reclaimable: fields[4],
+			})
+		case strings.HasPrefix(line, "STAT\t"):
+			fields := strings.Split(strings.TrimPrefix(line, "STAT\t"), "\t")
+			if len(fields) < 3 {
+				continue
+			}
+			stats[fields[0]] = [2]string{fields[1], fields[2]}
+		case strings.HasPrefix(line, "APP\t"):
+			fields := strings.Split(strings.TrimPrefix(line, "APP\t"), "\t")
+			if len(fields) < 3 {
+				continue
+			}
+			port, _ := strconv.Atoi(strings.TrimSpace(fields[1]))
+			status.Apps = append(status.Apps, DockerInstalledApp{
+				ID:    fields[0],
+				Port:  port,
+				State: fields[2],
+			})
 		case strings.HasPrefix(line, "CTR\t"):
 			fields := strings.Split(strings.TrimPrefix(line, "CTR\t"), "\t")
 			if len(fields) < 7 {
@@ -187,6 +267,16 @@ func parseDockerStatus(out string) DockerStatus {
 				Driver: fields[2],
 				Scope:  fields[3],
 			})
+		}
+	}
+	for i := range status.Containers {
+		id := status.Containers[i].ID
+		for key, value := range stats {
+			if strings.HasPrefix(id, key) || strings.HasPrefix(key, id) {
+				status.Containers[i].CPU = value[0]
+				status.Containers[i].Mem = value[1]
+				break
+			}
 		}
 	}
 	return status
@@ -291,9 +381,182 @@ echo 'Docker restarted.'`, "Docker restarted", nil
 		}
 		return dockerPreamble + "$DOCKER network rm " + quote(name) +
 			"\necho 'Network removed.'", "Network removed", nil
+	case "network-create":
+		return dockerNetworkCreateScript(in)
+	case "inspect":
+		return dockerInspectScript(in)
+	case "prune", "remove-stopped":
+		return dockerPruneScript(in)
+	case "apps-install":
+		return dockerAppInstallScript(in)
+	case "apps-start", "apps-stop", "apps-update", "apps-logs", "apps-uninstall":
+		return dockerAppActionScript(action, in)
 	default:
 		return "", "", fmt.Errorf("unknown docker action %q", in.Action)
 	}
+}
+
+const dockerAppsRoot = "/opt/daystack-apps"
+
+var safeDockerNetwork = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+
+func randomDockerSecret() (string, error) {
+	buf := make([]byte, 24)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
+}
+
+func dockerAppProject(id string) string {
+	return "daystack-" + id
+}
+
+func dockerAppPort(port int) (int, error) {
+	if port < 1 || port > 65535 {
+		return 0, errors.New("port must be between 1 and 65535")
+	}
+	return port, nil
+}
+
+func dockerAppCompose(app DockerApp, port int) (string, error) {
+	compose := buildDockerAppCompose(app, port, "${APP_SECRET}")
+	if strings.TrimSpace(compose) == "" {
+		return "", fmt.Errorf("no compose recipe for app %q", app.ID)
+	}
+	return compose, nil
+}
+
+func dockerAppInstallScript(in DockerActionInput) (string, string, error) {
+	app, ok := findDockerApp(strings.TrimSpace(in.App))
+	if !ok {
+		return "", "", fmt.Errorf("unknown app %q", in.App)
+	}
+	port, err := dockerAppPort(in.Port)
+	if err != nil {
+		return "", "", err
+	}
+	secret, err := randomDockerSecret()
+	if err != nil {
+		return "", "", err
+	}
+	compose, err := dockerAppCompose(app, port)
+	if err != nil {
+		return "", "", err
+	}
+	project := dockerAppProject(app.ID)
+	script := sudoPreamble + dockerPreamble + fmt.Sprintf(`
+if ! $DOCKER compose version >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then
+    $SUDO apt-get update -qq >/dev/null 2>&1 || true
+    $SUDO apt-get install -y -qq docker-compose-plugin >/dev/null 2>&1 || true
+  fi
+fi
+if ! $DOCKER compose version >/dev/null 2>&1; then
+  echo 'Docker Compose is required. Install the docker-compose-plugin package.' >&2
+  exit 1
+fi
+APPS_ROOT=%s
+APP_DIR="$APPS_ROOT/%s"
+$SUDO mkdir -p "$APP_DIR"
+if [ ! -f "$APP_DIR/.env" ]; then
+  printf 'APP_SECRET=%%s\n' '%s' | $SUDO tee "$APP_DIR/.env" >/dev/null
+fi
+cat <<'DAYSTACK_COMPOSE' | $SUDO tee "$APP_DIR/compose.yml" >/dev/null
+%s
+DAYSTACK_COMPOSE
+printf '%%d\n' %d | $SUDO tee "$APP_DIR/.port" >/dev/null
+$SUDO chmod 755 "$APPS_ROOT" "$APP_DIR"
+$SUDO chmod 644 "$APP_DIR/compose.yml" "$APP_DIR/.port"
+$SUDO chown "root:$(id -gn)" "$APP_DIR/.env" 2>/dev/null || true
+$SUDO chmod 640 "$APP_DIR/.env" 2>/dev/null || true
+cd "$APP_DIR" && $DOCKER compose -p %s up -d
+echo 'App installed.'
+`, dockerAppsRoot, app.ID, secret, compose, port, quote(project))
+	return script, app.Name + " installed", nil
+}
+
+func dockerAppActionScript(action string, in DockerActionInput) (string, string, error) {
+	app, ok := findDockerApp(strings.TrimSpace(in.App))
+	if !ok {
+		return "", "", fmt.Errorf("unknown app %q", in.App)
+	}
+	project := dockerAppProject(app.ID)
+	dir := dockerAppsRoot + "/" + app.ID
+	compose := `cd ` + quote(dir) + ` && $DOCKER compose -p ` + quote(project)
+	switch action {
+	case "apps-start":
+		return sudoPreamble + dockerPreamble + `if [ ! -f ` + quote(dir+"/compose.yml") + ` ]; then
+  echo 'App is not installed.' >&2
+  exit 1
+fi
+` + compose + ` up -d
+echo 'App started.'`, app.Name + " started", nil
+	case "apps-stop":
+		return sudoPreamble + dockerPreamble + compose + ` stop
+echo 'App stopped.'`, app.Name + " stopped", nil
+	case "apps-update":
+		return sudoPreamble + dockerPreamble + compose + ` pull
+` + compose + ` up -d
+echo 'App updated.'`, app.Name + " updated", nil
+	case "apps-logs":
+		return sudoPreamble + dockerPreamble + compose + ` logs --tail 300 --no-color 2>&1`, app.Name + " logs", nil
+	case "apps-uninstall":
+		return sudoPreamble + dockerPreamble + compose + ` down --volumes
+$SUDO rm -rf ` + quote(dir) + `
+echo 'App and its data removed.'`, app.Name + " removed", nil
+	default:
+		return "", "", fmt.Errorf("unknown app action %q", action)
+	}
+}
+
+func dockerNetworkCreateScript(in DockerActionInput) (string, string, error) {
+	name := strings.TrimSpace(in.Name)
+	if !safeDockerNetwork.MatchString(name) {
+		return "", "", fmt.Errorf("invalid network name %q", in.Name)
+	}
+	driver := strings.ToLower(strings.TrimSpace(in.Driver))
+	if driver == "" {
+		driver = "bridge"
+	}
+	switch driver {
+	case "bridge", "overlay", "macvlan", "ipvlan":
+	default:
+		return "", "", fmt.Errorf("invalid network driver %q", in.Driver)
+	}
+	return dockerPreamble + "$DOCKER network create --driver " + quote(driver) + " " + quote(name) +
+		"\necho 'Network created.'", "Network created", nil
+}
+
+func dockerInspectScript(in DockerActionInput) (string, string, error) {
+	name := strings.TrimSpace(in.ID)
+	if !safeDockerNetwork.MatchString(name) {
+		return "", "", fmt.Errorf("invalid network name %q", in.ID)
+	}
+	return dockerPreamble + "$DOCKER network inspect " + quote(name) + " 2>&1", "Network inspect", nil
+}
+
+func dockerPruneScript(in DockerActionInput) (string, string, error) {
+	target := strings.ToLower(strings.TrimSpace(in.Prune))
+	if in.Action == "remove-stopped" {
+		target = "containers"
+	}
+	commands := map[string]string{
+		"containers": "container prune -f",
+		"images":     "image prune -f",
+		"images-all": "image prune -a -f",
+		"volumes":    "volume prune -f",
+		"networks":   "network prune -f",
+		"builder":    "builder prune -f",
+		"system":     "system prune -f",
+		"system-all": "system prune -a --volumes -f",
+	}
+	command, ok := commands[target]
+	if !ok {
+		return "", "", fmt.Errorf("unknown prune target %q", in.Prune)
+	}
+	return dockerPreamble + "$DOCKER " + command +
+		"\necho 'Prune complete.'", "Prune complete", nil
 }
 
 func dockerID(value string) (string, error) {

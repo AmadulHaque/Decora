@@ -15,6 +15,7 @@ import type {
   DatabaseInfo,
   DatabaseRecord,
   DockerActionInput,
+  DockerApp,
   DockerStatus,
   FileEntry,
   FirewallActionInput,
@@ -256,6 +257,7 @@ export const api = {
     call<QuickActionResult>("QuickAction", serverId, action, params),
   dockerStatus: (serverId: string) =>
     call<DockerStatus>("DockerStatus", serverId),
+  dockerApps: () => call<DockerApp[]>("DockerApps"),
   dockerAction: (serverId: string, input: DockerActionInput) =>
     call<SystemActionResult>("DockerAction", serverId, input),
   firewallStatus: (serverId: string) =>
@@ -399,6 +401,12 @@ export const api = {
     call<void>("ChmodServerFile", id, path, mode),
   uploadServerFile: (id: string, dir: string) =>
     call<string>("UploadServerFile", id, dir),
+  uploadServerFolder: (id: string, dir: string) =>
+    call<string>("UploadServerFolder", id, dir),
+  copyServerFile: (id: string, source: string, destDir: string) =>
+    call<string>("CopyServerFile", id, source, destDir),
+  moveServerFile: (id: string, source: string, destDir: string) =>
+    call<string>("MoveServerFile", id, source, destDir),
   downloadServerFile: (id: string, file: string) =>
     call<string>("DownloadServerFile", id, file),
 

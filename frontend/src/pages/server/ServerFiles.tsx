@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import type { FileEntry } from "../../lib/types";
 import { EmptyState, Icon, Modal, Spinner } from "../../components/ui";
@@ -29,8 +29,29 @@ function siblingPath(filePath: string, name: string): string {
   return `${base}/${name}`;
 }
 
+function parentDir(filePath: string): string {
+  const index = filePath.lastIndexOf("/");
+  if (index <= 0) return "/";
+  return filePath.slice(0, index);
+}
+
+function deriveHome(entries: FileEntry[]): string {
+  const first = entries.find((entry) => entry.path.startsWith("/"));
+  return first ? parentDir(first.path) : "";
+}
+
+function pathLabel(dir: string): string {
+  if (!dir || dir === "~") return "Home";
+  if (dir === "/") return "/";
+  const parts = dir.split("/").filter(Boolean);
+  return parts[parts.length - 1] || "/";
+}
+
 type DialogKind = "folder" | "file" | "rename" | "chmod";
 type SortKey = "name" | "size" | "modified";
+type Tab = { id: string; path: string };
+type Clipboard = { op: "cut" | "copy"; entry: FileEntry };
+type BusyAction = "" | "upload" | "folder" | "download" | "paste";
 
 interface FileDialog {
   kind: DialogKind;
@@ -71,15 +92,20 @@ export default function ServerFiles(props: { serverId: string }) {
   const initialEntries = readCache<FileEntry[]>(filesKey(""));
   const [path, setPath] = useState("");
   const [pathInput, setPathInput] = useState("~");
+  const [homePath, setHomePath] = useState(() => deriveHome(initialEntries ?? []));
   const [entries, setEntries] = useState<FileEntry[]>(initialEntries ?? []);
   const [loading, setLoading] = useState(initialEntries === undefined);
-  const [busy, setBusy] = useState(false);
-  const [showHidden, setShowHidden] = useState(false);
+  const [busy, setBusy] = useState<BusyAction>("");
+  const [showHidden, setShowHidden] = useState(true);
   const [filter, setFilter] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "name", dir: 1 });
   const [error, setError] = useState("");
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [clipboard, setClipboard] = useState<Clipboard | null>(null);
   const [editingPath, setEditingPath] = useState(false);
+  const [tabs, setTabs] = useState<Tab[]>([{ id: "fm-tab-1", path: "" }]);
+  const [activeTabId, setActiveTabId] = useState("fm-tab-1");
+  const tabSequence = useRef(1);
   const [history, setHistory] = useState<{ stack: string[]; index: number }>({
     stack: [""],
     index: 0,
@@ -91,10 +117,11 @@ export default function ServerFiles(props: { serverId: string }) {
   const load = useCallback(
     (dir: string) => {
       const cached = readCache<FileEntry[]>(filesKey(dir));
+      setPath(dir);
+      setPathInput(dir);
       if (cached) {
         setEntries(cached);
-        setPath(dir);
-        setPathInput(dir || "~");
+        if (!dir) setHomePath((current) => current || deriveHome(cached));
       }
       setLoading(cached === undefined);
       setError("");
@@ -103,8 +130,7 @@ export default function ServerFiles(props: { serverId: string }) {
         .then((list) => {
           writeCache(filesKey(dir), list);
           setEntries(list);
-          setPath(dir);
-          setPathInput(dir || "~");
+          if (!dir) setHomePath((current) => current || deriveHome(list));
         })
         .catch((e) => setError(errorMessage(e)))
         .finally(() => setLoading(false));
@@ -114,6 +140,15 @@ export default function ServerFiles(props: { serverId: string }) {
 
   useEffect(() => load(""), [load]);
 
+  const setActiveTabPath = useCallback(
+    (dir: string) => {
+      setTabs((current) =>
+        current.map((tab) => (tab.id === activeTabId ? { ...tab, path: dir } : tab)),
+      );
+    },
+    [activeTabId],
+  );
+
   const navigate = useCallback(
     (dir: string) => {
       setHistory((current) => {
@@ -122,48 +157,88 @@ export default function ServerFiles(props: { serverId: string }) {
         stack.push(dir);
         return { stack, index: stack.length - 1 };
       });
+      setActiveTabPath(dir);
       load(dir);
     },
-    [load],
+    [load, setActiveTabPath],
   );
+
+  function jump(dir: string) {
+    setActiveTabPath(dir);
+    load(dir);
+  }
 
   function goBack() {
     if (history.index === 0) return;
+    const dir = history.stack[history.index - 1];
     setHistory({ ...history, index: history.index - 1 });
-    load(history.stack[history.index - 1]);
+    jump(dir);
   }
 
   function goForward() {
     if (history.index >= history.stack.length - 1) return;
+    const dir = history.stack[history.index + 1];
     setHistory({ ...history, index: history.index + 1 });
-    load(history.stack[history.index + 1]);
+    jump(dir);
   }
 
   function goUp() {
-    if (!path || path === "~" || path === "/") return;
-    const parent = path.replace(/\/+$/, "").split("/").slice(0, -1).join("/") || "/";
-    navigate(parent);
+    const currentPath = path || homePath;
+    if (!currentPath || currentPath === "~" || currentPath === "/") return;
+    navigate(parentDir(currentPath));
   }
 
+  function activateTab(tab: Tab) {
+    if (tab.id === activeTabId) return;
+    setActiveTabId(tab.id);
+    setHistory({ stack: [tab.path], index: 0 });
+    load(tab.path);
+  }
+
+  function addTab() {
+    const id = `fm-tab-${++tabSequence.current}`;
+    setTabs((current) => [...current, { id, path }]);
+    setActiveTabId(id);
+    setHistory({ stack: [path], index: 0 });
+    load(path);
+  }
+
+  function closeTab(id: string) {
+    if (tabs.length <= 1) return;
+    const index = tabs.findIndex((tab) => tab.id === id);
+    if (index < 0) return;
+    const next = tabs.filter((tab) => tab.id !== id);
+    setTabs(next);
+    if (id === activeTabId) {
+      const fallback = next[Math.min(index, next.length - 1)];
+      setActiveTabId(fallback.id);
+      setHistory({ stack: [fallback.path], index: 0 });
+      load(fallback.path);
+    }
+  }
+
+  const displayPath = path || homePath;
+
   const crumbs = useMemo(() => {
-    if (!path || path === "~") return [{ label: "~", path: "" }];
+    if (!displayPath) return [{ label: "~", path: "" }];
+    if (displayPath === "~") return [{ label: "~", path: "" }];
     const out: { label: string; path: string }[] = [];
-    if (path.startsWith("/")) {
+    if (displayPath.startsWith("/")) {
       out.push({ label: "/", path: "/" });
-      const parts = path.split("/").filter(Boolean);
+      const parts = displayPath.split("/").filter(Boolean);
       parts.forEach((part, index) => {
         out.push({ label: part, path: `/${parts.slice(0, index + 1).join("/")}` });
       });
       return out;
     }
     out.push({ label: "~", path: "" });
-    const rest = path.startsWith("~/") ? path.slice(2) : path;
+    const rest = displayPath.startsWith("~/") ? displayPath.slice(2) : displayPath;
     const parts = rest.split("/").filter(Boolean);
     parts.forEach((part, index) => {
       out.push({ label: part, path: parts.slice(0, index + 1).join("/") });
     });
     return out;
-  }, [path]);
+  }, [displayPath]);
 
   const visibleEntries = useMemo(() => {
     const needle = filter.trim().toLowerCase();
@@ -189,8 +264,6 @@ export default function ServerFiles(props: { serverId: string }) {
     ? entries.find((entry) => entry.path === selectedPath) ?? null
     : null;
   const hasRootOwned = entries.some((entry) => entry.owner === "root");
-  const folderCount = visibleEntries.filter((entry) => entry.isDir).length;
-  const fileCount = visibleEntries.length - folderCount;
 
   function toggleSort(key: SortKey) {
     setSort((current) =>
@@ -288,7 +361,7 @@ export default function ServerFiles(props: { serverId: string }) {
   }
 
   async function upload() {
-    setBusy(true);
+    setBusy("upload");
     setError("");
     try {
       const target = await api.uploadServerFile(props.serverId, path);
@@ -299,12 +372,28 @@ export default function ServerFiles(props: { serverId: string }) {
     } catch (e) {
       setError(errorMessage(e));
     } finally {
-      setBusy(false);
+      setBusy("");
+    }
+  }
+
+  async function uploadFolder() {
+    setBusy("folder");
+    setError("");
+    try {
+      const target = await api.uploadServerFolder(props.serverId, path);
+      if (target) {
+        toast(`Uploaded folder to ${target}`);
+        load(path);
+      }
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy("");
     }
   }
 
   async function download(entry: FileEntry) {
-    setBusy(true);
+    setBusy("download");
     setError("");
     try {
       const target = await api.downloadServerFile(props.serverId, entry.path);
@@ -312,21 +401,103 @@ export default function ServerFiles(props: { serverId: string }) {
     } catch (e) {
       setError(errorMessage(e));
     } finally {
-      setBusy(false);
+      setBusy("");
+    }
+  }
+
+  async function paste() {
+    if (!clipboard) return;
+    setBusy("paste");
+    setError("");
+    try {
+      if (clipboard.op === "cut") {
+        await api.moveServerFile(props.serverId, clipboard.entry.path, path);
+        setClipboard(null);
+        toast(`Moved “${clipboard.entry.name}”`);
+      } else {
+        await api.copyServerFile(props.serverId, clipboard.entry.path, path);
+        toast(`Copied “${clipboard.entry.name}”`);
+      }
+      setSelectedPath(null);
+      load(path);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy("");
     }
   }
 
   async function deleteEntry(entry: FileEntry) {
     await api.deleteServerFile(props.serverId, entry.path);
     toast(`Deleted “${entry.name}”`);
+    if (clipboard?.entry.path === entry.path) setClipboard(null);
     setSelectedPath(null);
     load(path);
   }
 
   const canDownload = Boolean(selected && !selected.isDir);
+  const tabLabel = (tabPath: string) => pathLabel(tabPath || homePath);
 
   return (
     <div className="file-manager">
+      <div className="fm-tabbar">
+        <div className="fm-tabs" role="tablist" aria-label="Open folders">
+          {tabs.map((tab) => {
+            const label = tabLabel(tab.path);
+            const active = tab.id === activeTabId;
+            return (
+              <div
+                key={tab.id}
+                role="tab"
+                aria-selected={active}
+                tabIndex={0}
+                className={`fm-tab ${active ? "active" : ""}`}
+                title={tab.path || homePath || "~"}
+                onClick={() => activateTab(tab)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    activateTab(tab);
+                  }
+                }}
+              >
+                <Icon name="folder" size={13} />
+                <span className="fm-tab-label">{label}</span>
+                {tabs.length > 1 && (
+                  <button
+                    type="button"
+                    className="fm-tab-close"
+                    title="Close tab"
+                    aria-label={`Close ${label}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      closeTab(tab.id);
+                    }}
+                  >
+                    <Icon name="close" size={10} />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          className="fm-tab-add"
+          title="New tab"
+          aria-label="New tab"
+          onClick={addTab}
+        >
+          <Icon name="plus" size={14} />
+        </button>
+        <div className="spacer" />
+        {hasRootOwned && (
+          <span className="fm-sudo" title="Some entries are owned by root; changing them may require sudo">
+            <Icon name="key" size={12} /> sudo
+          </span>
+        )}
+      </div>
+
       <div className="fm-pathbar">
         <div className="fm-nav">
           <button
@@ -352,7 +523,7 @@ export default function ServerFiles(props: { serverId: string }) {
             title="Up one level"
             aria-label="Up one level"
             onClick={goUp}
-            disabled={!path || path === "~" || path === "/"}
+            disabled={!displayPath || displayPath === "~" || displayPath === "/"}
           >
             <Icon name="arrowUp" size={15} />
           </button>
@@ -390,16 +561,18 @@ export default function ServerFiles(props: { serverId: string }) {
             className="fm-crumbs"
             title="Double-click to edit the path"
             onDoubleClick={() => {
-              setPathInput(path || "~");
+              setPathInput(displayPath || "~");
               setEditingPath(true);
             }}
           >
             {crumbs.map((crumb, index) => (
               <Fragment key={`${crumb.path}-${index}`}>
-                {index > 0 && <Icon name="chevronRight" size={12} />}
+                {index > 0 && crumbs[index - 1].label !== "/" && (
+                  <Icon name="chevronRight" size={12} />
+                )}
                 <button
                   type="button"
-                  className="fm-crumb"
+                  className={`fm-crumb ${index === crumbs.length - 1 ? "current" : ""}`}
                   onClick={() => navigate(crumb.path)}
                   title={crumb.path || "~"}
                 >
@@ -410,35 +583,25 @@ export default function ServerFiles(props: { serverId: string }) {
           </div>
         )}
 
-        <div className="fm-path-actions">
-          {hasRootOwned && (
-            <span
-              className="fm-sudo"
-              title="Some entries are owned by root; changing them may require sudo"
-            >
-              <Icon name="shield" size={12} /> sudo
-            </span>
-          )}
-          <button
-            className="fm-nav-btn"
-            title="Refresh"
-            aria-label="Refresh"
-            onClick={() => load(path)}
-            disabled={loading}
-          >
-            {loading ? <Spinner size={14} /> : <Icon name="refresh" size={15} />}
-          </button>
-          <label className="fm-search">
-            <Icon name="search" size={13} />
-            <input
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Filter"
-              spellCheck={false}
-              aria-label="Filter entries"
-            />
-          </label>
-        </div>
+        <button
+          className="fm-nav-btn"
+          title="Refresh"
+          aria-label="Refresh"
+          onClick={() => load(path)}
+          disabled={loading}
+        >
+          {loading ? <Spinner size={14} /> : <Icon name="refresh" size={15} />}
+        </button>
+        <label className="fm-search">
+          <Icon name="search" size={13} />
+          <input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Filter"
+            spellCheck={false}
+            aria-label="Filter entries"
+          />
+        </label>
       </div>
 
       <div className="fm-toolbar">
@@ -446,13 +609,21 @@ export default function ServerFiles(props: { serverId: string }) {
           <button
             className="fm-tool"
             onClick={() => void upload()}
-            disabled={loading || busy}
+            disabled={loading || busy !== ""}
             title="Upload a file to this folder"
           >
-            {busy ? <Spinner size={14} /> : <Icon name="upload" size={14} />}
+            {busy === "upload" ? <Spinner size={14} /> : <Icon name="upload" size={14} />}
             <span>Upload</span>
           </button>
-          <span className="fm-divider" />
+          <button
+            className="fm-tool"
+            onClick={() => void uploadFolder()}
+            disabled={loading || busy !== ""}
+            title="Upload a folder to this folder"
+          >
+            {busy === "folder" ? <Spinner size={14} /> : <Icon name="folder" size={14} />}
+            <span>Folder</span>
+          </button>
           <button
             className="fm-tool"
             onClick={() => openDialog("folder")}
@@ -469,15 +640,50 @@ export default function ServerFiles(props: { serverId: string }) {
           >
             <Icon name="filePlus" size={14} /> <span>New file</span>
           </button>
-          <span className="fm-divider" />
           <button
             className="fm-tool"
             onClick={() => selected && void download(selected)}
-            disabled={!canDownload || busy}
+            disabled={!canDownload || busy !== ""}
             title="Download the selected file"
           >
-            <Icon name="download" size={14} /> <span>Download</span>
+            {busy === "download" ? <Spinner size={14} /> : <Icon name="download" size={14} />}
+            <span>Download</span>
           </button>
+          <span className="fm-divider" />
+          <button
+            className="fm-tool"
+            onClick={() => {
+              if (!selected) return;
+              setClipboard({ op: "cut", entry: selected });
+              toast(`Cut “${selected.name}”`);
+            }}
+            disabled={!selected}
+            title="Cut the selected entry"
+          >
+            <Icon name="cut" size={14} /> <span>Cut</span>
+          </button>
+          <button
+            className="fm-tool"
+            onClick={() => {
+              if (!selected) return;
+              setClipboard({ op: "copy", entry: selected });
+              toast(`Copied “${selected.name}”`);
+            }}
+            disabled={!selected}
+            title="Copy the selected entry"
+          >
+            <Icon name="copy" size={14} /> <span>Copy</span>
+          </button>
+          <button
+            className="fm-tool"
+            onClick={() => void paste()}
+            disabled={!clipboard || busy !== ""}
+            title={clipboard ? `Paste “${clipboard.entry.name}” here` : "Nothing to paste"}
+          >
+            {busy === "paste" ? <Spinner size={14} /> : <Icon name="paste" size={14} />}
+            <span>Paste</span>
+          </button>
+          <span className="fm-divider" />
           <button
             className="fm-tool"
             onClick={() => selected && openDialog("rename", selected)}
@@ -486,16 +692,6 @@ export default function ServerFiles(props: { serverId: string }) {
           >
             <Icon name="edit" size={14} /> <span>Rename</span>
           </button>
-          <span className="fm-divider" />
-          <button
-            className="fm-tool"
-            onClick={() => selected && openDialog("chmod", selected)}
-            disabled={!selected}
-            title="Change permissions"
-          >
-            <Icon name="key" size={14} /> <span>Permissions</span>
-          </button>
-          <span className="fm-divider" />
           <button
             className="fm-tool danger"
             onClick={() => selected && setPendingDelete(selected)}
@@ -516,58 +712,69 @@ export default function ServerFiles(props: { serverId: string }) {
         </button>
       </div>
 
-      {error && (
-        <div className="form-error" style={{ marginBottom: 4 }}>
-          {error}
-        </div>
-      )}
+      {error && <div className="form-error fm-error">{error}</div>}
 
-      {loading ? (
-        <div className="fm-loading">
-          <Spinner size={16} /> Reading directory…
-        </div>
-      ) : visibleEntries.length === 0 ? (
-        <div className="fm-table-card">
-          <EmptyState
-            title={
-              filter.trim()
-                ? "No matching entries"
-                : entries.length > 0
-                  ? "Only hidden entries here"
-                  : "This folder is empty"
-            }
-            hint={
-              filter.trim()
-                ? "Try a different filter or clear the search."
-                : entries.length > 0
-                  ? "Turn on Hidden to show dotfiles in this folder."
-                  : "Nothing to show here. Use Up to browse another directory."
-            }
-            mark={<Icon name="folder" size={20} />}
-          />
-        </div>
-      ) : (
-        <div className="fm-table-card">
+      <div className="fm-table-card">
+        {loading ? (
+          <div className="fm-loading">
+            <Spinner size={16} /> Reading directory…
+          </div>
+        ) : visibleEntries.length === 0 ? (
+          <div className="fm-empty">
+            <EmptyState
+              title={
+                filter.trim()
+                  ? "No matching entries"
+                  : entries.length > 0
+                    ? "Only hidden entries here"
+                    : "This folder is empty"
+              }
+              hint={
+                filter.trim()
+                  ? "Try a different filter or clear the search."
+                  : entries.length > 0
+                    ? "Turn on Hidden to show dotfiles in this folder."
+                    : "Nothing to show here. Use Up to browse another directory."
+              }
+              mark={<Icon name="folder" size={20} />}
+            />
+          </div>
+        ) : (
           <div className="fm-table-scroll">
             <table className="data-table fm-table">
               <thead>
                 <tr>
                   <th>
-                    <button className={`fm-sort ${sort.key === "name" ? "active" : ""}`} onClick={() => toggleSort("name")}>
+                    <button
+                      className={`fm-sort ${sort.key === "name" ? "active" : ""}`}
+                      onClick={() => toggleSort("name")}
+                    >
                       Name
-                      {sort.key === "name" && <Icon name={sort.dir === 1 ? "arrowUp" : "arrowDown"} size={11} />}
+                      {sort.key === "name" && (
+                        <Icon name={sort.dir === 1 ? "arrowUp" : "arrowDown"} size={11} />
+                      )}
                     </button>
                   </th>
                   <th className="fm-col-size">
-                    <button className={`fm-sort ${sort.key === "size" ? "active" : ""}`} onClick={() => toggleSort("size")}>
+                    <button
+                      className={`fm-sort ${sort.key === "size" ? "active" : ""}`}
+                      onClick={() => toggleSort("size")}
+                    >
                       Size
-                      {sort.key === "size" && <Icon name={sort.dir === 1 ? "arrowUp" : "arrowDown"} size={11} />}
+                      {sort.key === "size" && (
+                        <Icon name={sort.dir === 1 ? "arrowUp" : "arrowDown"} size={11} />
+                      )}
                     </button>
                   </th>
                   <th className="fm-col-time">
-                    <button className={`fm-sort ${sort.key === "modified" ? "active" : ""}`} onClick={() => toggleSort("modified")}>
+                    <button
+                      className={`fm-sort ${sort.key === "modified" ? "active" : ""}`}
+                      onClick={() => toggleSort("modified")}
+                    >
                       Modified
-                      {sort.key === "modified" && <Icon name={sort.dir === 1 ? "arrowUp" : "arrowDown"} size={11} />}
+                      {sort.key === "modified" && (
+                        <Icon name={sort.dir === 1 ? "arrowUp" : "arrowDown"} size={11} />
+                      )}
                     </button>
                   </th>
                   <th className="fm-col-perm">Permissions</th>
@@ -578,7 +785,11 @@ export default function ServerFiles(props: { serverId: string }) {
                 {visibleEntries.map((entry) => (
                   <tr
                     key={entry.path}
-                    className={`fm-row clickable ${selectedPath === entry.path ? "selected" : ""}`}
+                    className={`fm-row clickable ${
+                      selectedPath === entry.path ? "selected" : ""
+                    } ${
+                      clipboard?.op === "cut" && clipboard.entry.path === entry.path ? "cut" : ""
+                    }`}
                     tabIndex={0}
                     onClick={() => setSelectedPath(entry.path)}
                     onDoubleClick={() => openEntry(entry)}
@@ -593,17 +804,28 @@ export default function ServerFiles(props: { serverId: string }) {
                     <td>
                       <span className="fm-name">
                         <span className={`fm-file-icon ${entry.isDir ? "dir" : "file"}`}>
-                          <Icon name={entry.isDir ? "folder" : "file"} size={15} />
+                          <Icon name={entry.isDir ? "folder" : "file"} size={14} />
                         </span>
                         <span className="fm-name-text">{entry.name}</span>
-                        {entry.owner === "root" && (
-                          <span className="fm-root-dot" title="Owned by root" />
-                        )}
                       </span>
                     </td>
-                    <td className="fm-col-size muted">{entry.isDir ? "—" : formatBytes(entry.size)}</td>
+                    <td className="fm-col-size muted">
+                      {entry.isDir ? "—" : formatBytes(entry.size)}
+                    </td>
                     <td className="fm-col-time muted">{formatStamp(entry.modTime)}</td>
-                    <td className="fm-col-perm mono text-small">{entry.mode}</td>
+                    <td className="fm-col-perm mono text-small">
+                      <button
+                        type="button"
+                        className="fm-perm"
+                        title="Change permissions"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openDialog("chmod", entry);
+                        }}
+                      >
+                        {entry.mode}
+                      </button>
+                    </td>
                     <td className="fm-col-owner mono text-small">
                       {entry.owner || "—"}
                       {entry.group ? `:${entry.group}` : ""}
@@ -613,27 +835,13 @@ export default function ServerFiles(props: { serverId: string }) {
               </tbody>
             </table>
           </div>
-          <div className="fm-footer">
-            <span>
-              {visibleEntries.length} {visibleEntries.length === 1 ? "item" : "items"}
-            </span>
-            <span className="fm-footer-dot" />
-            <span>
-              {folderCount} {folderCount === 1 ? "folder" : "folders"} · {fileCount}{" "}
-              {fileCount === 1 ? "file" : "files"}
-            </span>
-            {selected && (
-              <>
-                <span className="fm-footer-dot" />
-                <span>
-                  Selected <span className="mono">{selected.name}</span>
-                </span>
-              </>
-            )}
-            <span className="fm-hint">Double-click to open</span>
-          </div>
+        )}
+        <div className="fm-footer">
+          <span>
+            {visibleEntries.length} {visibleEntries.length === 1 ? "item" : "items"}
+          </span>
         </div>
-      )}
+      </div>
 
       {editor && (
         <Modal
@@ -661,7 +869,11 @@ export default function ServerFiles(props: { serverId: string }) {
             <p className="loading-line">Opening file…</p>
           ) : (
             <>
-              {editor.error && <div className="form-error" style={{ marginBottom: 10 }}>{editor.error}</div>}
+              {editor.error && (
+                <div className="form-error" style={{ marginBottom: 10 }}>
+                  {editor.error}
+                </div>
+              )}
               <textarea
                 className="file-editor"
                 value={editor.content}

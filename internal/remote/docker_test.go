@@ -15,6 +15,11 @@ func sampleDockerStatus() string {
 		"IMG\tsha256:aaa111\tghcr.io/acme/web\t2\t184MB\t2 weeks ago",
 		"VOL\tpgdata\tlocal\t/var/lib/docker/volumes/pgdata/_data",
 		"NET\tabcdef123456\tbridge\tbridge\tlocal",
+		"COMPOSE\t1",
+		"DF\tImages\t3\t2\t1.2GB\t400MB",
+		"DF\tBuild Cache\t0\t0\t0B\t0B",
+		"STAT\tabc123def456\t0.15%\t24.5MiB / 7.8GiB",
+		"APP\tn8n\t5678\trunning",
 	}
 	return strings.Join(lines, "\n") + "\n"
 }
@@ -48,6 +53,18 @@ func TestParseDockerStatus(t *testing.T) {
 	}
 	if len(status.Networks) != 1 || status.Networks[0].Name != "bridge" {
 		t.Fatalf("networks = %+v", status.Networks)
+	}
+	if !status.Compose {
+		t.Fatal("expected compose to be available")
+	}
+	if len(status.DiskUsage) != 2 || status.DiskUsage[0].Type != "Images" || status.DiskUsage[1].Reclaimable != "0B" {
+		t.Fatalf("disk usage = %+v", status.DiskUsage)
+	}
+	if len(status.Apps) != 1 || status.Apps[0].ID != "n8n" || status.Apps[0].Port != 5678 || status.Apps[0].State != "running" {
+		t.Fatalf("apps = %+v", status.Apps)
+	}
+	if status.Containers[0].CPU != "0.15%" || status.Containers[0].Mem != "24.5MiB / 7.8GiB" {
+		t.Fatalf("container stats = %+v", status.Containers[0])
 	}
 }
 
@@ -141,5 +158,113 @@ func TestDockerRunValidation(t *testing.T) {
 		if _, _, err := buildDockerActionScript(in); err == nil {
 			t.Fatalf("expected error for %+v", in)
 		}
+	}
+}
+
+func TestDockerAppCatalog(t *testing.T) {
+	apps := DockerApps()
+	if len(apps) < 20 {
+		t.Fatalf("catalog has only %d apps", len(apps))
+	}
+	for _, app := range apps {
+		if app.ID == "" || app.Name == "" || app.Category == "" || app.Description == "" {
+			t.Fatalf("incomplete app metadata: %+v", app)
+		}
+		if app.Port < 1 || app.Port > 65535 {
+			t.Fatalf("invalid default port for %s: %d", app.ID, app.Port)
+		}
+		compose := buildDockerAppCompose(app, app.Port, "${APP_SECRET}")
+		if !strings.Contains(compose, "services:") || !strings.Contains(compose, "127.0.0.1:") {
+			t.Fatalf("bad compose recipe for %s:\n%s", app.ID, compose)
+		}
+		if strings.Contains(compose, "{secret}") || strings.Contains(compose, "{port}") {
+			t.Fatalf("unresolved placeholder in %s:\n%s", app.ID, compose)
+		}
+	}
+}
+
+func TestDockerAppInstallScript(t *testing.T) {
+	script, message, err := buildDockerActionScript(DockerActionInput{
+		Action: "apps-install",
+		App:    "vaultwarden",
+		Port:   8080,
+	})
+	if err != nil {
+		t.Fatalf("install app: %v", err)
+	}
+	if message != "Vaultwarden installed" {
+		t.Fatalf("message = %q", message)
+	}
+	for _, want := range []string{
+		"/opt/daystack-apps",
+		"daystack-vaultwarden",
+		"APP_SECRET=",
+		"${APP_SECRET}",
+		"127.0.0.1:8080:80",
+		"compose -p 'daystack-vaultwarden' up -d",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("install script missing %q:\n%s", want, script)
+		}
+	}
+	for _, in := range []DockerActionInput{
+		{Action: "apps-install", App: "unknown", Port: 8080},
+		{Action: "apps-install", App: "n8n", Port: 0},
+		{Action: "apps-install", App: "n8n", Port: 70000},
+	} {
+		if _, _, err := buildDockerActionScript(in); err == nil {
+			t.Fatalf("expected app install error for %+v", in)
+		}
+	}
+}
+
+func TestDockerAppLifecycleScripts(t *testing.T) {
+	for action, want := range map[string]string{
+		"apps-start":     "up -d",
+		"apps-stop":      " stop",
+		"apps-update":    "pull",
+		"apps-logs":      "logs --tail 300",
+		"apps-uninstall": "down --volumes",
+	} {
+		script, _, err := buildDockerActionScript(DockerActionInput{Action: action, App: "n8n"})
+		if err != nil {
+			t.Fatalf("%s: %v", action, err)
+		}
+		if !strings.Contains(script, want) || !strings.Contains(script, "/opt/daystack-apps/n8n") {
+			t.Fatalf("%s script missing %q:\n%s", action, want, script)
+		}
+	}
+}
+
+func TestDockerNetworkAndPruneScripts(t *testing.T) {
+	script, _, err := buildDockerActionScript(DockerActionInput{
+		Action: "network-create",
+		Name:   "apps",
+		Driver: "bridge",
+	})
+	if err != nil {
+		t.Fatalf("network create: %v", err)
+	}
+	if !strings.Contains(script, "$DOCKER network create --driver 'bridge' 'apps'") {
+		t.Fatalf("network script = %s", script)
+	}
+	if _, _, err := buildDockerActionScript(DockerActionInput{Action: "network-create", Name: "bad name"}); err == nil {
+		t.Fatal("expected invalid network name error")
+	}
+	if _, _, err := buildDockerActionScript(DockerActionInput{Action: "network-create", Name: "apps", Driver: "host"}); err == nil {
+		t.Fatal("expected invalid driver error")
+	}
+	if _, _, err := buildDockerActionScript(DockerActionInput{Action: "inspect", ID: "bad name"}); err == nil {
+		t.Fatal("expected invalid inspect target error")
+	}
+	script, _, err = buildDockerActionScript(DockerActionInput{Action: "prune", Prune: "system-all"})
+	if err != nil {
+		t.Fatalf("prune: %v", err)
+	}
+	if !strings.Contains(script, "system prune -a --volumes -f") {
+		t.Fatalf("prune script = %s", script)
+	}
+	if _, _, err := buildDockerActionScript(DockerActionInput{Action: "prune", Prune: "everything"}); err == nil {
+		t.Fatal("expected unknown prune target error")
 	}
 }
