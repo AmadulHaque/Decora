@@ -43,10 +43,10 @@ func main() {
 		BackgroundColour: &options.RGBA{R: 244, G: 242, B: 237, A: 1},
 		AssetServer:      &assetserver.Options{Assets: assets},
 		Mac: &mac.Options{
-			// Native traffic lights, edge/corner resizing and the standard
-			// green-button zoom/fullscreen behaviour. No frameless window or
-			// CSS drag region is used.
-			TitleBar:             mac.TitleBarDefault(),
+			// Keep the native traffic lights but let the webview own the title
+			// bar area, so the tab strip is the top chrome. Edge/corner resizing
+			// and the green-button zoom/fullscreen behaviour are unchanged.
+			TitleBar:             mac.TitleBarHiddenInset(),
 			WindowIsTranslucent:  false,
 			WebviewIsTransparent: false,
 			Preferences: &mac.Preferences{

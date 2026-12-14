@@ -1,20 +1,23 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { toast } from "../../lib/toast";
 import type {
   DockerActionInput,
+  DockerApp,
   DockerContainer,
+  DockerDiskUsage,
   DockerImage,
+  DockerInstalledApp,
   DockerNetwork,
   DockerStatus,
   DockerVolume,
 } from "../../lib/types";
-import { EmptyState, Icon, Modal, Spinner } from "../../components/ui";
+import { Icon, Modal, Spinner } from "../../components/ui";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import { useCachedQuery } from "../../lib/cache";
 
-type Tab = "containers" | "images" | "volumes" | "networks";
+type Tab = "containers" | "apps" | "images" | "volumes" | "networks" | "system";
 type RemoveKind = "container" | "image" | "volume" | "network";
 
 interface RemoveTarget {
@@ -23,13 +26,101 @@ interface RemoveTarget {
   label: string;
 }
 
+interface PruneCard {
+  id: string;
+  title: string;
+  description: string;
+  command: string;
+  danger?: boolean;
+}
+
 const EMPTY_CONTAINERS: DockerContainer[] = [];
 const EMPTY_IMAGES: DockerImage[] = [];
 const EMPTY_VOLUMES: DockerVolume[] = [];
 const EMPTY_NETWORKS: DockerNetwork[] = [];
+const EMPTY_DISK: DockerDiskUsage[] = [];
+const EMPTY_INSTALLED: DockerInstalledApp[] = [];
+const EMPTY_APPS: DockerApp[] = [];
+
+const TABS: { id: Tab; label: string; icon: string }[] = [
+  { id: "containers", label: "Containers", icon: "docker" },
+  { id: "apps", label: "Apps", icon: "grid" },
+  { id: "images", label: "Images", icon: "layers" },
+  { id: "volumes", label: "Volumes", icon: "database" },
+  { id: "networks", label: "Networks", icon: "network" },
+  { id: "system", label: "System & Prune", icon: "gear" },
+];
+
+const CATEGORY_ORDER = [
+  "Automation",
+  "Monitoring",
+  "Security",
+  "Files & office",
+  "Business",
+  "AI",
+  "Teamwork",
+  "Developer tools",
+  "Websites",
+  "Analytics",
+  "Marketing",
+  "Databases",
+];
+
+const PRUNE_CARDS: PruneCard[] = [
+  {
+    id: "containers",
+    title: "Stopped containers",
+    description: "Remove all stopped containers",
+    command: "docker container prune -f",
+  },
+  {
+    id: "images",
+    title: "Dangling images",
+    description: "Remove untagged images",
+    command: "docker image prune -f",
+  },
+  {
+    id: "images-all",
+    title: "All unused images",
+    description: "Remove images not used by any container",
+    command: "docker image prune -a -f",
+  },
+  {
+    id: "volumes",
+    title: "Unused volumes",
+    description: "Remove anonymous volumes not used by any container",
+    command: "docker volume prune -f",
+  },
+  {
+    id: "networks",
+    title: "Unused networks",
+    description: "Remove networks not used by any container",
+    command: "docker network prune -f",
+  },
+  {
+    id: "builder",
+    title: "Build cache",
+    description: "Remove dangling build cache",
+    command: "docker builder prune -f",
+  },
+  {
+    id: "system",
+    title: "System (safe)",
+    description: "Stopped containers, unused networks, dangling images and build cache",
+    command: "docker system prune -f",
+  },
+  {
+    id: "system-all",
+    title: "System (everything)",
+    description: "Everything unused, including all unused images and anonymous volumes",
+    command: "docker system prune -a --volumes -f",
+    danger: true,
+  },
+];
 
 const PORTS_RE = /^\d{1,5}:\d{1,5}(\/(tcp|udp))?(,\d{1,5}:\d{1,5}(\/(tcp|udp))?)*$/;
 const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*=.+$/;
+const NETWORK_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 
 function shortId(id: string): string {
   return id.replace(/^sha256:/, "").slice(0, 12);
@@ -56,9 +147,13 @@ function imageLabel(image: DockerImage): string {
   return `${image.repository}:${image.tag}`;
 }
 
-function shortCreated(value: string): string {
-  if (!value) return "—";
-  return value.replace(" +0000 UTC", "").slice(0, 16);
+function versionBadge(version: string): string {
+  const match = version.match(/\d+\.\d+(?:\.\d+)?/);
+  return match ? `v${match[0]}` : version;
+}
+
+function matchesFilter(value: string, filter: string): boolean {
+  return value.toLowerCase().includes(filter.trim().toLowerCase());
 }
 
 export default function ServerDocker(props: { serverId: string; reloadKey?: number }) {
@@ -67,71 +162,132 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
     () => api.dockerStatus(props.serverId),
     props.reloadKey ?? 0,
   );
+  const appsQuery = useCachedQuery<DockerApp[]>("docker:apps", () => api.dockerApps(), 0);
   const status = query.data;
+  const catalog = appsQuery.data ?? EMPTY_APPS;
   const loading = query.loading;
   const error = query.error;
+
   const [tab, setTab] = useState<Tab>("containers");
+  const [filter, setFilter] = useState("");
+  const [appSearch, setAppSearch] = useState("");
+  const [appCategory, setAppCategory] = useState("All");
   const [busy, setBusy] = useState("");
   const [runOpen, setRunOpen] = useState(false);
   const [pullOpen, setPullOpen] = useState(false);
   const [viewer, setViewer] = useState<{ title: string; text: string } | null>(null);
   const [removeTarget, setRemoveTarget] = useState<RemoveTarget | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
+  const [pruneTarget, setPruneTarget] = useState<PruneCard | null>(null);
+  const [installApp, setInstallApp] = useState<DockerApp | null>(null);
+  const [appDetail, setAppDetail] = useState<DockerApp | null>(null);
+  const [uninstallApp, setUninstallApp] = useState<DockerApp | null>(null);
+  const [networkOpen, setNetworkOpen] = useState(false);
+  const [inspectNetwork, setInspectNetwork] = useState<{
+    network: DockerNetwork;
+    text: string;
+  } | null>(null);
+  const [daemonMenu, setDaemonMenu] = useState(false);
+  const daemonRef = useRef<HTMLDivElement | null>(null);
 
   const containers = status?.containers ?? EMPTY_CONTAINERS;
   const images = status?.images ?? EMPTY_IMAGES;
   const volumes = status?.volumes ?? EMPTY_VOLUMES;
   const networks = status?.networks ?? EMPTY_NETWORKS;
+  const diskUsage = status?.diskUsage ?? EMPTY_DISK;
+  const installedApps = status?.apps ?? EMPTY_INSTALLED;
+  const installedMap = useMemo(
+    () => new Map(installedApps.map((app) => [app.id, app])),
+    [installedApps],
+  );
 
-  async function installDocker() {
-    setBusy("install");
+  useEffect(() => {
+    if (!daemonMenu) return;
+    function onDown(event: MouseEvent) {
+      if (!daemonRef.current?.contains(event.target as Node)) setDaemonMenu(false);
+    }
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [daemonMenu]);
+
+  const filteredContainers = containers.filter((container) =>
+    matchesFilter(
+      `${container.name} ${container.image} ${container.state} ${container.ports}`,
+      filter,
+    ),
+  );
+  const filteredImages = images.filter((image) =>
+    matchesFilter(`${image.repository} ${image.tag} ${image.id} ${image.size}`, filter),
+  );
+  const filteredVolumes = volumes.filter((volume) =>
+    matchesFilter(`${volume.name} ${volume.driver} ${volume.mountpoint}`, filter),
+  );
+  const filteredNetworks = networks.filter((network) =>
+    matchesFilter(`${network.name} ${network.driver} ${network.scope} ${network.id}`, filter),
+  );
+  const runningCount = containers.filter((container) => container.state === "running").length;
+  const stoppedCount = containers.filter((container) => container.state !== "running").length;
+
+  const categories = useMemo(() => {
+    const present = Array.from(new Set(catalog.map((app) => app.category)));
+    return [
+      "All",
+      ...CATEGORY_ORDER.filter((category) => present.includes(category)),
+      ...present.filter((category) => !CATEGORY_ORDER.includes(category)),
+    ];
+  }, [catalog]);
+
+  const filteredApps = catalog.filter((app) => {
+    const categoryMatch = appCategory === "All" || app.category === appCategory;
+    const searchMatch =
+      !appSearch.trim() ||
+      `${app.name} ${app.category} ${app.description}`
+        .toLowerCase()
+        .includes(appSearch.trim().toLowerCase());
+    return categoryMatch && searchMatch;
+  });
+
+  async function refresh() {
+    await Promise.all([query.revalidate(), appsQuery.revalidate()]);
+  }
+
+  async function dockerAction(key: string, input: DockerActionInput, fallback: string) {
+    setBusy(key);
     try {
-      const result = await api.dockerAction(props.serverId, { action: "install" });
-      toast(result.message || "Docker installed");
+      const result = await api.dockerAction(props.serverId, input);
+      toast(result.message || fallback);
       await query.revalidate();
+      return result;
     } catch (e) {
       toast(errorMessage(e), { tone: "error" });
+      return null;
     } finally {
       setBusy("");
     }
   }
 
+  async function installDocker() {
+    await dockerAction("install", { action: "install" }, "Docker installed");
+  }
+
   async function daemon(action: "daemon-start" | "daemon-restart" | "daemon-stop") {
-    setBusy(action);
-    try {
-      const result = await api.dockerAction(props.serverId, { action });
-      toast(result.message || "Done");
-      await query.revalidate();
-    } catch (e) {
-      toast(errorMessage(e), { tone: "error" });
-    } finally {
-      setBusy("");
-    }
+    const labels = {
+      "daemon-start": "Docker started",
+      "daemon-restart": "Docker restarted",
+      "daemon-stop": "Docker stopped",
+    };
+    await dockerAction(action, { action }, labels[action]);
   }
 
   async function containerAction(
     container: DockerContainer,
     action: "start" | "stop" | "restart",
   ) {
-    const key = `${action}:${container.id}`;
-    setBusy(key);
-    try {
-      const result = await api.dockerAction(props.serverId, {
-        action,
-        id: container.id,
-      });
-      toast(result.message || "Done");
-      await query.revalidate();
-    } catch (e) {
-      toast(errorMessage(e), { tone: "error" });
-    } finally {
-      setBusy("");
-    }
+    await dockerAction(`${action}:${container.id}`, { action, id: container.id }, "Done");
   }
 
   async function openLogs(container: DockerContainer) {
-    const key = `logs:${container.id}`;
-    setBusy(key);
+    setBusy(`logs:${container.id}`);
     try {
       const result = await api.dockerAction(props.serverId, {
         action: "logs",
@@ -157,9 +313,7 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
           : target.kind === "volume"
             ? "volume-remove"
             : "network-remove";
-    const result = await api.dockerAction(props.serverId, { action, id: target.id });
-    toast(result.message || "Removed");
-    await query.revalidate();
+    await dockerAction("remove", { action, id: target.id }, "Removed");
   }
 
   async function runContainer(input: DockerActionInput): Promise<boolean> {
@@ -192,6 +346,78 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
     }
   }
 
+  async function createNetwork(input: { name: string; driver: string }): Promise<boolean> {
+    const result = await dockerAction(
+      "network-create",
+      { action: "network-create", name: input.name, driver: input.driver },
+      "Network created",
+    );
+    if (!result) return false;
+    setNetworkOpen(false);
+    return true;
+  }
+
+  async function inspect(network: DockerNetwork) {
+    setBusy(`inspect:${network.name}`);
+    try {
+      const result = await api.dockerAction(props.serverId, {
+        action: "inspect",
+        id: network.name,
+      });
+      setInspectNetwork({ network, text: result.output || "No details returned." });
+    } catch (e) {
+      toast(errorMessage(e), { tone: "error" });
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function prune(card: PruneCard) {
+    const result = await dockerAction("prune", { action: "prune", prune: card.id }, "Prune complete");
+    if (result?.output) {
+      setViewer({ title: `Prune · ${card.title}`, text: result.output });
+    }
+  }
+
+  async function installSelectedApp(app: DockerApp, port: number): Promise<boolean> {
+    const result = await dockerAction(
+      `install-app:${app.id}`,
+      { action: "apps-install", app: app.id, port },
+      `${app.name} installed`,
+    );
+    if (!result) return false;
+    setInstallApp(null);
+    setTab("apps");
+    return true;
+  }
+
+  async function appAction(
+    app: DockerApp,
+    action: "apps-start" | "apps-stop" | "apps-update",
+  ) {
+    const labels = {
+      "apps-start": `${app.name} started`,
+      "apps-stop": `${app.name} stopped`,
+      "apps-update": `${app.name} updated`,
+    };
+    await dockerAction(`${action}:${app.id}`, { action, app: app.id }, labels[action]);
+  }
+
+  async function appLogs(app: DockerApp) {
+    setBusy(`app-logs:${app.id}`);
+    try {
+      const result = await api.dockerAction(props.serverId, {
+        action: "apps-logs",
+        app: app.id,
+      });
+      setViewer({ title: `Logs · ${app.name}`, text: result.output || "No log output yet." });
+    } catch (e) {
+      toast(errorMessage(e), { tone: "error" });
+    } finally {
+      setBusy("");
+    }
+  }
+
   if (loading && !status) {
     return (
       <div className="docker-page">
@@ -205,7 +431,9 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
   if (error && !status) {
     return (
       <div className="docker-page">
-        <div className="form-error">{error === "backend_unavailable" ? "Backend unavailable." : error}</div>
+        <div className="form-error">
+          {error === "backend_unavailable" ? "Backend unavailable." : error}
+        </div>
         <div>
           <button className="btn secondary" onClick={() => void query.revalidate()}>
             <Icon name="refresh" size={14} /> Retry
@@ -218,6 +446,11 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
   if (!status?.installed) {
     return (
       <div className="docker-page">
+        <div className="docker-head">
+          <div className="docker-head-title">
+            <h2>Docker</h2>
+          </div>
+        </div>
         {error && <div className="form-error">{error}</div>}
         <div className="docker-empty">
           <span className="docker-empty-mark">
@@ -241,48 +474,65 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
   }
 
   const active = status.active;
+  const version = status.version ? versionBadge(status.version) : "";
+  const detailRecord = appDetail ? installedMap.get(appDetail.id) : undefined;
 
   return (
     <div className="docker-page">
       {error && <div className="form-error">{error}</div>}
 
-      <section className="docker-status">
-        <span className={`docker-status-icon ${active ? "on" : "off"}`}>
-          <Icon name="docker" size={20} />
-        </span>
-        <div className="docker-status-main">
-          <div className="docker-status-title">
-            {active ? "Docker is running" : "Docker is not running"}
-          </div>
-          <div className="docker-status-sub">
-            {status.version || "Docker Engine"}
-            {active
-              ? ` · ${containers.length} ${containers.length === 1 ? "container" : "containers"} · ${images.length} ${images.length === 1 ? "image" : "images"}`
-              : ""}
-          </div>
-          {!active && (
-            <div className="docker-status-sub">
-              Start the daemon to manage containers, images, volumes and networks.
+      <div className="docker-head">
+        <div className="docker-head-title">
+          <h2>Docker</h2>
+          {version && (
+            <div className="docker-daemon-wrap" ref={daemonRef}>
+              <button
+                type="button"
+                className="docker-version"
+                title="Docker daemon actions"
+                aria-haspopup="menu"
+                aria-expanded={daemonMenu}
+                onClick={() => setDaemonMenu((value) => !value)}
+              >
+                {version}
+              </button>
+              {daemonMenu && (
+                <div className="popover docker-daemon-menu" role="menu">
+                  <button
+                    type="button"
+                    className="popover-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setDaemonMenu(false);
+                      void daemon("daemon-restart");
+                    }}
+                  >
+                    <Icon name="refresh" size={14} /> Restart Docker
+                  </button>
+                  <button
+                    type="button"
+                    className="popover-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setDaemonMenu(false);
+                      setConfirmStop(true);
+                    }}
+                  >
+                    <Icon name="power" size={14} /> Stop Docker
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
-        <div className="docker-status-actions">
+        <div className="docker-head-actions">
           {active ? (
             <>
-              <button
-                className="btn secondary small"
-                disabled={busy === "daemon-restart"}
-                onClick={() => void daemon("daemon-restart")}
-              >
-                {busy === "daemon-restart" ? <Spinner size={12} /> : <Icon name="refresh" size={13} />}
-                Restart Docker
+              <button className="btn secondary small" onClick={() => setPullOpen(true)}>
+                <Icon name="download" size={13} /> Pull
               </button>
-              <button
-                className="btn danger small"
-                disabled={busy === "daemon-stop"}
-                onClick={() => setConfirmStop(true)}
-              >
-                <Icon name="power" size={13} /> Stop Docker
+              <button className="btn primary small" onClick={() => setRunOpen(true)}>
+                <Icon name="plus" size={13} /> Run container
               </button>
             </>
           ) : (
@@ -296,342 +546,331 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
             </button>
           )}
         </div>
-      </section>
+      </div>
 
       {!active ? (
-        <EmptyState
-          title="Docker daemon is not running"
-          hint="Start Docker to list and manage containers and images."
-          mark={<Icon name="docker" size={20} />}
-          action={
-            <button
-              className="btn primary"
-              disabled={busy === "daemon-start"}
-              onClick={() => void daemon("daemon-start")}
-            >
-              <Icon name="play" size={13} /> Start Docker
-            </button>
-          }
-        />
+        <div className="docker-daemon-banner">
+          <span className="status-dot off" />
+          <div>
+            <div className="docker-daemon-title">Docker is not running</div>
+            <div className="docker-daemon-text">
+              Start the daemon to manage containers, images, networks and apps.
+            </div>
+          </div>
+        </div>
       ) : (
         <>
-          <div className="docker-tabs">
-            <div className="segmented" role="group" aria-label="Docker resources">
+          <div className="docker-tabs" role="tablist" aria-label="Docker resources">
+            {TABS.map((item) => (
               <button
+                key={item.id}
                 type="button"
-                className={tab === "containers" ? "active" : ""}
-                onClick={() => setTab("containers")}
+                role="tab"
+                aria-selected={tab === item.id}
+                className={`docker-tab ${tab === item.id ? "active" : ""}`}
+                onClick={() => {
+                  setTab(item.id);
+                  setFilter("");
+                }}
               >
-                <Icon name="docker" size={13} /> Containers
-                <span className="svc-tab-count">{containers.length}</span>
+                <Icon name={item.icon} size={14} />
+                {item.label}
               </button>
-              <button
-                type="button"
-                className={tab === "images" ? "active" : ""}
-                onClick={() => setTab("images")}
-              >
-                <Icon name="layers" size={13} /> Images
-                <span className="svc-tab-count">{images.length}</span>
-              </button>
-              <button
-                type="button"
-                className={tab === "volumes" ? "active" : ""}
-                onClick={() => setTab("volumes")}
-              >
-                <Icon name="database" size={13} /> Volumes
-                <span className="svc-tab-count">{volumes.length}</span>
-              </button>
-              <button
-                type="button"
-                className={tab === "networks" ? "active" : ""}
-                onClick={() => setTab("networks")}
-              >
-                <Icon name="network" size={13} /> Networks
-                <span className="svc-tab-count">{networks.length}</span>
-              </button>
-            </div>
-            <div className="ws-grow" />
-            {tab === "containers" && (
-              <button className="btn primary small" onClick={() => setRunOpen(true)}>
-                <Icon name="plus" size={13} /> Run container
-              </button>
-            )}
-            {tab === "images" && (
-              <button className="btn primary small" onClick={() => setPullOpen(true)}>
-                <Icon name="download" size={13} /> Pull image
-              </button>
-            )}
+            ))}
           </div>
 
-          {tab === "containers" &&
-            (containers.length === 0 ? (
-              <EmptyState
-                title="No containers"
-                hint="Run a container from an image. It keeps running in the background."
-                mark={<Icon name="docker" size={20} />}
-                action={
-                  <button className="btn primary" onClick={() => setRunOpen(true)}>
-                    <Icon name="plus" size={13} /> Run container
+          <div className="docker-body">
+            {tab === "containers" && (
+              <>
+                <div className="docker-toolbar">
+                  <label className="filter-search docker-filter">
+                    <Icon name="search" size={14} />
+                    <input
+                      value={filter}
+                      onChange={(event) => setFilter(event.target.value)}
+                      placeholder="Filter"
+                    />
+                  </label>
+                  <span className="docker-running-count">
+                    {runningCount} of {containers.length} running
+                  </span>
+                  <div className="ws-grow" />
+                  <button
+                    type="button"
+                    className="btn secondary small"
+                    disabled={stoppedCount === 0 || busy === "prune"}
+                    onClick={() =>
+                      setPruneTarget(PRUNE_CARDS.find((card) => card.id === "containers") ?? null)
+                    }
+                  >
+                    <Icon name="trash" size={13} /> Remove stopped
                   </button>
-                }
-              />
-            ) : (
-              <div className="card flush docker-table-card">
-                <table className="data-table docker-table">
-                  <thead>
-                    <tr>
-                      <th>Name</th>
-                      <th>Image</th>
-                      <th>State</th>
-                      <th>Ports</th>
-                      <th>Created</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {containers.map((container) => {
-                      const runningish =
-                        container.state === "running" ||
-                        container.state === "paused" ||
-                        container.state === "restarting";
-                      const toggle = runningish ? "stop" : "start";
-                      const toggleKey = `${toggle}:${container.id}`;
-                      return (
-                      <tr key={container.id}>
-                        <td>
-                          <div className="docker-name">{container.name}</div>
-                          <div className="docker-id mono">{container.id.slice(0, 12)}</div>
-                        </td>
-                        <td className="docker-image mono" title={container.image}>
-                          {container.image}
-                        </td>
-                        <td>
-                          <span className="proc-state">
-                            <span className={`status-dot ${stateTone(container.state)}`} />
-                            {container.state}
-                          </span>
-                          <div className="docker-state-text">{container.status}</div>
-                        </td>
-                        <td className="docker-ports mono" title={container.ports}>
-                          {container.ports || "—"}
-                        </td>
-                        <td className="docker-created" title={container.createdAt}>
-                          {shortCreated(container.createdAt)}
-                        </td>
-                        <td>
-                          <div className="proc-actions">
-                            <button
-                              type="button"
-                              className="icon-button small"
-                              title={runningish ? "Stop container" : "Start container"}
-                              disabled={busy === toggleKey}
-                              onClick={() => void containerAction(container, toggle)}
-                            >
-                              {busy === toggleKey ? (
-                                <Spinner size={13} />
-                              ) : (
-                                <Icon name={runningish ? "power" : "play"} size={14} />
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              className="icon-button small"
-                              title="Restart container"
-                              disabled={busy === `restart:${container.id}`}
-                              onClick={() => void containerAction(container, "restart")}
-                            >
-                              {busy === `restart:${container.id}` ? (
-                                <Spinner size={13} />
-                              ) : (
-                                <Icon name="refresh" size={14} />
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              className="icon-button small"
-                              title="Container logs"
-                              disabled={busy === `logs:${container.id}`}
-                              onClick={() => void openLogs(container)}
-                            >
-                              {busy === `logs:${container.id}` ? (
-                                <Spinner size={13} />
-                              ) : (
-                                <Icon name="file" size={14} />
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              className="icon-button small danger"
-                              title="Remove container"
-                              onClick={() =>
-                                setRemoveTarget({
-                                  kind: "container",
-                                  id: container.id,
-                                  label: container.name,
-                                })
-                              }
-                            >
-                              <Icon name="trash" size={14} />
-                            </button>
-                          </div>
-                        </td>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    title="Refresh"
+                    onClick={() => void refresh()}
+                  >
+                    <Icon name="refresh" size={15} />
+                  </button>
+                </div>
+
+                <div className="docker-panel">
+                  <table className="data-table docker-table">
+                    <thead>
+                      <tr>
+                        <th>Name</th>
+                        <th>Image</th>
+                        <th>State</th>
+                        <th>Ports</th>
+                        <th>CPU / Mem</th>
+                        <th />
                       </tr>
+                    </thead>
+                    <tbody>
+                      {filteredContainers.map((container) => {
+                        const runningish =
+                          container.state === "running" ||
+                          container.state === "paused" ||
+                          container.state === "restarting";
+                        const toggle = runningish ? "stop" : "start";
+                        const toggleKey = `${toggle}:${container.id}`;
+                        return (
+                          <tr key={container.id}>
+                            <td>
+                              <div className="docker-name">{container.name}</div>
+                              <div className="docker-id mono">{shortId(container.id)}</div>
+                            </td>
+                            <td className="docker-image mono" title={container.image}>
+                              {container.image}
+                            </td>
+                            <td>
+                              <span className="proc-state">
+                                <span className={`status-dot ${stateTone(container.state)}`} />
+                                {container.state}
+                              </span>
+                              <div className="docker-state-text">{container.status}</div>
+                            </td>
+                            <td className="docker-ports mono" title={container.ports}>
+                              {container.ports || "—"}
+                            </td>
+                            <td className="docker-cpu-mem">
+                              <div>{container.cpu || "—"}</div>
+                              <div className="docker-mem">{container.mem || ""}</div>
+                            </td>
+                            <td>
+                              <div className="proc-actions">
+                                <button
+                                  type="button"
+                                  className="icon-button small"
+                                  title={runningish ? "Stop container" : "Start container"}
+                                  disabled={busy === toggleKey}
+                                  onClick={() => void containerAction(container, toggle)}
+                                >
+                                  {busy === toggleKey ? (
+                                    <Spinner size={13} />
+                                  ) : (
+                                    <Icon name={runningish ? "power" : "play"} size={14} />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-button small"
+                                  title="Restart container"
+                                  disabled={busy === `restart:${container.id}`}
+                                  onClick={() => void containerAction(container, "restart")}
+                                >
+                                  {busy === `restart:${container.id}` ? (
+                                    <Spinner size={13} />
+                                  ) : (
+                                    <Icon name="refresh" size={14} />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-button small"
+                                  title="Container logs"
+                                  disabled={busy === `logs:${container.id}`}
+                                  onClick={() => void openLogs(container)}
+                                >
+                                  {busy === `logs:${container.id}` ? (
+                                    <Spinner size={13} />
+                                  ) : (
+                                    <Icon name="file" size={14} />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-button small danger"
+                                  title="Remove container"
+                                  onClick={() =>
+                                    setRemoveTarget({
+                                      kind: "container",
+                                      id: container.id,
+                                      label: container.name,
+                                    })
+                                  }
+                                >
+                                  <Icon name="trash" size={14} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  {filteredContainers.length === 0 && (
+                    <div className="docker-panel-empty">
+                      <Icon name="box" size={26} />
+                      <span>{containers.length === 0 ? "No containers" : "No matching containers"}</span>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {tab === "apps" && (
+              <>
+                <div className="docker-apps-head">
+                  <div>
+                    <h3>Install an app in one click</h3>
+                    <p>
+                      Ready-made apps run with Docker Compose in /opt/daystack-apps. They listen on
+                      127.0.0.1 only, so they open through your SSH connection, or on a domain with
+                      HTTPS. Start, stop, update and remove them from here.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    title="Refresh"
+                    onClick={() => void refresh()}
+                  >
+                    <Icon name="refresh" size={15} />
+                  </button>
+                </div>
+
+                {appsQuery.error && <div className="form-error">{appsQuery.error}</div>}
+
+                <div className="docker-apps-toolbar">
+                  <label className="filter-search docker-filter">
+                    <Icon name="search" size={14} />
+                    <input
+                      value={appSearch}
+                      onChange={(event) => setAppSearch(event.target.value)}
+                      placeholder="Search apps"
+                    />
+                  </label>
+                </div>
+
+                <div className="docker-app-categories">
+                  {categories.map((category) => (
+                    <button
+                      key={category}
+                      type="button"
+                      className={`docker-app-category ${
+                        appCategory === category ? "active" : ""
+                      }`}
+                      onClick={() => setAppCategory(category)}
+                    >
+                      {category}
+                    </button>
+                  ))}
+                </div>
+
+                {filteredApps.length === 0 ? (
+                  <div className="docker-apps-empty">No apps match your search.</div>
+                ) : (
+                  <div className="docker-app-grid">
+                    {filteredApps.map((app) => {
+                      const installed = installedMap.get(app.id);
+                      return (
+                        <button
+                          key={app.id}
+                          type="button"
+                          className={`docker-app-card ${installed ? "installed" : ""}`}
+                          onClick={() => (installed ? setAppDetail(app) : setInstallApp(app))}
+                        >
+                          <span
+                            className="docker-app-icon"
+                            style={{ background: app.color }}
+                            aria-hidden="true"
+                          >
+                            <Icon name={app.icon} size={18} />
+                          </span>
+                          <span className="docker-app-body">
+                            <span className="docker-app-name">
+                              {app.name}
+                              <span className="docker-app-cat">{app.category}</span>
+                              {installed && (
+                                <span className={`docker-app-badge ${installed.state}`}>
+                                  {installed.state === "running" ? "Running" : "Stopped"}
+                                </span>
+                              )}
+                            </span>
+                            <span className="docker-app-desc">{app.description}</span>
+                          </span>
+                        </button>
                       );
                     })}
-                  </tbody>
-                </table>
-              </div>
-            ))}
+                  </div>
+                )}
+              </>
+            )}
 
-          {tab === "images" &&
-            (images.length === 0 ? (
-              <EmptyState
-                title="No images"
-                hint="Pull an image from a registry to run containers from it."
-                mark={<Icon name="layers" size={20} />}
-                action={
-                  <button className="btn primary" onClick={() => setPullOpen(true)}>
-                    <Icon name="download" size={13} /> Pull image
+            {tab === "images" && (
+              <>
+                <div className="docker-toolbar">
+                  <label className="filter-search docker-filter">
+                    <Icon name="search" size={14} />
+                    <input
+                      value={filter}
+                      onChange={(event) => setFilter(event.target.value)}
+                      placeholder="Filter"
+                    />
+                  </label>
+                  <div className="ws-grow" />
+                  <button
+                    type="button"
+                    className="icon-button"
+                    title="Refresh"
+                    onClick={() => void refresh()}
+                  >
+                    <Icon name="refresh" size={15} />
                   </button>
-                }
-              />
-            ) : (
-              <div className="card flush docker-table-card">
-                <table className="data-table docker-table">
-                  <thead>
-                    <tr>
-                      <th>Repository</th>
-                      <th>Image ID</th>
-                      <th>Size</th>
-                      <th>Created</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {images.map((image) => (
-                      <tr key={image.id}>
-                        <td className="docker-image mono">{imageLabel(image)}</td>
-                        <td className="docker-id mono">{shortId(image.id)}</td>
-                        <td className="muted">{image.size}</td>
-                        <td className="docker-created">{image.created}</td>
-                        <td>
-                          <div className="proc-actions">
-                            <button
-                              type="button"
-                              className="icon-button small danger"
-                              title="Remove image"
-                              onClick={() =>
-                                setRemoveTarget({
-                                  kind: "image",
-                                  id: image.id,
-                                  label: imageLabel(image),
-                                })
-                              }
-                            >
-                              <Icon name="trash" size={14} />
-                            </button>
-                          </div>
-                        </td>
+                </div>
+                <div className="docker-panel">
+                  <table className="data-table docker-table">
+                    <thead>
+                      <tr>
+                        <th>Repository</th>
+                        <th>Tag</th>
+                        <th>ID</th>
+                        <th>Size</th>
+                        <th>Created</th>
+                        <th />
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ))}
-
-          {tab === "volumes" &&
-            (volumes.length === 0 ? (
-              <EmptyState
-                title="No volumes"
-                hint="Named volumes appear here when containers create or mount them."
-                mark={<Icon name="database" size={20} />}
-              />
-            ) : (
-              <div className="card flush docker-table-card">
-                <table className="data-table docker-table">
-                  <thead>
-                    <tr>
-                      <th>Name</th>
-                      <th>Driver</th>
-                      <th>Mountpoint</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {volumes.map((volume) => (
-                      <tr key={volume.name}>
-                        <td className="docker-name mono">{volume.name}</td>
-                        <td>
-                          <span className="proc-boot">{volume.driver}</span>
-                        </td>
-                        <td className="docker-mount mono" title={volume.mountpoint}>
-                          {volume.mountpoint || "—"}
-                        </td>
-                        <td>
-                          <div className="proc-actions">
-                            <button
-                              type="button"
-                              className="icon-button small danger"
-                              title="Remove volume"
-                              onClick={() =>
-                                setRemoveTarget({
-                                  kind: "volume",
-                                  id: volume.name,
-                                  label: volume.name,
-                                })
-                              }
-                            >
-                              <Icon name="trash" size={14} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ))}
-
-          {tab === "networks" &&
-            (networks.length === 0 ? (
-              <EmptyState
-                title="No networks"
-                hint="Docker creates the default bridge, host and none networks automatically."
-                mark={<Icon name="network" size={20} />}
-              />
-            ) : (
-              <div className="card flush docker-table-card">
-                <table className="data-table docker-table">
-                  <thead>
-                    <tr>
-                      <th>Name</th>
-                      <th>Driver</th>
-                      <th>Scope</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {networks.map((network) => {
-                      const builtIn = ["bridge", "host", "none"].includes(network.name);
-                      return (
-                        <tr key={network.id}>
-                          <td className="docker-name mono">{network.name}</td>
-                          <td>
-                            <span className="proc-boot">{network.driver}</span>
-                          </td>
-                          <td className="muted">{network.scope}</td>
+                    </thead>
+                    <tbody>
+                      {filteredImages.map((image) => (
+                        <tr key={image.id}>
+                          <td className="docker-image mono">{image.repository}</td>
+                          <td className="mono">{image.tag}</td>
+                          <td className="docker-id mono">{shortId(image.id)}</td>
+                          <td className="muted">{image.size}</td>
+                          <td className="docker-created">{image.created}</td>
                           <td>
                             <div className="proc-actions">
                               <button
                                 type="button"
                                 className="icon-button small danger"
-                                title={builtIn ? "Default networks cannot be removed" : "Remove network"}
-                                disabled={builtIn}
+                                title="Remove image"
                                 onClick={() =>
                                   setRemoveTarget({
-                                    kind: "network",
-                                    id: network.name,
-                                    label: network.name,
+                                    kind: "image",
+                                    id: image.id,
+                                    label: imageLabel(image),
                                   })
                                 }
                               >
@@ -640,12 +879,230 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
                             </div>
                           </td>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            ))}
+                      ))}
+                    </tbody>
+                  </table>
+                  {filteredImages.length === 0 && (
+                    <div className="docker-panel-empty">
+                      <Icon name="layers" size={26} />
+                      <span>{images.length === 0 ? "No images" : "No matching images"}</span>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {tab === "volumes" && (
+              <>
+                <div className="docker-toolbar">
+                  <label className="filter-search docker-filter">
+                    <Icon name="search" size={14} />
+                    <input
+                      value={filter}
+                      onChange={(event) => setFilter(event.target.value)}
+                      placeholder="Filter"
+                    />
+                  </label>
+                  <div className="ws-grow" />
+                  <button
+                    type="button"
+                    className="icon-button"
+                    title="Refresh"
+                    onClick={() => void refresh()}
+                  >
+                    <Icon name="refresh" size={15} />
+                  </button>
+                </div>
+                <div className="docker-panel">
+                  <table className="data-table docker-table">
+                    <thead>
+                      <tr>
+                        <th>Name</th>
+                        <th>Driver</th>
+                        <th>Mountpoint</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredVolumes.map((volume) => (
+                        <tr key={volume.name}>
+                          <td className="docker-name mono">{volume.name}</td>
+                          <td className="muted">{volume.driver}</td>
+                          <td className="docker-mount mono" title={volume.mountpoint}>
+                            {volume.mountpoint || "—"}
+                          </td>
+                          <td>
+                            <div className="proc-actions">
+                              <button
+                                type="button"
+                                className="icon-button small danger"
+                                title="Remove volume"
+                                onClick={() =>
+                                  setRemoveTarget({
+                                    kind: "volume",
+                                    id: volume.name,
+                                    label: volume.name,
+                                  })
+                                }
+                              >
+                                <Icon name="trash" size={14} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {filteredVolumes.length === 0 && (
+                    <div className="docker-panel-empty">
+                      <Icon name="database" size={26} />
+                      <span>{volumes.length === 0 ? "No volumes" : "No matching volumes"}</span>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {tab === "networks" && (
+              <>
+                <div className="docker-toolbar">
+                  <label className="filter-search docker-filter">
+                    <Icon name="search" size={14} />
+                    <input
+                      value={filter}
+                      onChange={(event) => setFilter(event.target.value)}
+                      placeholder="Filter"
+                    />
+                  </label>
+                  <div className="ws-grow" />
+                  <button
+                    type="button"
+                    className="btn secondary small"
+                    onClick={() => setNetworkOpen(true)}
+                  >
+                    <Icon name="plus" size={13} /> Create network
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    title="Refresh"
+                    onClick={() => void refresh()}
+                  >
+                    <Icon name="refresh" size={15} />
+                  </button>
+                </div>
+                <div className="docker-panel">
+                  <table className="data-table docker-table">
+                    <thead>
+                      <tr>
+                        <th>Name</th>
+                        <th>Driver</th>
+                        <th>Scope</th>
+                        <th>ID</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredNetworks.map((network) => (
+                        <tr key={network.id}>
+                          <td className="docker-name mono">{network.name}</td>
+                          <td className="muted">{network.driver}</td>
+                          <td className="muted">{network.scope}</td>
+                          <td className="docker-id mono">{shortId(network.id)}</td>
+                          <td className="docker-row-action">
+                            <button
+                              type="button"
+                              className="docker-inspect-link"
+                              disabled={busy === `inspect:${network.name}`}
+                              onClick={() => void inspect(network)}
+                            >
+                              {busy === `inspect:${network.name}` ? <Spinner size={12} /> : "Inspect"}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {filteredNetworks.length === 0 && (
+                    <div className="docker-panel-empty">
+                      <Icon name="network" size={26} />
+                      <span>{networks.length === 0 ? "No networks" : "No matching networks"}</span>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {tab === "system" && (
+              <>
+                <div className="docker-panel">
+                  <div className="docker-panel-head">
+                    <h3>Disk usage</h3>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      title="Refresh"
+                      onClick={() => void refresh()}
+                    >
+                      <Icon name="refresh" size={15} />
+                    </button>
+                  </div>
+                  <table className="data-table docker-table">
+                    <thead>
+                      <tr>
+                        <th>Type</th>
+                        <th>Total</th>
+                        <th>Active</th>
+                        <th>Size</th>
+                        <th>Reclaimable</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {diskUsage.map((row) => (
+                        <tr key={row.type}>
+                          <td>{row.type}</td>
+                          <td className="muted">{row.total}</td>
+                          <td className="muted">{row.active}</td>
+                          <td className="muted">{row.size}</td>
+                          <td className="muted">{row.reclaimable}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {diskUsage.length === 0 && (
+                    <div className="docker-panel-empty">
+                      <Icon name="disk" size={26} />
+                      <span>No disk usage reported</span>
+                    </div>
+                  )}
+                </div>
+
+                <h3 className="docker-section-title">Prune</h3>
+                <div className="docker-prune-grid">
+                  {PRUNE_CARDS.map((card) => (
+                    <div
+                      key={card.id}
+                      className={`docker-prune-card ${card.danger ? "danger" : ""}`}
+                    >
+                      <div className="docker-prune-main">
+                        <div className="docker-prune-title">{card.title}</div>
+                        <p className="docker-prune-desc">{card.description}</p>
+                        <code className="docker-prune-command">{card.command}</code>
+                      </div>
+                      <button
+                        type="button"
+                        className={`btn ${card.danger ? "danger" : "secondary"} small`}
+                        disabled={busy === "prune"}
+                        onClick={() => setPruneTarget(card)}
+                      >
+                        <Icon name="trash" size={13} /> Prune
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
         </>
       )}
 
@@ -688,6 +1145,222 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
         </Modal>
       )}
 
+      {installApp && (
+        <InstallAppModal
+          app={installApp}
+          busy={busy === `install-app:${installApp.id}`}
+          onClose={() => setInstallApp(null)}
+          onSubmit={(port) => installSelectedApp(installApp, port)}
+        />
+      )}
+
+      {appDetail && (
+        <Modal
+          title={appDetail.name}
+          onClose={() => setAppDetail(null)}
+          wide
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => setAppDetail(null)}
+              >
+                Close
+              </button>
+              <div className="ws-grow" />
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={busy === `app-logs:${appDetail.id}`}
+                onClick={() => void appLogs(appDetail)}
+              >
+                {busy === `app-logs:${appDetail.id}` ? <Spinner size={13} /> : <Icon name="file" size={13} />}
+                Logs
+              </button>
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={busy === `apps-update:${appDetail.id}`}
+                onClick={() => void appAction(appDetail, "apps-update")}
+              >
+                {busy === `apps-update:${appDetail.id}` ? <Spinner size={13} /> : <Icon name="refresh" size={13} />}
+                Update
+              </button>
+              {detailRecord?.state === "running" ? (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={busy === `apps-stop:${appDetail.id}`}
+                  onClick={() => void appAction(appDetail, "apps-stop")}
+                >
+                  {busy === `apps-stop:${appDetail.id}` ? <Spinner size={13} /> : <Icon name="power" size={13} />}
+                  Stop
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={busy === `apps-start:${appDetail.id}`}
+                  onClick={() => void appAction(appDetail, "apps-start")}
+                >
+                  {busy === `apps-start:${appDetail.id}` ? <Spinner size={13} /> : <Icon name="play" size={13} />}
+                  Start
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn danger"
+                onClick={() => setUninstallApp(appDetail)}
+              >
+                <Icon name="trash" size={13} /> Uninstall
+              </button>
+            </>
+          }
+        >
+          <div className="docker-app-detail">
+            <div className="docker-app-detail-head">
+              <span
+                className="docker-app-icon large"
+                style={{ background: appDetail.color }}
+                aria-hidden="true"
+              >
+                <Icon name={appDetail.icon} size={24} />
+              </span>
+              <div>
+                <div className="docker-app-detail-name">
+                  {appDetail.name}
+                  <span className="docker-app-cat">{appDetail.category}</span>
+                </div>
+                <p className="docker-app-desc">{appDetail.description}</p>
+              </div>
+            </div>
+            <div className="docker-app-meta">
+              <div>
+                <span className="text-faint">Status</span>
+                <span className="docker-app-state">
+                  <span
+                    className={`status-dot ${
+                      detailRecord?.state === "running"
+                        ? ""
+                        : detailRecord
+                          ? "off"
+                          : "warn"
+                    }`}
+                  />
+                  {detailRecord?.state === "running"
+                    ? "Running"
+                    : detailRecord
+                      ? "Stopped"
+                      : "Not installed"}
+                </span>
+              </div>
+              <div>
+                <span className="text-faint">Address</span>
+                <span className="docker-app-url mono">
+                  http://127.0.0.1:{detailRecord?.port ?? appDetail.port}
+                  <button
+                    type="button"
+                    className="icon-button small"
+                    title="Copy address"
+                    onClick={() => {
+                      const url = `http://127.0.0.1:${detailRecord?.port ?? appDetail.port}`;
+                      void navigator.clipboard
+                        ?.writeText(url)
+                        .then(() => toast("Address copied"))
+                        .catch(() => toast("Could not copy the address", { tone: "error" }));
+                    }}
+                  >
+                    <Icon name="copy" size={13} />
+                  </button>
+                </span>
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {inspectNetwork && (
+        <Modal
+          title={`Network · ${inspectNetwork.network.name}`}
+          onClose={() => setInspectNetwork(null)}
+          wide
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => setInspectNetwork(null)}
+              >
+                Close
+              </button>
+              {!["bridge", "host", "none"].includes(inspectNetwork.network.name) && (
+                <button
+                  type="button"
+                  className="btn danger"
+                  onClick={() => {
+                    const network = inspectNetwork.network;
+                    setInspectNetwork(null);
+                    setRemoveTarget({ kind: "network", id: network.name, label: network.name });
+                  }}
+                >
+                  <Icon name="trash" size={13} /> Remove network
+                </button>
+              )}
+            </>
+          }
+        >
+          <pre className="code-block ws-log">{inspectNetwork.text}</pre>
+        </Modal>
+      )}
+
+      {networkOpen && (
+        <CreateNetworkModal
+          busy={busy === "network-create"}
+          onClose={() => setNetworkOpen(false)}
+          onSubmit={createNetwork}
+        />
+      )}
+
+      {pruneTarget && (
+        <ConfirmDialog
+          title={`${pruneTarget.title}?`}
+          message={pruneTarget.description}
+          warning={
+            pruneTarget.danger
+              ? "This permanently removes all unused images, containers, networks and volumes."
+              : undefined
+          }
+          confirmLabel="Prune"
+          danger={pruneTarget.danger}
+          onConfirm={async () => {
+            await prune(pruneTarget);
+            setPruneTarget(null);
+          }}
+          onClose={() => setPruneTarget(null)}
+        />
+      )}
+
+      {uninstallApp && (
+        <ConfirmDialog
+          title={`Uninstall ${uninstallApp.name}?`}
+          message={`Stop ${uninstallApp.name} and delete its containers.`}
+          warning="App data in Docker volumes is also deleted. Back up anything you need first."
+          confirmLabel="Uninstall"
+          danger
+          onConfirm={async () => {
+            await dockerAction(
+              `apps-uninstall:${uninstallApp.id}`,
+              { action: "apps-uninstall", app: uninstallApp.id },
+              `${uninstallApp.name} removed`,
+            );
+            setAppDetail(null);
+            setUninstallApp(null);
+          }}
+          onClose={() => setUninstallApp(null)}
+        />
+      )}
+
       {confirmStop && (
         <ConfirmDialog
           title="Stop Docker?"
@@ -695,9 +1368,8 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
           confirmLabel="Stop Docker"
           danger
           onConfirm={async () => {
-            const result = await api.dockerAction(props.serverId, { action: "daemon-stop" });
-            toast(result.message || "Docker stopped");
-            await query.revalidate();
+            await daemon("daemon-stop");
+            setConfirmStop(false);
           }}
           onClose={() => setConfirmStop(false)}
         />
@@ -716,11 +1388,148 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
           }
           confirmLabel={`Remove ${removeTarget.kind}`}
           danger
-          onConfirm={() => removeItem(removeTarget)}
+          onConfirm={async () => {
+            await removeItem(removeTarget);
+            setRemoveTarget(null);
+          }}
           onClose={() => setRemoveTarget(null)}
         />
       )}
     </div>
+  );
+}
+
+function InstallAppModal(props: {
+  app: DockerApp;
+  busy: boolean;
+  onClose: () => void;
+  onSubmit: (port: number) => Promise<boolean>;
+}) {
+  const [port, setPort] = useState(String(props.app.port));
+  const [error, setError] = useState("");
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const value = Number(port);
+    setError("");
+    if (!Number.isInteger(value) || value < 1 || value > 65535) {
+      setError("Enter a port between 1 and 65535.");
+      return;
+    }
+    await props.onSubmit(value);
+  }
+
+  return (
+    <Modal
+      title={`Install ${props.app.name}`}
+      onClose={props.onClose}
+      footer={
+        <>
+          <button type="button" className="btn secondary" onClick={props.onClose} disabled={props.busy}>
+            Cancel
+          </button>
+          <button type="submit" form="docker-app-install" className="btn primary" disabled={props.busy}>
+            {props.busy && <Spinner size={13} />}
+            Install {props.app.name}
+          </button>
+        </>
+      }
+    >
+      <form id="docker-app-install" className="form-grid" onSubmit={(event) => void submit(event)}>
+        <div className="docker-app-install-head">
+          <span
+            className="docker-app-icon large"
+            style={{ background: props.app.color }}
+            aria-hidden="true"
+          >
+            <Icon name={props.app.icon} size={24} />
+          </span>
+          <div>
+            <div className="docker-app-detail-name">
+              {props.app.name}
+              <span className="docker-app-cat">{props.app.category}</span>
+            </div>
+            <p className="docker-app-desc">{props.app.description}</p>
+          </div>
+        </div>
+        <label className="field">
+          <span>Local port</span>
+          <input
+            autoFocus
+            inputMode="numeric"
+            value={port}
+            onChange={(event) => setPort(event.target.value)}
+            placeholder={String(props.app.port)}
+          />
+          <small className="form-note">
+            Listens on 127.0.0.1:{port || "…"} only. Open it through SSH or a domain with HTTPS.
+          </small>
+        </label>
+        {error && <div className="form-error">{error}</div>}
+      </form>
+    </Modal>
+  );
+}
+
+function CreateNetworkModal(props: {
+  busy: boolean;
+  onClose: () => void;
+  onSubmit: (input: { name: string; driver: string }) => Promise<boolean>;
+}) {
+  const [name, setName] = useState("");
+  const [driver, setDriver] = useState("bridge");
+  const [error, setError] = useState("");
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    const trimmed = name.trim();
+    if (!NETWORK_RE.test(trimmed)) {
+      setError("Use letters, numbers, dots, dashes or underscores.");
+      return;
+    }
+    await props.onSubmit({ name: trimmed, driver });
+  }
+
+  return (
+    <Modal
+      title="Create network"
+      onClose={props.onClose}
+      footer={
+        <>
+          <button type="button" className="btn secondary" onClick={props.onClose} disabled={props.busy}>
+            Cancel
+          </button>
+          <button type="submit" form="docker-network-form" className="btn primary" disabled={props.busy}>
+            {props.busy && <Spinner size={13} />}
+            Create network
+          </button>
+        </>
+      }
+    >
+      <form id="docker-network-form" className="form-grid" onSubmit={(event) => void submit(event)}>
+        <label className="field">
+          <span>Name</span>
+          <input
+            autoFocus
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="apps"
+            spellCheck={false}
+          />
+        </label>
+        <label className="field">
+          <span>Driver</span>
+          <select value={driver} onChange={(event) => setDriver(event.target.value)}>
+            <option value="bridge">bridge</option>
+            <option value="overlay">overlay</option>
+            <option value="macvlan">macvlan</option>
+            <option value="ipvlan">ipvlan</option>
+          </select>
+        </label>
+        {error && <div className="form-error">{error}</div>}
+      </form>
+    </Modal>
   );
 }
 

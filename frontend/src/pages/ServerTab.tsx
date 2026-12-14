@@ -87,7 +87,7 @@ const SECTION_META: Record<string, { title: string; description: string }> = {
   },
 };
 
-export default function ServerTab(props: { server?: ServerRecord }) {
+export default function ServerTab(props: { server?: ServerRecord; sidebarCollapsed?: boolean }) {
   const server = props.server;
   const [section, setSection] = useState<Section>("overview");
   const [terminalMounted, setTerminalMounted] = useState(false);
@@ -162,7 +162,7 @@ export default function ServerTab(props: { server?: ServerRecord }) {
   const meta = SECTION_META[section];
 
   return (
-    <div className="service-shell">
+    <div className={`service-shell ${props.sidebarCollapsed ? "is-sidebar-collapsed" : ""}`}>
       <aside className="service-sidebar">
         <div className="service-sidebar-title">{title}</div>
         <div className="service-sidebar-sub">{subtitle}</div>
@@ -173,6 +173,8 @@ export default function ServerTab(props: { server?: ServerRecord }) {
               key={item.id}
               type="button"
               className={`nav-item ${section === item.id ? "active" : ""}`}
+              aria-label={item.label}
+              title={item.label}
               onClick={() => setSection(item.id)}
             >
               <Icon name={item.icon} size={15} />
@@ -183,7 +185,7 @@ export default function ServerTab(props: { server?: ServerRecord }) {
       </aside>
 
       <div className="service-main">
-        {section !== "terminal" && (
+        {section !== "terminal" && section !== "docker" && (
           <div className="toolbar">
             <span className="toolbar-title">
               {section === "overview" && "Overview"}
@@ -215,7 +217,7 @@ export default function ServerTab(props: { server?: ServerRecord }) {
               </span>
             )}
             <div className="toolbar-spacer" />
-            {server && (section === "docker" || section === "web" || section === "databases" || section === "runtimes" || section === "cron" || section === "processes" || section === "users" || section === "firewall") && (
+            {server && (section === "web" || section === "databases" || section === "runtimes" || section === "cron" || section === "processes" || section === "users" || section === "firewall") && (
               <button
                 className="icon-button"
                 title="Refresh"
@@ -279,7 +281,11 @@ export default function ServerTab(props: { server?: ServerRecord }) {
           </div>
         )}
 
-        {section !== "terminal" && (
+        {section === "docker" && server && (
+          <ServerDocker key={server.id} serverId={server.id} reloadKey={sectionReload} />
+        )}
+
+        {section !== "terminal" && section !== "docker" && (
           <div className="content-scroll">
             {section === "overview" && <ServerOverviewPanel serverId={server?.id} />}
             {section === "quick" && <ServerQuickActions server={server} />}
@@ -310,13 +316,9 @@ export default function ServerTab(props: { server?: ServerRecord }) {
                 reloadKey={sectionReload}
               />
             )}
-            {section === "docker" && server && (
-              <ServerDocker key={server.id} serverId={server.id} reloadKey={sectionReload} />
-            )}
             {section !== "overview" &&
               section !== "quick" &&
               section !== "files" &&
-              section !== "docker" &&
               section !== "web" &&
               section !== "databases" &&
               section !== "runtimes" &&

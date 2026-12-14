@@ -63,6 +63,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
   const [confirmQuitOpen, setConfirmQuitOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const [servers, setServers] = useState<ServerRecord[]>([]);
   const [databases, setDatabases] = useState<DatabaseRecord[]>([]);
@@ -395,11 +396,14 @@ export default function App() {
       <TabBar
         tabs={tabs}
         activeId={activeTab.id}
-        brandIcon={brandIcon}
         onSelect={setActiveId}
         onClose={closeTab}
         newTabItems={newTabItems}
         onSettings={() => openSettings("general")}
+        onUpdates={() => openSettings("updates")}
+        onUpgrade={() => openSettings("services")}
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleSidebar={() => setSidebarCollapsed((value) => !value)}
       />
 
       <div className="shell-body">
@@ -448,7 +452,7 @@ export default function App() {
                 key={tab.id}
                 className={`tab-host ${tab.id === activeTab.id ? "" : "is-hidden"}`}
               >
-                <ServerTab server={server} />
+                <ServerTab server={server} sidebarCollapsed={sidebarCollapsed} />
               </div>
             );
           })}

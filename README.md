@@ -52,7 +52,10 @@ The shell follows the Serverias-inspired design language:
   SSH login/port, fail2ban, malware scans, ICMP, swap, OOM guard, BBR, open-file and
   inotify limits, disk cleanup, journal size, hostname, time zone and clock sync — every
   control runs a real command with confirmation for destructive changes.
-- Read-only Docker, web server, databases, runtimes, cron, processes, users and firewall
+- Docker workspace: containers, images, volumes and networks with start/stop/restart,
+  logs, pull, run, inspect and network creation, disk usage and prune tools, plus a
+  one-click Docker Compose app catalog (install, start, stop, update, remove).
+- Read-only web server, databases, runtimes, cron, processes, users and firewall
   sections.
 
 ### Databases
