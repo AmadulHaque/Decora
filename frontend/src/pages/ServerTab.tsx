@@ -13,6 +13,7 @@ import ServerRuntimes from "./server/ServerRuntimes";
 import ServerCron from "./server/ServerCron";
 import ServerProcesses from "./server/ServerProcesses";
 import ServerUsers from "./server/ServerUsers";
+import ServerSshKeys from "./server/ServerSshKeys";
 import ServerFirewall from "./server/ServerFirewall";
 import ServerDocker from "./server/ServerDocker";
 
@@ -28,6 +29,7 @@ type Section =
   | "cron"
   | "processes"
   | "users"
+  | "sshkeys"
   | "firewall";
 
 interface NavItem {
@@ -41,6 +43,7 @@ const NAV: NavItem[] = [
   { id: "overview", label: "Overview", icon: "dashboard" },
   { id: "quick", label: "Quick actions", icon: "bolt" },
   { id: "terminal", label: "Terminal", icon: "terminal" },
+  { id: "sshkeys", label: "SSH keys", icon: "key" },
   { id: "files", label: "Files", icon: "folder", serverOnly: true },
   { id: "docker", label: "Docker", icon: "docker", serverOnly: true },
   { id: "web", label: "Web server", icon: "globe", serverOnly: true },
@@ -308,6 +311,7 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
             {section === "users" && server && (
               <ServerUsers key={server.id} serverId={server.id} reloadKey={sectionReload} />
             )}
+            {section === "sshkeys" && <ServerSshKeys serverId={server?.id} />}
             {section === "firewall" && server && (
               <ServerFirewall
                 key={server.id}
@@ -325,6 +329,7 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
               section !== "cron" &&
               section !== "processes" &&
               section !== "users" &&
+              section !== "sshkeys" &&
               section !== "firewall" &&
               meta &&
               server && (

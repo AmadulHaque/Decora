@@ -1,0 +1,1158 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  ClipboardGetText,
+  ClipboardSetText,
+  EventsOn,
+} from "../../../wailsjs/runtime/runtime";
+import { api, errorMessage } from "../../lib/api";
+import { useCachedQuery } from "../../lib/cache";
+import { toast } from "../../lib/toast";
+import type {
+  ServerRecord,
+  SshKeyInfo,
+  SshKeyInstall,
+  SshKeyInstallResult,
+  SshKeyTarget,
+} from "../../lib/types";
+import { EmptyState, Icon, Modal, Spinner } from "../../components/ui";
+import ConfirmDialog from "../../components/ConfirmDialog";
+
+function shortFingerprint(value: string): string {
+  if (!value) return "—";
+  if (value.length <= 32) return value;
+  return `${value.slice(0, 22)}…${value.slice(-6)}`;
+}
+
+function prettyDate(value?: string): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
+async function writeClipboard(text: string): Promise<boolean> {
+  try {
+    const copied = await ClipboardSetText(text);
+    if (copied !== false) return true;
+  } catch {
+    // fall through to the browser clipboard
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function clearClipboardIfMatches(text: string): Promise<void> {
+  try {
+    const current = await ClipboardGetText();
+    if (current === text) await ClipboardSetText("");
+  } catch {
+    // Clipboard access can be denied; nothing else to do.
+  }
+}
+
+export default function ServerSshKeys(props: { serverId?: string }) {
+  const query = useCachedQuery("sshkeys:list", () => api.getSshKeys());
+  const keys = query.data ?? [];
+  const [search, setSearch] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [installId, setInstallId] = useState<string | null>(null);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+
+  const needle = search.trim().toLowerCase();
+  const visible = useMemo(
+    () =>
+      keys.filter(
+        (key) =>
+          !needle ||
+          [key.name, key.type, key.fingerprint, key.comment ?? ""]
+            .join(" ")
+            .toLowerCase()
+            .includes(needle),
+      ),
+    [keys, needle],
+  );
+  const detail = keys.find((key) => key.id === detailId) ?? null;
+  const installKey = keys.find((key) => key.id === installId) ?? null;
+  const deleteKey = keys.find((key) => key.id === deleteId) ?? null;
+
+  async function refresh() {
+    await query.revalidate();
+  }
+
+  async function copyPublic(key: SshKeyInfo) {
+    if (await writeClipboard(key.publicKey)) toast("Public key copied");
+    else toast("Could not access the clipboard", { tone: "error" });
+  }
+
+  return (
+    <div className="svc-page">
+      <div className="svc-subbar">
+        <div className="svc-card-title">
+          SSH Keys <span className="svc-tab-count">{keys.length}</span>
+        </div>
+        <div className="ws-grow" />
+        {query.loading && <Spinner size={14} />}
+        <button type="button" className="btn secondary small" onClick={() => setImportOpen(true)}>
+          <Icon name="download" size={13} /> Import
+        </button>
+        <button type="button" className="btn primary small" onClick={() => setCreateOpen(true)}>
+          <Icon name="plus" size={13} /> New key
+        </button>
+      </div>
+
+      <div className="svc-rowbar">
+        <div className="filter-search user-filter">
+          <Icon name="search" size={13} />
+          <input
+            value={search}
+            placeholder="Search by name, type or fingerprint"
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </div>
+        <div className="ws-grow" />
+        <span className="text-faint text-small">
+          {visible.length} of {keys.length}
+        </span>
+      </div>
+
+      {query.error && <div className="form-error">{query.error}</div>}
+
+      {!query.loading && keys.length === 0 ? (
+        <EmptyState
+          title="No SSH keys yet"
+          hint="Create a key or import one you already use. Private keys live in your OS keychain, never in the database."
+          action={
+            <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}>
+              Create your first SSH key
+            </button>
+          }
+        />
+      ) : (
+        <div className="svc-card proc-table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Type</th>
+                <th>Fingerprint</th>
+                <th>Installed on</th>
+                <th>Created</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((key) => (
+                <tr key={key.id}>
+                  <td>
+                    <div className="svc-row-main">
+                      <div className="user-name-row">
+                        <button
+                          type="button"
+                          className="key-name-button"
+                          onClick={() => setDetailId(key.id)}
+                        >
+                          {key.name}
+                        </button>
+                        <span className={`key-badge ${key.hasPrivate ? "private" : "public"}`}>
+                          {key.hasPrivate
+                            ? key.passphraseProtected
+                              ? "locked"
+                              : "private"
+                            : "public"}
+                        </span>
+                      </div>
+                      <div className="user-sub">{key.comment || key.type}</div>
+                    </div>
+                  </td>
+                  <td className="proc-mono">{key.type}</td>
+                  <td className="key-fingerprint" title={key.fingerprint}>
+                    {shortFingerprint(key.fingerprint)}
+                  </td>
+                  <td>
+                    {key.installs.length === 0 ? (
+                      <span className="text-faint">—</span>
+                    ) : (
+                      key.installs.map((install) => install.serverName || install.serverId).join(", ")
+                    )}
+                  </td>
+                  <td>{prettyDate(key.createdAt)}</td>
+                  <td>
+                    <div className="proc-actions">
+                      <button
+                        type="button"
+                        className="icon-button small"
+                        title="Copy public key"
+                        onClick={() => void copyPublic(key)}
+                      >
+                        <Icon name="copy" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-button small"
+                        title="Install on servers"
+                        onClick={() => setInstallId(key.id)}
+                      >
+                        <Icon name="server" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-button small"
+                        title="View key"
+                        onClick={() => setDetailId(key.id)}
+                      >
+                        <Icon name="eye" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-button small danger"
+                        title="Delete key"
+                        onClick={() => setDeleteId(key.id)}
+                      >
+                        <Icon name="trash" size={14} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {visible.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="table-empty">
+                    No matching keys.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {createOpen && (
+        <CreateKeyDialog
+          onClose={() => setCreateOpen(false)}
+          onCreated={async (key) => {
+            setCreateOpen(false);
+            await refresh();
+            setDetailId(key.id);
+          }}
+        />
+      )}
+
+      {importOpen && (
+        <ImportKeyDialog
+          onClose={() => setImportOpen(false)}
+          onCreated={async (key) => {
+            setImportOpen(false);
+            await refresh();
+            setDetailId(key.id);
+          }}
+        />
+      )}
+
+      {detail && (
+        <KeyDetailDialog
+          keyInfo={detail}
+          onClose={() => setDetailId(null)}
+          onChanged={refresh}
+          onDelete={() => {
+            setDetailId(null);
+            setDeleteId(detail.id);
+          }}
+        />
+      )}
+
+      {installKey && (
+        <InstallKeyDialog
+          keyInfo={installKey}
+          currentServerId={props.serverId}
+          onClose={() => setInstallId(null)}
+          onChanged={refresh}
+        />
+      )}
+
+      {deleteKey && (
+        <DeleteKeyDialog
+          keyInfo={deleteKey}
+          onClose={() => setDeleteId(null)}
+          onDeleted={refresh}
+        />
+      )}
+    </div>
+  );
+}
+
+function CreateKeyDialog(props: {
+  onClose: () => void;
+  onCreated: (key: SshKeyInfo) => Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [type, setType] = useState("ed25519");
+  const [comment, setComment] = useState("");
+  const [passphrase, setPassphrase] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit() {
+    if (!name.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const key = await api.createSshKey({
+        name: name.trim(),
+        type,
+        comment: comment.trim() || undefined,
+        passphrase: passphrase || undefined,
+      });
+      toast(`Generated ${key.name} (${key.type})`);
+      await props.onCreated(key);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Create SSH key"
+      onClose={props.onClose}
+      footer={
+        <>
+          <button type="button" className="btn secondary" onClick={props.onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => void submit()}
+            disabled={busy || !name.trim()}
+          >
+            {busy && <Spinner size={13} />} Generate key
+          </button>
+        </>
+      }
+    >
+      <div className="form-row">
+        <label className="field">
+          <span>Name</span>
+          <input
+            autoFocus
+            className="text-input"
+            value={name}
+            placeholder="Laptop deploy key"
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>Key type</span>
+          <select value={type} onChange={(event) => setType(event.target.value)}>
+            <option value="ed25519">Ed25519 (recommended)</option>
+            <option value="rsa">RSA 4096</option>
+            <option value="ecdsa">ECDSA P-256</option>
+          </select>
+        </label>
+      </div>
+      <label className="field">
+        <span>Comment (optional)</span>
+        <input
+          className="text-input"
+          value={comment}
+          placeholder="owner@laptop"
+          onChange={(event) => setComment(event.target.value)}
+        />
+      </label>
+      <label className="field">
+        <span>Passphrase (optional)</span>
+        <input
+          className="text-input"
+          type="password"
+          value={passphrase}
+          onChange={(event) => setPassphrase(event.target.value)}
+        />
+      </label>
+      <p className="form-note">
+        The private key is saved to your operating system keychain. Daystack never writes it to
+        the database or logs, and it is only read when a connection needs it.
+      </p>
+      {error && <div className="form-error">{error}</div>}
+    </Modal>
+  );
+}
+
+function ImportKeyDialog(props: {
+  onClose: () => void;
+  onCreated: (key: SshKeyInfo) => Promise<void>;
+}) {
+  const [mode, setMode] = useState<"private" | "public">("private");
+  const [name, setName] = useState("");
+  const [comment, setComment] = useState("");
+  const [passphrase, setPassphrase] = useState("");
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function pickFile() {
+    try {
+      const text = await api.pickSshKeyFile();
+      if (text) setValue(text);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  async function submit() {
+    if (!name.trim() || !value.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const key =
+        mode === "private"
+          ? await api.importSshKey({
+              name: name.trim(),
+              privateKey: value,
+              passphrase: passphrase || undefined,
+              comment: comment.trim() || undefined,
+            })
+          : await api.importSshPublicKey({
+              name: name.trim(),
+              publicKey: value,
+              comment: comment.trim() || undefined,
+            });
+      toast(`Imported ${key.name}`);
+      await props.onCreated(key);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Import SSH key"
+      wide
+      onClose={props.onClose}
+      footer={
+        <>
+          <button type="button" className="btn secondary" onClick={props.onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => void submit()}
+            disabled={busy || !name.trim() || !value.trim()}
+          >
+            {busy && <Spinner size={13} />} Import key
+          </button>
+        </>
+      }
+    >
+      <div className="segmented">
+        <button
+          type="button"
+          className={mode === "private" ? "active" : ""}
+          onClick={() => setMode("private")}
+        >
+          Private key
+        </button>
+        <button
+          type="button"
+          className={mode === "public" ? "active" : ""}
+          onClick={() => setMode("public")}
+        >
+          Public key only
+        </button>
+      </div>
+
+      <div className="form-row">
+        <label className="field">
+          <span>Name</span>
+          <input
+            autoFocus
+            className="text-input"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>Comment (optional)</span>
+          <input
+            className="text-input"
+            value={comment}
+            onChange={(event) => setComment(event.target.value)}
+          />
+        </label>
+      </div>
+
+      {mode === "private" && (
+        <label className="field">
+          <span>Passphrase (only if the key is encrypted)</span>
+          <input
+            className="text-input"
+            type="password"
+            value={passphrase}
+            onChange={(event) => setPassphrase(event.target.value)}
+          />
+        </label>
+      )}
+
+      <label className="field">
+        <span>{mode === "private" ? "Private key" : "Public key line"}</span>
+        <textarea
+          className="text-input svc-console-input"
+          rows={8}
+          value={value}
+          placeholder={
+            mode === "private"
+              ? "-----BEGIN OPENSSH PRIVATE KEY-----"
+              : "ssh-ed25519 AAAA... user@laptop"
+          }
+          onChange={(event) => setValue(event.target.value)}
+        />
+      </label>
+
+      {mode === "private" && (
+        <button type="button" className="btn secondary small" onClick={() => void pickFile()}>
+          <Icon name="folder" size={13} /> Choose a file
+        </button>
+      )}
+
+      <p className="form-note">
+        {mode === "private"
+          ? "The private key is stored in your OS keychain. Duplicate fingerprints are rejected."
+          : "A public-only entry can be installed on servers but cannot be used to log in."}
+      </p>
+      {error && <div className="form-error">{error}</div>}
+    </Modal>
+  );
+}
+
+function KeyDetailDialog(props: {
+  keyInfo: SshKeyInfo;
+  onClose: () => void;
+  onChanged: () => Promise<void>;
+  onDelete: () => void;
+}) {
+  const key = props.keyInfo;
+  const [name, setName] = useState(key.name);
+  const [comment, setComment] = useState(key.comment ?? "");
+  const [revealed, setRevealed] = useState("");
+  const [revealWarning, setRevealWarning] = useState(false);
+  const [unlockOpen, setUnlockOpen] = useState(false);
+  const [unlocked, setUnlocked] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [removeInstall, setRemoveInstall] = useState<SshKeyInstall | null>(null);
+
+  const changed = name.trim() !== key.name || comment !== (key.comment ?? "");
+
+  useEffect(() => {
+    if (!revealed) return;
+    const timer = setTimeout(() => setRevealed(""), 30_000);
+    return () => clearTimeout(timer);
+  }, [revealed]);
+
+  async function save() {
+    setSaving(true);
+    setError("");
+    try {
+      await api.renameSshKey(key.id, name.trim(), comment);
+      toast("Key updated");
+      await props.onChanged();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function copyPublic() {
+    if (await writeClipboard(key.publicKey)) toast("Public key copied");
+    else toast("Could not access the clipboard", { tone: "error" });
+  }
+
+  async function copyPrivate() {
+    if (!(await writeClipboard(revealed))) {
+      toast("Could not access the clipboard", { tone: "error" });
+      return;
+    }
+    toast("Private key copied. The clipboard will be cleared in 60 seconds.");
+    const value = revealed;
+    setTimeout(() => {
+      void clearClipboardIfMatches(value);
+    }, 60_000);
+  }
+
+  async function exportPublic() {
+    try {
+      const path = await api.exportSshPublicKey(key.id);
+      if (path) toast("Public key saved");
+    } catch (e) {
+      toast(errorMessage(e), { tone: "error" });
+    }
+  }
+
+  return (
+    <Modal
+      title={key.name}
+      wide
+      onClose={props.onClose}
+      footer={
+        <button type="button" className="btn secondary" onClick={props.onClose}>
+          Close
+        </button>
+      }
+    >
+      <div className="key-meta">
+        <div className="key-meta-item">
+          <span>Type</span>
+          <div className="proc-mono">{key.type}</div>
+        </div>
+        <div className="key-meta-item">
+          <span>Fingerprint</span>
+          <div className="key-fingerprint" title={key.fingerprint}>
+            {key.fingerprint}
+          </div>
+        </div>
+        <div className="key-meta-item">
+          <span>Created</span>
+          <div>{prettyDate(key.createdAt)}</div>
+        </div>
+        <div className="key-meta-item">
+          <span>Last used</span>
+          <div>{prettyDate(key.lastUsedAt)}</div>
+        </div>
+      </div>
+
+      <div className="form-row">
+        <label className="field">
+          <span>Name</span>
+          <input className="text-input" value={name} onChange={(event) => setName(event.target.value)} />
+        </label>
+        <label className="field">
+          <span>Comment</span>
+          <input
+            className="text-input"
+            value={comment}
+            onChange={(event) => setComment(event.target.value)}
+          />
+        </label>
+      </div>
+      {changed && (
+        <div className="key-inline-actions">
+          <button type="button" className="btn primary small" disabled={saving || !name.trim()} onClick={() => void save()}>
+            {saving && <Spinner size={12} />} Save changes
+          </button>
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={() => {
+              setName(key.name);
+              setComment(key.comment ?? "");
+            }}
+          >
+            Reset
+          </button>
+        </div>
+      )}
+
+      <div className="svc-card">
+        <div className="svc-card-head">
+          <span className="svc-card-title">Public key</span>
+          <div className="ws-grow" />
+          <button type="button" className="btn ghost small" onClick={() => void copyPublic()}>
+            <Icon name="copy" size={13} /> Copy
+          </button>
+          <button type="button" className="btn ghost small" onClick={() => void exportPublic()}>
+            <Icon name="download" size={13} /> Export .pub
+          </button>
+        </div>
+        <pre className="code-block key-code">{key.publicKey}</pre>
+      </div>
+
+      <div className="svc-card">
+        <div className="svc-card-head">
+          <span className="svc-card-title">Private key</span>
+          {key.hasPrivate && key.passphraseProtected && (
+            <span className={`key-badge ${unlocked ? "private" : ""}`}>{unlocked ? "unlocked" : "locked"}</span>
+          )}
+          <div className="ws-grow" />
+          {key.hasPrivate && key.passphraseProtected && !unlocked && (
+            <button type="button" className="btn secondary small" onClick={() => setUnlockOpen(true)}>
+              <Icon name="lock" size={13} /> Unlock
+            </button>
+          )}
+          {key.hasPrivate && !revealed && (
+            <button type="button" className="btn secondary small" onClick={() => setRevealWarning(true)}>
+              <Icon name="eye" size={13} /> Reveal private key
+            </button>
+          )}
+        </div>
+        {!key.hasPrivate ? (
+          <div className="svc-card-pad text-faint">
+            This entry only has a public key. It can be installed on servers, but it cannot be
+            used to log in.
+          </div>
+        ) : revealed ? (
+          <div className="svc-card-pad key-value">
+            <div className="key-warning">
+              Private key visible for 30 seconds. Do not paste it into chats, logs or screenshots.
+            </div>
+            <pre className="code-block key-code">{revealed}</pre>
+            <div className="key-inline-actions">
+              <button type="button" className="btn secondary small" onClick={() => void copyPrivate()}>
+                <Icon name="copy" size={13} /> Copy private key
+              </button>
+              <button type="button" className="btn ghost small" onClick={() => setRevealed("")}>
+                Hide now
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="svc-card-pad text-faint">
+            The value is stored in your OS keychain and is hidden by default.
+          </div>
+        )}
+      </div>
+
+      <div className="svc-card">
+        <div className="svc-card-head">
+          <span className="svc-card-title">
+            Installed on <span className="svc-tab-count">{key.installs.length}</span>
+          </span>
+        </div>
+        {key.installs.length === 0 ? (
+          <div className="svc-empty">Not installed on any server yet.</div>
+        ) : (
+          <div className="svc-card-pad key-value">
+            {key.installs.map((install) => (
+              <div className="key-install-row" key={install.id}>
+                <Icon name="server" size={14} />
+                <div className="svc-row-main">
+                  <div className="svc-row-title">{install.serverName || install.serverId}</div>
+                  <div className="svc-row-meta">
+                    {install.remoteUser} · installed {prettyDate(install.installedAt)}
+                    {install.lastVerifiedAt ? ` · verified ${prettyDate(install.lastVerifiedAt)}` : " · not verified"}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={() => setRemoveInstall(install)}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {error && <div className="form-error">{error}</div>}
+
+      <div className="key-inline-actions">
+        <button type="button" className="btn danger small" onClick={props.onDelete}>
+          <Icon name="trash" size={13} /> Delete key
+        </button>
+      </div>
+
+      {revealWarning && (
+        <ConfirmDialog
+          title="Reveal private key?"
+          message={
+            <p>
+              Anyone looking at your screen or clipboard can read this key. Daystack hides it
+              again after 30 seconds.
+            </p>
+          }
+          warning="Never share a private key. Prefer copying the public key when you only need to authorize a server."
+          confirmLabel="Reveal"
+          danger
+          onConfirm={async () => {
+            const value = await api.revealSshKey(key.id);
+            setRevealed(value);
+          }}
+          onClose={() => setRevealWarning(false)}
+        />
+      )}
+
+      {unlockOpen && (
+        <UnlockKeyDialog
+          keyInfo={key}
+          onClose={() => setUnlockOpen(false)}
+          onUnlocked={() => {
+            setUnlocked(true);
+            setUnlockOpen(false);
+          }}
+        />
+      )}
+
+      {removeInstall && (
+        <ConfirmDialog
+          title={`Remove from ${removeInstall.serverName || removeInstall.serverId}?`}
+          message={
+            <p>
+              This removes the key line from <span className="proc-mono">{removeInstall.remoteUser}</span>’s
+              authorized_keys on that server. Other keys are left untouched.
+            </p>
+          }
+          confirmLabel="Remove from server"
+          danger
+          onConfirm={async () => {
+            const result = await api.removeSshKeyInstall(
+              key.id,
+              removeInstall.serverId,
+              removeInstall.remoteUser,
+            );
+            if (result.error) throw new Error(result.error);
+            toast("Key removed from the server");
+            await props.onChanged();
+          }}
+          onClose={() => setRemoveInstall(null)}
+        />
+      )}
+    </Modal>
+  );
+}
+
+function UnlockKeyDialog(props: {
+  keyInfo: SshKeyInfo;
+  onClose: () => void;
+  onUnlocked: () => void;
+}) {
+  const [passphrase, setPassphrase] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit() {
+    setBusy(true);
+    setError("");
+    try {
+      await api.unlockSshKey(props.keyInfo.id, passphrase);
+      toast("Key unlocked for this app session");
+      props.onUnlocked();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={`Unlock ${props.keyInfo.name}`}
+      onClose={props.onClose}
+      footer={
+        <>
+          <button type="button" className="btn secondary" onClick={props.onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={busy || !passphrase}
+            onClick={() => void submit()}
+          >
+            {busy && <Spinner size={13} />} Unlock
+          </button>
+        </>
+      }
+    >
+      <label className="field">
+        <span>Passphrase</span>
+        <input
+          autoFocus
+          className="text-input"
+          type="password"
+          value={passphrase}
+          onChange={(event) => setPassphrase(event.target.value)}
+        />
+      </label>
+      <p className="form-note">
+        The passphrase is kept in memory only, for this app session. It is never saved.
+      </p>
+      {error && <div className="form-error">{error}</div>}
+    </Modal>
+  );
+}
+
+function DeleteKeyDialog(props: {
+  keyInfo: SshKeyInfo;
+  onClose: () => void;
+  onDeleted: () => Promise<void>;
+}) {
+  const key = props.keyInfo;
+  const [removeRemote, setRemoveRemote] = useState(key.installs.length > 0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [failures, setFailures] = useState<string[]>([]);
+  const [deleted, setDeleted] = useState(false);
+
+  const serverNames = key.installs.map((install) => install.serverName || install.serverId);
+
+  async function submit() {
+    setBusy(true);
+    setError("");
+    const failed: string[] = [];
+    if (removeRemote) {
+      for (const install of key.installs) {
+        try {
+          const result = await api.removeSshKeyInstall(key.id, install.serverId, install.remoteUser);
+          if (result.error) failed.push(`${install.serverName || install.serverId}: ${result.error}`);
+        } catch (e) {
+          failed.push(`${install.serverName || install.serverId}: ${errorMessage(e)}`);
+        }
+      }
+    }
+    try {
+      await api.deleteSshKey(key.id);
+      await props.onDeleted();
+      if (failed.length > 0) {
+        setFailures(failed);
+        setDeleted(true);
+        toast("Key deleted. Some servers could not be updated.", { tone: "error" });
+      } else {
+        toast("Key deleted");
+        props.onClose();
+      }
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={`Delete ${key.name}?`}
+      danger
+      onClose={props.onClose}
+      footer={
+        deleted ? (
+          <button type="button" className="btn secondary" onClick={props.onClose}>
+            Close
+          </button>
+        ) : (
+          <>
+            <button type="button" className="btn secondary" onClick={props.onClose} disabled={busy}>
+              Cancel
+            </button>
+            <button type="button" className="btn danger-solid" onClick={() => void submit()} disabled={busy}>
+              {busy && <Spinner size={13} />} Delete key
+            </button>
+          </>
+        )
+      }
+    >
+      <p>
+        <strong>{key.name}</strong> will be removed from Daystack and from your OS keychain. This
+        cannot be undone.
+      </p>
+      {serverNames.length > 0 ? (
+        <p>
+          Servers using this key will have no key configured until you choose another one:{" "}
+          <strong>{serverNames.join(", ")}</strong>.
+        </p>
+      ) : (
+        <p className="text-faint">No server is currently using this key.</p>
+      )}
+      {key.installs.length > 0 && (
+        <label className="svc-check">
+          <input
+            type="checkbox"
+            checked={removeRemote}
+            onChange={(event) => setRemoveRemote(event.target.checked)}
+          />
+          Also remove this key from authorized_keys on the servers where Daystack installed it
+        </label>
+      )}
+      {failures.length > 0 && (
+        <div className="key-warning">
+          <div>Could not remove the key from:</div>
+          <ul>
+            {failures.map((failure) => (
+              <li key={failure}>{failure}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {error && <div className="form-error">{error}</div>}
+    </Modal>
+  );
+}
+
+function InstallKeyDialog(props: {
+  keyInfo: SshKeyInfo;
+  currentServerId?: string;
+  onClose: () => void;
+  onChanged: () => Promise<void>;
+}) {
+  const key = props.keyInfo;
+  const [servers, setServers] = useState<ServerRecord[]>([]);
+  const [selected, setSelected] = useState<Set<string>>(
+    () => new Set(props.currentServerId ? [props.currentServerId] : []),
+  );
+  const [remoteUser, setRemoteUser] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ index: number; total: number } | null>(null);
+  const [results, setResults] = useState<SshKeyInstallResult[]>([]);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api
+      .getServers()
+      .then(setServers)
+      .catch((e) => setError(errorMessage(e)));
+  }, []);
+
+  useEffect(() => {
+    const off = EventsOn("sshkeys:install", (payload: unknown) => {
+      const data = payload as { index?: number; total?: number; result?: SshKeyInstallResult };
+      if (!data?.result) return;
+      setProgress({ index: data.index ?? 0, total: data.total ?? 0 });
+      setResults((previous) => [
+        ...previous.filter((result) => result.serverId !== data.result?.serverId),
+        data.result as SshKeyInstallResult,
+      ]);
+    });
+    return () => {
+      if (typeof off === "function") off();
+    };
+  }, []);
+
+  function toggle(id: string) {
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function install() {
+    if (selected.size === 0) return;
+    setBusy(true);
+    setError("");
+    setResults([]);
+    setProgress({ index: 0, total: selected.size });
+    try {
+      const targets: SshKeyTarget[] = [...selected].map((serverId) => ({
+        serverId,
+        remoteUser: remoteUser.trim(),
+      }));
+      const final = await api.installSshKeyBulk(key.id, targets);
+      setResults(final);
+      await props.onChanged();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
+  }
+
+  const serverName = (id: string) => servers.find((server) => server.id === id)?.name || id;
+
+  return (
+    <Modal
+      title={`Install ${key.name}`}
+      wide
+      onClose={props.onClose}
+      footer={
+        <>
+          <button type="button" className="btn secondary" onClick={props.onClose} disabled={busy}>
+            {results.length > 0 && !busy ? "Close" : "Cancel"}
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => void install()}
+            disabled={busy || selected.size === 0}
+          >
+            {busy && <Spinner size={13} />}
+            {busy ? "Installing…" : `Install on ${selected.size || ""} server${selected.size === 1 ? "" : "s"}`}
+          </button>
+        </>
+      }
+    >
+      <div className="svc-card key-value svc-card-pad">
+        <div className="key-fingerprint" title={key.fingerprint}>
+          {shortFingerprint(key.fingerprint)}
+        </div>
+        <pre className="code-block key-code">{key.publicKey}</pre>
+      </div>
+
+      <label className="field">
+        <span>Remote user (leave empty to use each server’s login user)</span>
+        <input
+          className="text-input"
+          value={remoteUser}
+          placeholder="deploy"
+          onChange={(event) => setRemoteUser(event.target.value)}
+        />
+      </label>
+
+      <div className="field">
+        <span>Servers</span>
+        <div className="key-server-list">
+          {servers.length === 0 && <div className="text-faint text-small">No saved servers yet.</div>}
+          {servers.map((server) => (
+            <label className="svc-check" key={server.id}>
+              <input
+                type="checkbox"
+                checked={selected.has(server.id)}
+                onChange={() => toggle(server.id)}
+              />
+              <strong>{server.name}</strong>
+              <span className="text-faint text-small">
+                {server.username}@{server.host}:{server.port}
+              </span>
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {progress && (
+        <div className="key-progress">
+          Installing {progress.index} of {progress.total}…
+        </div>
+      )}
+
+      {results.length > 0 && (
+        <div className="svc-card">
+          <div className="svc-card-head">
+            <span className="svc-card-title">Results</span>
+          </div>
+          <div className="svc-card-pad key-value">
+            {results.map((result) => (
+              <div className="key-install-row" key={result.serverId}>
+                <span className={result.error ? "key-install-fail" : "key-install-ok"}>
+                  {result.error ? "✕" : result.verified ? "✓" : "•"}
+                </span>
+                <div className="svc-row-main">
+                  <div className="svc-row-title">{result.serverName || serverName(result.serverId)}</div>
+                  <div className="svc-row-meta">
+                    {result.remoteUser || "login user"}
+                    {result.error
+                      ? ` · ${result.error}`
+                      : result.verified
+                        ? " · installed and login verified"
+                        : " · installed (login not verified)"}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {error && <div className="form-error">{error}</div>}
+    </Modal>
+  );
+}
