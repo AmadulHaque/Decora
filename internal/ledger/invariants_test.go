@@ -194,11 +194,40 @@ func TestWorkedExampleFiguresAndInvariants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var rahim loans.Loan
 	for _, loan := range list {
-		if loan.PersonName == "Rahim" && loan.Status != "overdue" {
-			t.Errorf("Rahim status = %q, want overdue", loan.Status)
+		if loan.PersonName == "Rahim" {
+			rahim = loan
+			if loan.Status != "overdue" {
+				t.Errorf("Rahim status = %q, want overdue", loan.Status)
+			}
 		}
 	}
+
+	// Editing the principal from ৳8,000 to ৳9,000 moves cash by ৳1,000 and
+	// raises the outstanding amount, without touching income or expense.
+	if _, err := loanSvc.Update(ctx, rahim.ID, loans.Input{
+		PersonID: rahim.PersonID, Direction: "receivable", Principal: 900000,
+		Date: "2026-12-03", AccountID: cashID, DueDate: "2026-12-10",
+	}); err != nil {
+		t.Fatalf("edit given loan: %v", err)
+	}
+	afterEdit, err := led.Balances(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, "cash after loan edit", afterEdit[cashID], 260000)
+	totalsAfter, err := led.LoanTotals(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, "receivable after loan edit", totalsAfter.Receivable, 600000)
+	decAfter, err := led.DashboardFor(ctx, ledger.DashboardQuery{Period: "month"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, "income after loan edit", decAfter.Income, 5500000)
+	check(t, "expense after loan edit", decAfter.Expense, 340000)
 
 	// Total balance invariant: openings + income - expense - lent + borrowed
 	// + received repayments - paid repayments.
