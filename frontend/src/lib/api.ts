@@ -115,6 +115,7 @@ const WRITE_METHODS = new Set([
   "WithdrawGoalContribution",
   "CreatePerson",
   "CreateLoan",
+  "UpdateLoan",
   "AddLoanPayment",
   "WriteOffLoan",
   "DeleteLoan",
@@ -196,6 +197,7 @@ export const api = {
   createPerson: (name: string, phone = "", note = "") =>
     call<Person>("CreatePerson", name, phone, note),
   createLoan: (input: LoanInput) => call<LoanView>("CreateLoan", input),
+  updateLoan: (id: string, input: LoanInput) => call<LoanView>("UpdateLoan", id, input),
   addLoanPayment: (input: LoanPaymentInput) =>
     call<LoanView>("AddLoanPayment", input),
   writeOffLoan: (id: string, reason = "") =>
