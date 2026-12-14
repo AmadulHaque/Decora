@@ -407,6 +407,11 @@ func (a *App) ServerTest(id string) (string, error) {
 	return strings.TrimSpace(result.Output), nil
 }
 
+// TestServerConnection dials with unsaved form details, without storing them.
+func (a *App) TestServerConnection(in servers.Input, existingID string) (remote.TestResult, error) {
+	return a.remote.Test(context.Background(), in, existingID)
+}
+
 func (a *App) ServerProbe(id string) (remote.Probe, error) {
 	return a.remote.Probe(context.Background(), id)
 }

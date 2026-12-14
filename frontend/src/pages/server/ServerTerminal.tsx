@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "../../components/ui";
 import type { ServerRecord } from "../../lib/types";
 import TerminalPane, {
@@ -44,6 +44,23 @@ export default function ServerTerminal(props: { server?: ServerRecord }) {
     setActiveId(tab.id);
     setHighlighting(false);
   }
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.altKey || event.shiftKey) return;
+      const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
+      const combo = isMac
+        ? event.metaKey && !event.ctrlKey
+        : event.ctrlKey && !event.metaKey;
+      if (!combo || event.key.toLowerCase() !== "t") return;
+      if (!(document.activeElement as HTMLElement | null)?.closest(".terminal")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      addTab();
+    }
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
   function closeTab(id: string) {
     setTabs((prev) => {

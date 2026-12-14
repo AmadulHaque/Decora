@@ -41,6 +41,22 @@ export default function TabBar(props: {
     };
   }, [menuOpen]);
 
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.altKey || event.shiftKey) return;
+      const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
+      const combo = isMac
+        ? event.metaKey && !event.ctrlKey
+        : event.ctrlKey && !event.metaKey;
+      if (!combo || event.key.toLowerCase() !== "t") return;
+      if ((document.activeElement as HTMLElement | null)?.closest(".terminal")) return;
+      event.preventDefault();
+      setMenuOpen(true);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   return (
     <header className="topbar">
       <div className="topbar-brand" aria-hidden="true">

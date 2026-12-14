@@ -85,26 +85,128 @@ func (s *Service) Probe(ctx context.Context, serverID string) (Probe, error) {
 		return Probe{}, err
 	}
 	defer client.Close()
-	probe := Probe{LatencyMS: time.Since(started).Milliseconds()}
 
-	out, code, err := runScript(client, `hostname; . /etc/os-release 2>/dev/null; printf '%s\n' "$PRETTY_NAME"; uname -r`)
+	hostname, osName, kernel, err := identity(client)
 	if err != nil {
 		return Probe{}, err
 	}
+	return Probe{
+		Hostname:  hostname,
+		OS:        osName,
+		Kernel:    kernel,
+		LatencyMS: time.Since(started).Milliseconds(),
+	}, nil
+}
+
+// TestResult is the outcome of dialing a server with unsaved form details.
+type TestResult struct {
+	Hostname           string `json:"hostname"`
+	OS                 string `json:"os"`
+	Kernel             string `json:"kernel"`
+	LatencyMS          int64  `json:"latencyMs"`
+	HostKeyFingerprint string `json:"hostKeyFingerprint"`
+}
+
+// Test dials using the details currently in the server form without saving
+// anything. A blank password or passphrase reuses the stored secret while the
+// connection target still matches the saved server. A first-seen host key is
+// accepted but never pinned here; a previously pinned key must still match.
+func (s *Service) Test(ctx context.Context, in servers.Input, existingID string) (TestResult, error) {
+	if err := servers.ValidateConnection(in); err != nil {
+		return TestResult{}, err
+	}
+	creds := servers.Credentials{
+		Host:          strings.TrimSpace(in.Host),
+		Port:          in.Port,
+		Username:      strings.TrimSpace(in.Username),
+		AuthType:      in.AuthType,
+		Password:      in.Password,
+		KeyPath:       strings.TrimSpace(in.KeyPath),
+		KeyPassphrase: in.KeyPassphrase,
+		UseAgent:      in.UseAgent,
+	}
+
+	pinned := ""
+	if existingID != "" {
+		stored, err := s.servers.Credentials(ctx, existingID)
+		if err != nil {
+			return TestResult{}, err
+		}
+		pinned = stored.HostKeyFingerprint
+		sameTarget := stored.Host == creds.Host && stored.Port == creds.Port &&
+			stored.Username == creds.Username && stored.AuthType == creds.AuthType &&
+			stored.UseAgent == creds.UseAgent
+		if sameTarget {
+			if creds.Password == "" {
+				creds.Password = stored.Password
+			}
+			if creds.KeyPassphrase == "" {
+				creds.KeyPassphrase = stored.KeyPassphrase
+			}
+		}
+	}
+
+	auth, cleanup, err := authMethods(creds)
+	if err != nil {
+		return TestResult{}, err
+	}
+	defer cleanup()
+
+	var fingerprint string
+	addr := net.JoinHostPort(creds.Host, strconv.Itoa(creds.Port))
+	config := &ssh.ClientConfig{
+		User: creds.Username,
+		Auth: auth,
+		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+			fingerprint = ssh.FingerprintSHA256(key)
+			if pinned != "" && fingerprint != pinned {
+				return fmt.Errorf("host key changed for %s (expected %s, got %s); refusing to connect",
+					creds.Host, pinned, fingerprint)
+			}
+			return nil
+		},
+		Timeout: 12 * time.Second,
+	}
+
+	started := time.Now()
+	client, err := ssh.Dial("tcp", addr, config)
+	if err != nil {
+		return TestResult{}, fmt.Errorf("connect %s: %w", addr, err)
+	}
+	defer client.Close()
+
+	hostname, osName, kernel, err := identity(client)
+	if err != nil {
+		return TestResult{}, err
+	}
+	return TestResult{
+		Hostname:           hostname,
+		OS:                 osName,
+		Kernel:             kernel,
+		LatencyMS:          time.Since(started).Milliseconds(),
+		HostKeyFingerprint: fingerprint,
+	}, nil
+}
+
+func identity(client *ssh.Client) (hostname, osName, kernel string, err error) {
+	out, code, err := runScript(client, `hostname; . /etc/os-release 2>/dev/null; printf '%s\n' "$PRETTY_NAME"; uname -r`)
+	if err != nil {
+		return "", "", "", err
+	}
 	if code != 0 {
-		return Probe{}, fmt.Errorf("host identity command exited with %d", code)
+		return "", "", "", fmt.Errorf("host identity command exited with %d", code)
 	}
 	lines := strings.Split(strings.TrimRight(out, "\r\n"), "\n")
 	if len(lines) > 0 {
-		probe.Hostname = strings.TrimSpace(lines[0])
+		hostname = strings.TrimSpace(lines[0])
 	}
 	if len(lines) > 1 {
-		probe.OS = strings.TrimSpace(lines[1])
+		osName = strings.TrimSpace(lines[1])
 	}
 	if len(lines) > 2 {
-		probe.Kernel = strings.TrimSpace(lines[2])
+		kernel = strings.TrimSpace(lines[2])
 	}
-	return probe, nil
+	return hostname, osName, kernel, nil
 }
 
 func authMethods(creds servers.Credentials) ([]ssh.AuthMethod, func(), error) {
