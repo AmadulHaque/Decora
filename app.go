@@ -346,6 +346,17 @@ func (a *App) GetDashboard() (ledger.Dashboard, error) {
 	return a.ledger.Dashboard(context.Background())
 }
 
+// FinanceDashboard returns period-scoped income, expense, savings, and an
+// account overview. Period is today, month or all; Month is YYYY-MM.
+func (a *App) FinanceDashboard(q ledger.DashboardQuery) (ledger.PeriodDashboard, error) {
+	return a.ledger.DashboardFor(context.Background(), q)
+}
+
+// FinanceToday returns today's date in Asia/Dhaka as YYYY-MM-DD.
+func (a *App) FinanceToday() string {
+	return ledger.Today()
+}
+
 func (a *App) GetCashFlow(months int) ([]ledger.CashFlowPoint, error) {
 	return a.ledger.CashFlow(context.Background(), months)
 }

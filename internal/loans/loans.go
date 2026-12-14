@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"daystack/internal/apperr"
+	"daystack/internal/ledger"
 )
 
 type Person struct {
@@ -363,7 +364,7 @@ func (s *Service) List(ctx context.Context) ([]Loan, error) {
 	}
 	defer rows.Close()
 
-	today := time.Now().Format("2006-01-02")
+	today := ledger.Today()
 	out := []Loan{}
 	for rows.Next() {
 		var l Loan
@@ -382,10 +383,10 @@ func (s *Service) List(ctx context.Context) ([]Loan, error) {
 			l.Status = "written_off"
 		case l.Remaining == 0:
 			l.Status = "repaid"
-		case l.Paid > 0:
-			l.Status = "partial"
 		case l.DueDate != "" && l.DueDate < today:
 			l.Status = "overdue"
+		case l.Paid > 0:
+			l.Status = "partial"
 		default:
 			l.Status = "active"
 		}
@@ -461,16 +462,16 @@ func (s *Service) GetLoan(ctx context.Context, id string) (Loan, error) {
 	if l.Remaining < 0 {
 		l.Remaining = 0
 	}
-	today := time.Now().Format("2006-01-02")
+	today := ledger.Today()
 	switch {
 	case writtenOff != "":
 		l.Status = "written_off"
 	case l.Remaining == 0:
 		l.Status = "repaid"
-	case l.Paid > 0:
-		l.Status = "partial"
 	case l.DueDate != "" && l.DueDate < today:
 		l.Status = "overdue"
+	case l.Paid > 0:
+		l.Status = "partial"
 	default:
 		l.Status = "active"
 	}
