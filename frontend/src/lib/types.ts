@@ -1179,6 +1179,7 @@ export interface Pm2Process {
 export interface Pm2Status {
   installed: boolean;
   version: string;
+  runtime: string;
   saved: boolean;
   processes: Pm2Process[];
 }

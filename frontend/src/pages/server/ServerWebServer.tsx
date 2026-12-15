@@ -10,7 +10,6 @@ import type {
 import { EmptyState, Icon, Modal, Spinner } from "../../components/ui";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import { useCachedQuery } from "../../lib/cache";
-import ServerPm2 from "./ServerPm2";
 
 type SiteKind = "static" | "php" | "proxy";
 
@@ -100,16 +99,17 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
   const activeInstalled = installed.filter((server) => server.active).length;
   const httpsSites = sites.filter((site) => site.https).length;
   const enabledSites = sites.filter((site) => site.enabled).length;
-  const serverMap = new Map<string, WebServerInfo & { installed: boolean }>();
-  for (const server of available) serverMap.set(server.name, { ...server, installed: false });
-  for (const server of installed) serverMap.set(server.name, { ...server, installed: true });
   const WEB_SERVER_ORDER = ["nginx", "apache2", "httpd", "caddy", "openlitespeed", "lighttpd"];
-  const allServers = [...serverMap.values()].sort((a, b) => {
-    const ai = WEB_SERVER_ORDER.indexOf(a.name);
-    const bi = WEB_SERVER_ORDER.indexOf(b.name);
-    return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
-  });
-  const availableCount = allServers.filter((server) => !server.installed).length;
+  const orderOf = (name: string) => {
+    const index = WEB_SERVER_ORDER.indexOf(name);
+    return index === -1 ? 999 : index;
+  };
+  const installedServers = [...installed].sort((a, b) => orderOf(a.name) - orderOf(b.name));
+  const installedNames = new Set(installed.map((server) => server.name));
+  const availableServers = available
+    .filter((server) => !installedNames.has(server.name))
+    .sort((a, b) => orderOf(a.name) - orderOf(b.name));
+  const availableCount = availableServers.length;
 
   if (loading && !status) {
     return (
@@ -242,13 +242,10 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
         <div className="ws-head">
           <div>
             <h3>
-              <Icon name="server" size={15} /> Web servers
-              <span className="ws-count">{allServers.length}</span>
+              <Icon name="check" size={15} /> Enabled on this server
+              <span className="ws-count">{installedServers.length}</span>
             </h3>
-            <p>
-              {installed.length} installed · {activeInstalled} running · {availableCount} available
-              to install
-            </p>
+            <p>Installed web servers and whether they are running and enabled at boot.</p>
           </div>
           <div className="ws-grow" />
           {loading && <Spinner size={14} />}
@@ -257,152 +254,175 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
           </button>
         </div>
 
-        {allServers.length === 0 ? (
+        {installedServers.length === 0 ? (
           <div className="ws-panel ws-panel-empty">
             <EmptyState
               mark={<Icon name="globe" size={20} />}
-              title="No web servers reported"
-              hint="Refresh to probe this server for Nginx, Apache, Caddy, OpenLiteSpeed and Lighttpd."
+              title="No web server enabled yet"
+              hint="Choose one from Available to enable below."
             />
           </div>
         ) : (
-          <div className="ws-server-grid">
-            {allServers.map((server) =>
-              server.installed ? (
-                <article className="ws-server-card" key={server.name}>
-                  <div className="ws-server-head">
-                    <span className="ws-logo">
-                      <Icon name="globe" size={17} />
-                    </span>
-                    <div className="ws-server-titles">
-                      <div className="ws-server-title">
-                        <span className="ws-server-name">{server.label}</span>
-                        {server.version && <span className="ws-version">{server.version}</span>}
-                        <span className={`ws-chip ${server.active ? "ok" : "off"}`}>
-                          <span className={`status-dot ${server.active ? "" : "off"}`} />
-                          {server.active ? "running" : "stopped"}
-                        </span>
-                        <span className={`ws-chip ${server.bootEnabled ? "ok" : "off"}`}>
-                          boot: {server.bootState || (server.bootEnabled ? "enabled" : "disabled")}
-                        </span>
-                      </div>
-                      <div className="ws-server-sub">
-                        {server.description || `Service ${server.name}`}
-                      </div>
+          <div className="ws-enabled-grid">
+            {installedServers.map((server) => (
+              <article
+                className={`ws-server-card ws-enabled-card ${
+                  server.active ? "is-running" : "is-stopped"
+                }`}
+                key={server.name}
+              >
+                <div className="ws-server-head">
+                  <span className="ws-logo">
+                    <Icon name="globe" size={17} />
+                  </span>
+                  <div className="ws-server-titles">
+                    <div className="ws-server-title">
+                      <span className="ws-server-name">{server.label}</span>
+                      {server.version && <span className="ws-version">{server.version}</span>}
+                      <span className={`ws-chip ${server.active ? "ok" : "off"}`}>
+                        <span className={`status-dot ${server.active ? "" : "off"}`} />
+                        {server.active ? "running" : "stopped"}
+                      </span>
+                      <span className={`ws-chip ${server.bootEnabled ? "ok" : "off"}`}>
+                        boot: {server.bootState || (server.bootEnabled ? "enabled" : "disabled")}
+                      </span>
+                    </div>
+                    <div className="ws-server-sub">
+                      {server.description || `Service ${server.name}`}
                     </div>
                   </div>
-                  <div className="ws-server-meta">
-                    <div>
-                      <span>Service</span>
-                      <strong className="mono">{server.name}</strong>
-                    </div>
-                    <div>
-                      <span>Boot</span>
-                      <strong>{server.bootEnabled ? "Enabled" : "Disabled"}</strong>
-                    </div>
-                    <div>
-                      <span>Config</span>
-                      <strong className="mono" title={server.configDir}>
-                        {server.configDir || "—"}
-                      </strong>
-                    </div>
+                </div>
+                <div className="ws-server-meta">
+                  <div>
+                    <span>Service</span>
+                    <strong className="mono">{server.name}</strong>
                   </div>
-                  <div className="ws-actions">
-                    {renderAction(server, "reload", "Reload", { icon: "refresh" })}
-                    {renderAction(server, "restart", "Restart")}
-                    <button
-                      type="button"
-                      className="btn secondary small"
-                      disabled={busy === `${server.name}:stop` || busy === `${server.name}:start`}
-                      onClick={() => void act(server.name, server.active ? "stop" : "start")}
-                    >
-                      {server.active ? "Stop" : "Start"}
-                    </button>
-                    {renderAction(server, "test", "Test config", { ghost: true })}
-                    <button
-                      type="button"
-                      className="btn ghost small"
-                      disabled={busy === `${server.name}:enable` || busy === `${server.name}:disable`}
-                      onClick={() => void act(server.name, server.bootEnabled ? "disable" : "enable")}
-                    >
-                      {server.bootEnabled ? "Disable boot" : "Enable boot"}
-                    </button>
-                    {server.logError && (
-                      <button
-                        type="button"
-                        className="btn ghost small"
-                        onClick={() =>
-                          setLogs({ name: server.name, kind: "error", label: server.label })
-                        }
-                      >
-                        <Icon name="file" size={13} /> Error log
-                      </button>
-                    )}
-                    {server.logAccess && (
-                      <button
-                        type="button"
-                        className="btn ghost small"
-                        onClick={() =>
-                          setLogs({ name: server.name, kind: "access", label: server.label })
-                        }
-                      >
-                        <Icon name="file" size={13} /> Access log
-                      </button>
-                    )}
+                  <div>
+                    <span>Boot</span>
+                    <strong>{server.bootEnabled ? "Enabled" : "Disabled"}</strong>
+                  </div>
+                  <div>
+                    <span>Config</span>
+                    <strong className="mono" title={server.configDir}>
+                      {server.configDir || "—"}
+                    </strong>
+                  </div>
+                </div>
+                <div className="ws-actions">
+                  {renderAction(server, "reload", "Reload", { icon: "refresh" })}
+                  {renderAction(server, "restart", "Restart")}
+                  <button
+                    type="button"
+                    className="btn secondary small"
+                    disabled={busy === `${server.name}:stop` || busy === `${server.name}:start`}
+                    onClick={() => void act(server.name, server.active ? "stop" : "start")}
+                  >
+                    {server.active ? "Stop" : "Start"}
+                  </button>
+                  {renderAction(server, "test", "Test config", { ghost: true })}
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    disabled={busy === `${server.name}:enable` || busy === `${server.name}:disable`}
+                    onClick={() => void act(server.name, server.bootEnabled ? "disable" : "enable")}
+                  >
+                    {server.bootEnabled ? "Disable boot" : "Enable boot"}
+                  </button>
+                  {server.logError && (
                     <button
                       type="button"
                       className="btn ghost small"
-                      onClick={() => setConfigOpen(true)}
+                      onClick={() =>
+                        setLogs({ name: server.name, kind: "error", label: server.label })
+                      }
                     >
-                      <Icon name="file" size={13} /> Config files
+                      <Icon name="file" size={13} /> Error log
                     </button>
-                    <div className="ws-grow" />
+                  )}
+                  {server.logAccess && (
                     <button
                       type="button"
-                      className="btn danger small"
-                      onClick={() => setUninstall(server)}
+                      className="btn ghost small"
+                      onClick={() =>
+                        setLogs({ name: server.name, kind: "access", label: server.label })
+                      }
                     >
-                      <Icon name="trash" size={13} /> Uninstall
+                      <Icon name="file" size={13} /> Access log
                     </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => setConfigOpen(true)}
+                  >
+                    <Icon name="file" size={13} /> Config files
+                  </button>
+                  <div className="ws-grow" />
+                  <button
+                    type="button"
+                    className="btn danger small"
+                    onClick={() => setUninstall(server)}
+                  >
+                    <Icon name="trash" size={13} /> Uninstall
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="ws-section">
+        <div className="ws-head">
+          <div>
+            <h3>
+              <Icon name="download" size={15} /> Available to enable
+              <span className="ws-count">{availableServers.length}</span>
+            </h3>
+            <p>
+              {availableServers.length === 0
+                ? "All supported web servers are already installed."
+                : "Install a web server below to enable it on this server."}
+            </p>
+          </div>
+        </div>
+        {availableServers.length === 0 ? (
+          <div className="ws-panel ws-panel-empty ws-available-empty">
+            <p className="ws-empty-text">
+              Nginx, Apache HTTP Server, Caddy, OpenLiteSpeed and Lighttpd are already installed.
+            </p>
+          </div>
+        ) : (
+          <div className="ws-available-grid">
+            {availableServers.map((server) => (
+              <article className="ws-available-card" key={server.name}>
+                <span className="ws-available-icon">
+                  <Icon name="globe" size={16} />
+                </span>
+                <div className="ws-available-main">
+                  <div className="ws-available-title-row">
+                    <span className="ws-available-name">{server.label}</span>
+                    <span className="ws-chip accent">Available</span>
                   </div>
-                </article>
-              ) : (
-                <article className="ws-server-card ws-server-card-available" key={server.name}>
-                  <div className="ws-server-head">
-                    <span className="ws-logo muted">
-                      <Icon name="globe" size={17} />
-                    </span>
-                    <div className="ws-server-titles">
-                      <div className="ws-server-title">
-                        <span className="ws-server-name">{server.label}</span>
-                        <span className="ws-chip accent">Available</span>
-                      </div>
-                      <div className="ws-server-sub">
-                        {server.description || `Service ${server.name}`}
-                      </div>
-                    </div>
+                  <div className="ws-available-desc">
+                    {server.description || `Install ${server.label} on this server.`}
                   </div>
-                  <div className="ws-server-available">
-                    <span className="ws-server-available-text">
-                      Not installed · can be enabled here
-                    </span>
-                    <button
-                      type="button"
-                      className="btn secondary small"
-                      disabled={busy === `${server.name}:install`}
-                      onClick={() => void act(server.name, "install")}
-                    >
-                      {busy === `${server.name}:install` ? (
-                        <Spinner size={12} />
-                      ) : (
-                        <Icon name="download" size={13} />
-                      )}
-                      Install
-                    </button>
-                  </div>
-                </article>
-              ),
-            )}
+                </div>
+                <button
+                  type="button"
+                  className="btn secondary small"
+                  disabled={busy === `${server.name}:install`}
+                  onClick={() => void act(server.name, "install")}
+                >
+                  {busy === `${server.name}:install` ? (
+                    <Spinner size={12} />
+                  ) : (
+                    <Icon name="download" size={13} />
+                  )}
+                  Install
+                </button>
+              </article>
+            ))}
           </div>
         )}
       </section>
@@ -584,8 +604,6 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
           )}
         </section>
       )}
-
-      <ServerPm2 serverId={props.serverId} reloadKey={props.reloadKey} embedded />
 
       <section className="ws-panel">
         <div className="ws-panel-head">

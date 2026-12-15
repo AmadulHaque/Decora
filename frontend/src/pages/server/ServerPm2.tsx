@@ -55,6 +55,7 @@ export default function ServerPm2(props: {
   const [viewer, setViewer] = useState<{ title: string; text: string } | null>(null);
   const [startOpen, setStartOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Pm2Process | null>(null);
+  const [uninstallOpen, setUninstallOpen] = useState(false);
 
   const processes = status?.processes ?? EMPTY_PROCESSES;
   const refresh = query.revalidate;
@@ -232,6 +233,69 @@ export default function ServerPm2(props: {
     <button type="button" className="btn primary small" onClick={() => setStartOpen(true)}>
       <Icon name="plus" size={13} /> Start process
     </button>
+  );
+
+  const runtimeLabel = status.runtime === "bun" ? "Bun" : "Node.js";
+  const runningCount = processes.filter(
+    (process) => process.status === "online" || process.status === "launching",
+  ).length;
+  const uninstallButton = (
+    <button
+      type="button"
+      className="btn danger small"
+      aria-label="Uninstall PM2"
+      disabled={busy === "uninstall"}
+      onClick={() => setUninstallOpen(true)}
+    >
+      {busy === "uninstall" ? <Spinner size={13} /> : <Icon name="trash" size={13} />} Uninstall
+    </button>
+  );
+  const uninstallDialog = uninstallOpen && (
+    <ConfirmDialog
+      title="Uninstall PM2?"
+      message={
+        <div>
+          <p>
+            This stops and removes PM2 processes, kills the PM2 daemon, and uninstalls PM2 from
+            this server. Your app files on disk are not deleted.
+          </p>
+          <div className="pm2-uninstall-summary">
+            <div>
+              <span>Installed with</span>
+              <strong>{runtimeLabel}</strong>
+            </div>
+            <div>
+              <span>Processes</span>
+              <strong>
+                {processes.length} ({onlineCount} running)
+              </strong>
+            </div>
+            <div>
+              <span>Removes</span>
+              <strong>PM2 package, daemon, logs and saved list</strong>
+            </div>
+          </div>
+        </div>
+      }
+      warning={
+        processes.length > 0
+          ? runningCount > 0
+            ? `${runningCount} running PM2 process${
+                runningCount === 1 ? "" : "es"
+              } will be stopped and removed first.`
+            : `${processes.length} PM2 process${
+                processes.length === 1 ? "" : "es"
+              } will be removed first. Unsaved definitions will be lost.`
+          : undefined
+      }
+      confirmLabel="Uninstall PM2"
+      danger
+      onConfirm={async () => {
+        await act("uninstall", { action: "uninstall" });
+        setUninstallOpen(false);
+      }}
+      onClose={() => setUninstallOpen(false)}
+    />
   );
 
   const filterInput = (
@@ -433,6 +497,7 @@ export default function ServerPm2(props: {
         </Modal>
       )}
 
+      {uninstallDialog}
       {deleteTarget && (
         <ConfirmDialog
           title={`Delete ${deleteTarget.name || `process ${deleteTarget.id}`}?`}
@@ -464,6 +529,7 @@ export default function ServerPm2(props: {
               <div className="ws-pm2-title">
                 PM2 <span className="ws-count">{processes.length}</span>
                 {status.version && <span className="ws-chip">v{status.version}</span>}
+                {status.runtime && <span className="ws-chip">via {runtimeLabel}</span>}
                 {status.saved && (
                   <span className="ws-chip ok" title="Process list saved for startup">
                     saved
@@ -477,6 +543,7 @@ export default function ServerPm2(props: {
           {loading && <Spinner size={14} />}
           {saveButton}
           {startButton}
+          {uninstallButton}
         </div>
         <div className="ws-pm2-bar">
           {filterInput}
@@ -501,6 +568,7 @@ export default function ServerPm2(props: {
         <div className="svc-card-title">
           PM2 <span className="svc-tab-count">{processes.length}</span>
           {status.version && <span className="ws-chip">v{status.version}</span>}
+          {status.runtime && <span className="ws-chip">via {runtimeLabel}</span>}
           {status.saved && (
             <span className="ws-chip ok" title="Process list saved for startup">
               saved
@@ -511,6 +579,7 @@ export default function ServerPm2(props: {
         {loading && <Spinner size={14} />}
         {saveButton}
         {startButton}
+        {uninstallButton}
       </div>
 
       <div className="svc-rowbar">
