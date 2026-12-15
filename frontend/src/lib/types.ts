@@ -1150,6 +1150,7 @@ export interface Pm2Process {
   restarts: number;
   unstableRestarts: number;
   mode: string;
+  interpreter: string;
   script: string;
   cwd: string;
   args: string;
@@ -1167,6 +1168,7 @@ export interface Pm2Status {
 export interface Pm2ActionInput {
   action: string;
   name?: string;
+  runner?: string;
   script?: string;
   args?: string;
   cwd?: string;

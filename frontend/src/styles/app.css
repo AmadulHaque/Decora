@@ -10456,3 +10456,124 @@ body {
     text-align: left;
   }
 }
+
+/* ---------------- Sites list refinements ---------------- */
+
+.ws-runner-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ws-site-grid {
+  grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+  align-items: start;
+}
+
+.ws-site-card {
+  padding: 15px;
+}
+
+.ws-site-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.ws-site-identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ws-site-identity-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ws-site-card .ws-site-domain-row {
+  flex-wrap: wrap;
+  row-gap: 5px;
+}
+
+.ws-site-card .ws-site-domain {
+  max-width: 100%;
+  font-size: var(--fs-md);
+}
+
+.ws-site-identity .ws-site-badges {
+  margin-top: 6px;
+}
+
+.ws-kind-chip.static {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.ws-kind-chip.php {
+  border-color: transparent;
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.ws-kind-chip.proxy {
+  border-color: transparent;
+  background: var(--income-soft);
+  color: var(--income);
+}
+
+.ws-site-card .ws-site-actions {
+  align-items: center;
+  gap: 2px;
+}
+
+.ws-site-cert-subject {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.ws-site-card .ws-site-foot {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+}
+
+.ws-site-config-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ws-site-config-row .icon {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.ws-site-config-row .ws-site-config {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.ws-site-config-row .ws-site-lines {
+  flex: none;
+}
+
+.ws-site-foot-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+@media (max-width: 520px) {
+  .ws-site-card-top {
+    flex-direction: column;
+  }
+  .ws-site-card .ws-site-actions {
+    width: 100%;
+  }
+}
