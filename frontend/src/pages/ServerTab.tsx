@@ -16,6 +16,7 @@ import ServerUsers from "./server/ServerUsers";
 import ServerSshKeys from "./server/ServerSshKeys";
 import ServerFirewall from "./server/ServerFirewall";
 import ServerDocker from "./server/ServerDocker";
+import ServerPm2 from "./server/ServerPm2";
 
 type Section =
   | "overview"
@@ -26,6 +27,7 @@ type Section =
   | "web"
   | "databases"
   | "runtimes"
+  | "pm2"
   | "cron"
   | "processes"
   | "users"
@@ -49,6 +51,7 @@ const NAV: NavItem[] = [
   { id: "web", label: "Web server", icon: "globe", serverOnly: true },
   { id: "databases", label: "Databases", icon: "database", serverOnly: true },
   { id: "runtimes", label: "Runtimes", icon: "code", serverOnly: true },
+  { id: "pm2", label: "PM2", icon: "bolt", serverOnly: true },
   { id: "cron", label: "Cron jobs", icon: "clock", serverOnly: true },
   { id: "processes", label: "Processes", icon: "activity", serverOnly: true },
   { id: "users", label: "Users", icon: "users", serverOnly: true },
@@ -71,6 +74,10 @@ const SECTION_META: Record<string, { title: string; description: string }> = {
   runtimes: {
     title: "Runtimes",
     description: "Installed language runtimes and container tooling.",
+  },
+  pm2: {
+    title: "PM2",
+    description: "Node.js processes managed by PM2.",
   },
   cron: {
     title: "Cron jobs",
@@ -222,7 +229,7 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
               </span>
             )}
             <div className="toolbar-spacer" />
-            {server && (section === "web" || section === "databases" || section === "runtimes" || section === "cron" || section === "processes" || section === "users" || section === "firewall") && (
+            {server && (section === "web" || section === "databases" || section === "runtimes" || section === "pm2" || section === "cron" || section === "processes" || section === "users" || section === "firewall") && (
               <button
                 className="icon-button"
                 title="Refresh"
@@ -304,6 +311,9 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
             {section === "runtimes" && server && (
               <ServerRuntimes key={server.id} serverId={server.id} reloadKey={sectionReload} />
             )}
+            {section === "pm2" && server && (
+              <ServerPm2 key={server.id} serverId={server.id} reloadKey={sectionReload} />
+            )}
             {section === "cron" && server && (
               <ServerCron key={server.id} serverId={server.id} reloadKey={sectionReload} />
             )}
@@ -328,6 +338,7 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
               section !== "web" &&
               section !== "databases" &&
               section !== "runtimes" &&
+              section !== "pm2" &&
               section !== "cron" &&
               section !== "processes" &&
               section !== "users" &&
