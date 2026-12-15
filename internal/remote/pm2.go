@@ -48,9 +48,15 @@ type Pm2ActionInput struct {
 	Cwd    string `json:"cwd"`
 }
 
-const pm2Resolve = `PM2="$(command -v pm2 2>/dev/null || true)"
+const pm2Resolve = `BUN="$(command -v bun 2>/dev/null || true)"
+if [ -z "$BUN" ]; then
+  for p in "$HOME/.bun/bin/bun" /usr/local/bin/bun /usr/bin/bun; do
+    if [ -x "$p" ]; then BUN="$p"; break; fi
+  done
+fi
+PM2="$(command -v pm2 2>/dev/null || true)"
 if [ -z "$PM2" ]; then
-  for p in /usr/local/bin/pm2 /usr/bin/pm2 "$HOME/.local/bin/pm2" "$HOME/.npm-global/bin/pm2"; do
+  for p in "$HOME/.bun/bin/pm2" /usr/local/bin/pm2 /usr/bin/pm2 "$HOME/.local/bin/pm2" "$HOME/.npm-global/bin/pm2"; do
     if [ -x "$p" ]; then PM2="$p"; break; fi
   done
 fi
@@ -58,6 +64,19 @@ if [ -z "$PM2" ] && [ -d "$HOME/.nvm/versions/node" ]; then
   for p in "$HOME"/.nvm/versions/node/*/bin/pm2; do
     if [ -x "$p" ]; then PM2="$p"; fi
   done
+fi
+PM2_REAL=""
+if [ -n "$PM2" ]; then
+  PM2_REAL="$(readlink -f "$PM2" 2>/dev/null || echo "$PM2")"
+fi
+IS_BUN_PM2=0
+case "$PM2 $PM2_REAL" in
+  */.bun/*|*/bun/install/*) IS_BUN_PM2=1 ;;
+esac
+if [ -n "$PM2" ] && [ "$IS_BUN_PM2" = "1" ] && [ -n "$BUN" ]; then
+  pm2_run() { "$BUN" "$PM2_REAL" "$@"; }
+else
+  pm2_run() { "$PM2" "$@"; }
 fi
 `
 
@@ -67,14 +86,32 @@ if [ -z "$PM2" ]; then
   exit 0
 fi
 printf 'INSTALLED\t1\n'
-printf 'VERSION\t%s\n' "$("$PM2" --version 2>/dev/null | head -1)"
+printf 'VERSION\t%s\n' "$(pm2_run --version 2>/dev/null | head -1)"
 if [ -s "$HOME/.pm2/dump.pm2" ]; then printf 'SAVED\t1\n'; else printf 'SAVED\t0\n'; fi
 printf 'JSON_BEGIN\n'
-"$PM2" jlist 2>/dev/null
+pm2_run jlist 2>/dev/null
 printf '\nJSON_END\n'
 `
 
-const pm2InstallScript = pm2Resolve + `if [ -n "$PM2" ]; then
+func pm2InstallScript(runner string) string {
+	if runner == "bun" {
+		return pm2Resolve + `if [ -n "$PM2" ]; then
+  echo 'PM2 is already installed.'
+  exit 0
+fi
+if [ -z "$BUN" ]; then
+  echo 'Bun is required to install PM2 with Bun. Install Bun first from Runtimes.' >&2
+  exit 1
+fi
+export BUN_INSTALL="${BUN_INSTALL:-$HOME/.bun}"
+"$BUN" add -g pm2
+if [ ! -f "$BUN_INSTALL/install/global/node_modules/pm2/bin/pm2" ]; then
+  echo 'PM2 installed, but the pm2 package was not found under Bun.' >&2
+  exit 1
+fi
+echo 'PM2 installed with Bun.'`
+	}
+	return pm2Resolve + `if [ -n "$PM2" ]; then
   echo 'PM2 is already installed.'
   exit 0
 fi
@@ -85,11 +122,12 @@ if [ -z "$NPM" ] && [ -d "$HOME/.nvm/versions/node" ]; then
   done
 fi
 if [ -z "$NPM" ]; then
-  echo 'npm is required to install PM2. Install Node.js first from Runtimes.' >&2
+  echo 'npm is required to install PM2 with Node.js. Install Node.js first from Runtimes, or install with Bun.' >&2
   exit 1
 fi
 $SUDO "$NPM" install -g pm2
-echo 'PM2 installed.'`
+echo 'PM2 installed with Node.js.'`
+}
 
 var (
 	safePm2Target = regexp.MustCompile(`^[A-Za-z0-9_.@/:][A-Za-z0-9_.@/: _-]{0,79}$`)
@@ -273,10 +311,21 @@ func buildPm2ActionScript(in Pm2ActionInput) (string, string, error) {
 	action := strings.ToLower(strings.TrimSpace(in.Action))
 	switch action {
 	case "install":
-		return sudoPreamble + pm2InstallScript, "PM2 installed", nil
+		runner := strings.ToLower(strings.TrimSpace(in.Runner))
+		if runner == "" {
+			runner = "node"
+		}
+		switch runner {
+		case "bun":
+			return pm2InstallScript("bun"), "PM2 installed with Bun", nil
+		case "node":
+			return sudoPreamble + pm2InstallScript("node"), "PM2 installed with Node.js", nil
+		default:
+			return "", "", fmt.Errorf("unknown PM2 install runtime %q", in.Runner)
+		}
 	case "save":
 		return pm2Resolve + `if [ -z "$PM2" ]; then echo 'PM2 is not installed.' >&2; exit 1; fi
-"$PM2" save
+pm2_run save
 echo 'Process list saved.'`, "Process list saved", nil
 	case "start-new":
 		return buildPm2StartScript(in)
@@ -287,7 +336,7 @@ echo 'Process list saved.'`, "Process list saved", nil
 		}
 		if action == "logs" {
 			script := pm2Resolve + `if [ -z "$PM2" ]; then echo 'PM2 is not installed.' >&2; exit 1; fi
-"$PM2" logs ` + quote(target) + ` --lines 200 --nostream 2>&1`
+pm2_run logs ` + quote(target) + ` --lines 200 --nostream 2>&1`
 			return script, "Logs · " + target, nil
 		}
 		past := map[string]string{
@@ -298,7 +347,7 @@ echo 'Process list saved.'`, "Process list saved", nil
 			"delete":  "removed",
 		}[action]
 		script := pm2Resolve + `if [ -z "$PM2" ]; then echo 'PM2 is not installed.' >&2; exit 1; fi
-"$PM2" ` + action + ` ` + quote(target) + `
+pm2_run ` + action + ` ` + quote(target) + `
 echo ` + quote(target+" "+past+".")
 		return script, target + " " + past, nil
 	default:
@@ -359,12 +408,6 @@ func buildPm2StartScript(in Pm2ActionInput) (string, string, error) {
 	b.WriteString(pm2Resolve)
 	b.WriteString("if [ -z \"$PM2\" ]; then echo 'PM2 is not installed.' >&2; exit 1; fi\n")
 	if runner == "bun" || runner == "bun-script" {
-		b.WriteString("BUN=\"$(command -v bun 2>/dev/null || true)\"\n")
-		b.WriteString("if [ -z \"$BUN\" ]; then\n")
-		b.WriteString("  for p in \"$HOME/.bun/bin/bun\" /usr/local/bin/bun /usr/bin/bun; do\n")
-		b.WriteString("    if [ -x \"$p\" ]; then BUN=\"$p\"; break; fi\n")
-		b.WriteString("  done\n")
-		b.WriteString("fi\n")
 		b.WriteString("if [ -z \"$BUN\" ]; then echo 'Bun is not installed on this server.' >&2; exit 1; fi\n")
 	}
 	if cwd != "" {
@@ -372,7 +415,7 @@ func buildPm2StartScript(in Pm2ActionInput) (string, string, error) {
 	}
 	switch runner {
 	case "npm":
-		b.WriteString("\"$PM2\" start npm")
+		b.WriteString("pm2_run start npm")
 		if name != "" {
 			b.WriteString(" --name " + quote(name))
 		}
@@ -382,7 +425,7 @@ func buildPm2StartScript(in Pm2ActionInput) (string, string, error) {
 		}
 	case "bun-script":
 		b.WriteString("export PATH=\"$(dirname \"$BUN\"):$PATH\"\n")
-		b.WriteString("\"$PM2\" start bun")
+		b.WriteString("pm2_run start bun")
 		if name != "" {
 			b.WriteString(" --name " + quote(name))
 		}
@@ -391,7 +434,7 @@ func buildPm2StartScript(in Pm2ActionInput) (string, string, error) {
 			b.WriteString(" -- " + strings.Join(argTokens, " "))
 		}
 	case "bun":
-		b.WriteString("\"$PM2\" start " + quote(scriptValue))
+		b.WriteString("pm2_run start " + quote(scriptValue))
 		if name != "" {
 			b.WriteString(" --name " + quote(name))
 		}
@@ -400,7 +443,7 @@ func buildPm2StartScript(in Pm2ActionInput) (string, string, error) {
 			b.WriteString(" -- " + strings.Join(argTokens, " "))
 		}
 	default:
-		b.WriteString("\"$PM2\" start " + quote(scriptValue))
+		b.WriteString("pm2_run start " + quote(scriptValue))
 		if name != "" {
 			b.WriteString(" --name " + quote(name))
 		}

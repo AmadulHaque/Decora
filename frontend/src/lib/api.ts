@@ -47,7 +47,9 @@ import type {
   SettingsMap,
   SshKeyInfo,
   SshKeyInstallResult,
+  SshKeySource,
   SshKeyTarget,
+  ServerSshKey,
   CreateSshKeyInput,
   ImportSshKeyInput,
   ImportSshPublicKeyInput,
@@ -170,6 +172,7 @@ const WRITE_METHODS = new Set([
   "InstallSshKey",
   "RemoveSshKeyInstall",
   "InstallSshKeyBulk",
+  "SaveSshKeySource",
   "BackupNow",
 ]);
 
@@ -310,6 +313,14 @@ export const api = {
   pickSshKeyFolder: () => call<string>("PickSshKeyFolder"),
   listLocalSshKeys: (folder = "") => call<LocalSshKey[]>("ListLocalSshKeys", folder),
   readLocalSshKey: (path: string) => call<string>("ReadLocalSshKey", path),
+  getSshKeySources: (serverId: string) =>
+    call<SshKeySource[]>("GetSshKeySources", serverId),
+  saveSshKeySource: (serverId: string, username: string, folder: string) =>
+    call<SshKeySource>("SaveSshKeySource", serverId, username, folder),
+  listServerSshKeys: (serverId: string, username: string, folder: string) =>
+    call<ServerSshKey[]>("ListServerSshKeys", serverId, username, folder),
+  readServerSshKey: (serverId: string, path: string) =>
+    call<string>("ReadServerSshKey", serverId, path),
   exportSshPublicKey: (id: string) => call<string>("ExportSshPublicKey", id),
   serverTest: (id: string) => call<string>("ServerTest", id),
   testServerConnection: (input: ServerInput, existingId = "") =>
