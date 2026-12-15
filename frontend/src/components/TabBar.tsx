@@ -125,7 +125,7 @@ export default function TabBar(props: {
           props.onHome();
         }}
       >
-        <Icon name={homeActive ? "home" : "grid"} size={16} />
+        <Icon name="home" size={16} />
       </button>
 
       <div className="tab-strip">
