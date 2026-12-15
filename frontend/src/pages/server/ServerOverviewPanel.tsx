@@ -1,7 +1,90 @@
+import { ClipboardSetText } from "../../../wailsjs/runtime/runtime";
 import { api } from "../../lib/api";
-import type { ServerOverview } from "../../lib/types";
-import { Icon, Progress } from "../../components/ui";
 import { useCachedQuery } from "../../lib/cache";
+import { toast } from "../../lib/toast";
+import type { ServerOverview } from "../../lib/types";
+import { Icon, Spinner } from "../../components/ui";
+
+type Tone = "ok" | "warn" | "danger";
+
+function clampPercent(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(100, value));
+}
+
+function parsePercent(value: string): number {
+  const parsed = Number.parseFloat(String(value).replace("%", ""));
+  return Number.isFinite(parsed) ? clampPercent(parsed) : 0;
+}
+
+function parseLoad(load: string): number[] {
+  return load
+    .split(/[\s,]+/)
+    .map((part) => Number.parseFloat(part))
+    .filter((value) => Number.isFinite(value))
+    .slice(0, 3);
+}
+
+function toneFor(value: number): Tone {
+  if (value >= 90) return "danger";
+  if (value >= 75) return "warn";
+  return "ok";
+}
+
+function Gauge(props: { value: number; tone: Tone; label: string; display: string }) {
+  const value = clampPercent(props.value);
+  const radius = 26;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference * (1 - value / 100);
+  return (
+    <div className={`srv-gauge ${props.tone}`} role="img" aria-label={`${props.label} ${value.toFixed(0)}%`}>
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <circle className="srv-gauge-track" cx="32" cy="32" r={radius} />
+        <circle
+          className="srv-gauge-fill"
+          cx="32"
+          cy="32"
+          r={radius}
+          strokeDasharray={circumference.toFixed(2)}
+          strokeDashoffset={offset.toFixed(2)}
+        />
+      </svg>
+      <div className="srv-gauge-center">
+        <strong>{props.display}</strong>
+        <span>{props.label}</span>
+      </div>
+    </div>
+  );
+}
+
+function Fact(props: { label: string; value: string; title?: string; mono?: boolean }) {
+  return (
+    <div className="srv-fact">
+      <span className="srv-fact-label">{props.label}</span>
+      <span className={`srv-fact-value ${props.mono ? "mono" : ""}`} title={props.title ?? props.value}>
+        {props.value || "—"}
+      </span>
+    </div>
+  );
+}
+
+async function copyText(text: string, label: string) {
+  try {
+    const copied = await ClipboardSetText(text);
+    if (copied !== false) {
+      toast(`${label} copied`);
+      return;
+    }
+  } catch {
+    // fall through to the browser clipboard
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(`${label} copied`);
+  } catch {
+    toast(`Could not copy the ${label.toLowerCase()}`, { tone: "error" });
+  }
+}
 
 export default function ServerOverviewPanel(props: { serverId?: string }) {
   const query = useCachedQuery<ServerOverview>(
@@ -13,9 +96,12 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
 
   if (query.error && !overview) {
     return (
-      <div>
+      <div className="srv-empty">
+        <span className="srv-empty-icon">
+          <Icon name="warning" size={20} />
+        </span>
         <div className="form-error">{query.error}</div>
-        <button className="btn secondary" style={{ marginTop: 12 }} onClick={load}>
+        <button className="btn secondary" onClick={load}>
           <Icon name="refresh" size={14} /> Retry
         </button>
       </div>
@@ -23,15 +109,42 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
   }
 
   if (!overview) {
-    return <p className="loading-line">Connecting and reading system status…</p>;
+    return (
+      <div className="srv-empty">
+        <Spinner size={18} />
+        <span>Connecting and reading system status…</span>
+      </div>
+    );
   }
 
-  const serviceGroups = [
-    { label: "Web server", names: ["nginx", "apache2", "httpd", "caddy"] },
-    { label: "Database", names: ["postgresql", "mysql", "mariadb", "mongod", "redis-server"] },
-    { label: "Docker", names: ["docker"] },
-    { label: "Firewall", names: ["ufw", "firewalld", "nftables"] },
-  ].map((group) => {
+  const cpuValue = clampPercent(overview.cpuPercent);
+  const memoryValue = clampPercent(overview.memoryPercent);
+  const swapValue = clampPercent(overview.swapPercent);
+  const cores = Number.parseInt(overview.cores, 10) || 0;
+  const loadValues = parseLoad(overview.load);
+  const maxLoadPercent =
+    cores > 0 && loadValues.length > 0
+      ? clampPercent((Math.max(...loadValues) / cores) * 100)
+      : 0;
+  const loadTone = toneFor(maxLoadPercent);
+  const disks = overview.disks;
+  const maxDiskPercent = disks.reduce((max, disk) => Math.max(max, parsePercent(disk.percent)), 0);
+
+  const issues: string[] = [];
+  if (toneFor(cpuValue) !== "ok") issues.push(`CPU ${cpuValue.toFixed(0)}%`);
+  if (toneFor(memoryValue) !== "ok") issues.push(`Memory ${memoryValue.toFixed(0)}%`);
+  if (toneFor(maxDiskPercent) !== "ok") issues.push(`Disk ${maxDiskPercent.toFixed(0)}%`);
+  const healthTone: Tone =
+    toneFor(Math.max(cpuValue, memoryValue, maxDiskPercent)) === "danger"
+      ? "danger"
+      : issues.length > 0
+        ? "warn"
+        : "ok";
+  const healthLabel = healthTone === "danger" ? "Critical" : healthTone === "warn" ? "Attention" : "Healthy";
+  const healthDetail =
+    issues.length > 0 ? issues.join(" · ") : "All resources within normal range";
+
+  const resolveGroup = (group: { label: string; names: readonly string[]; icon: string }) => {
     const found = overview.services.filter((service) => group.names.includes(service.name));
     const active = found.filter((service) => service.active);
     return {
@@ -40,155 +153,374 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
       active: active.length > 0,
       detail:
         found.length === 0
-          ? "Not installed"
+          ? "Not detected on this server"
           : active.length > 0
             ? active.map((service) => service.name).join(", ")
             : found.map((service) => service.name).join(", "),
     };
-  });
+  };
+
+  const primaryGroups = [
+    { label: "Web server", names: ["nginx", "apache2", "httpd", "caddy"], icon: "globe" },
+    { label: "Database", names: ["postgresql", "mysql", "mariadb", "mongod", "redis-server"], icon: "database" },
+    { label: "Docker", names: ["docker"], icon: "docker" },
+    { label: "Firewall", names: ["ufw", "firewalld", "nftables"], icon: "shield" },
+  ].map(resolveGroup);
+  const daemonGroups = [
+    { label: "SSH", names: ["ssh", "sshd"], icon: "key" },
+    { label: "Cron", names: ["cron"], icon: "clock" },
+  ].map(resolveGroup);
+  const installedPrimary = primaryGroups.filter((group) => group.found.length > 0);
+  const runningPrimary = primaryGroups.filter((group) => group.active).length;
+
+  const specs = [
+    { label: "Hostname", value: overview.hostname },
+    { label: "Operating system", value: overview.os },
+    { label: "Kernel", value: overview.kernel, mono: true },
+    { label: "Architecture", value: overview.arch, mono: true },
+    { label: "Processor", value: overview.cpuModel, wide: true },
+    { label: "CPU cores", value: overview.cores },
+    { label: "Total memory", value: overview.memoryTotal },
+  ];
 
   return (
-    <>
-      <div className="metric-grid">
-        <div className="metric">
-          <div className="metric-label">CPU</div>
-          <div className="metric-value">{overview.cpuPercent.toFixed(1)}%</div>
-          <div className="metric-bar">
-            <Progress value={overview.cpuPercent} />
-          </div>
-          <div className="metric-bar text-faint text-small">
-            {overview.cores || "—"} cores · load {overview.load || "—"}
-          </div>
-        </div>
-        <div className="metric">
-          <div className="metric-label">Memory</div>
-          <div className="metric-value">
-            {overview.memoryUsed} <span className="text-faint">/ {overview.memoryTotal}</span>
-          </div>
-          <div className="metric-bar">
-            <Progress value={overview.memoryPercent} />
-          </div>
-        </div>
-        <div className="metric">
-          <div className="metric-label">Swap</div>
-          <div className="metric-value">
-            {overview.swapUsed} <span className="text-faint">/ {overview.swapTotal}</span>
-          </div>
-          <div className="metric-bar">
-            <Progress value={overview.swapPercent} tone="warning" />
+    <div className="srv-dash">
+      <section className="srv-hero">
+        <div className="srv-hero-main">
+          <span className="srv-hero-mark" aria-hidden="true">
+            <Icon name="server" size={21} />
+          </span>
+          <div className="srv-hero-text">
+            <div className="srv-hero-title-row">
+              <h2>{overview.hostname || "Server"}</h2>
+              <span className={`srv-health-pill ${healthTone}`} title={healthDetail}>
+                <span className={`status-dot ${healthTone === "ok" ? "" : healthTone === "warn" ? "warn" : "error"}`} />
+                {healthLabel}
+              </span>
+            </div>
+            <div className="srv-hero-os">{overview.os || "Unknown operating system"}</div>
+            <div className="srv-hero-meta">
+              <span>
+                <Icon name="clock" size={13} /> {overview.uptime || "—"}
+              </span>
+              <span>
+                <Icon name="cpu" size={13} /> {overview.cores || "—"} cores
+              </span>
+              <span>
+                <Icon name="code" size={13} /> {overview.kernel || "—"} · {overview.arch || "—"}
+              </span>
+            </div>
           </div>
         </div>
-        <div className="metric">
-          <div className="metric-label">Uptime</div>
-          <div className="metric-value" style={{ fontSize: "var(--fs-base)" }}>
-            {overview.uptime || "—"}
+        <div className="srv-hero-side">
+          <div className="srv-hero-stat">
+            <span>Services</span>
+            <strong>
+              {runningPrimary}
+              {installedPrimary.length > 0 ? ` / ${installedPrimary.length}` : ""}
+            </strong>
           </div>
-          <div className="metric-bar text-faint text-small">
-            {overview.hostname} · {overview.arch}
-          </div>
-        </div>
-      </div>
-
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="card-head">
-          <div className="panel-title" style={{ margin: 0 }}>
-            Service status
-          </div>
-          <button className="btn ghost small" onClick={load}>
-            <Icon name="refresh" size={12} /> Refresh
+          <button className="btn secondary small" onClick={load} disabled={query.loading}>
+            <Icon name="refresh" size={13} /> Refresh
           </button>
         </div>
-        <div className="service-grid">
-          {serviceGroups.map((group) => (
-            <div className={`service-card ${group.active ? "active" : ""}`} key={group.label}>
-              <div className="service-card-head">
-                <span className={`status-dot ${group.active ? "" : "off"}`} />
-                <span>{group.label}</span>
-              </div>
-              <div className="service-card-detail">{group.detail}</div>
+      </section>
+
+      <div className="srv-metrics">
+        <article className="metric srv-metric">
+          <div className="srv-metric-head">
+            <span className="srv-metric-icon">
+              <Icon name="cpu" size={15} />
+            </span>
+            <div className="srv-metric-heading">
+              <span className="srv-metric-title">CPU usage</span>
+              <span className="srv-metric-sub">{overview.cores ? `${overview.cores} cores` : "Processor load"}</span>
             </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="two-col-even">
-        <div className="card">
-          <div className="panel-title">Disks</div>
-          {overview.disks.length === 0 ? (
-            <p className="text-muted text-small">No disk information available.</p>
-          ) : (
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Mount</th>
-                    <th className="num">Size</th>
-                    <th className="num">Used</th>
-                    <th className="num">Free</th>
-                    <th className="num">Use</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {overview.disks.map((disk) => (
-                    <tr key={`${disk.filesystem}-${disk.mount}`}>
-                      <td>
-                        <div className="mono">{disk.mount}</div>
-                        <div className="row-meta mono">{disk.filesystem}</div>
-                      </td>
-                      <td className="num">{disk.size}</td>
-                      <td className="num">{disk.used}</td>
-                      <td className="num">{disk.available}</td>
-                      <td className="num">{disk.percent}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        <div className="card">
-          <div className="panel-title">System</div>
-          <dl className="kv-list">
-            <dt>Hostname</dt>
-            <dd>{overview.hostname}</dd>
-            <dt>OS</dt>
-            <dd>{overview.os || "—"}</dd>
-            <dt>Kernel</dt>
-            <dd className="mono">{overview.kernel}</dd>
-            <dt>Arch</dt>
-            <dd className="mono">{overview.arch}</dd>
-            <dt>CPU</dt>
-            <dd>{overview.cpuModel || "—"}</dd>
-          </dl>
-        </div>
-      </div>
-
-      <div className="card section-gap">
-        <div className="panel-title">Network</div>
-        {overview.network.length === 0 ? (
-          <p className="text-muted text-small">No IPv4 addresses reported.</p>
-        ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Interface</th>
-                  <th>Address</th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview.network.map((network, index) => (
-                  <tr key={`${network.name}-${index}`}>
-                    <td className="mono">{network.name}</td>
-                    <td className="mono">{network.address}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           </div>
-        )}
+          <div className="srv-metric-body">
+            <Gauge value={cpuValue} tone={toneFor(cpuValue)} label="CPU" display={`${cpuValue.toFixed(1)}%`} />
+            <div className="srv-facts">
+              <Fact label="Processor" value={overview.cpuModel || "—"} />
+              <Fact label="Load average" value={overview.load || "—"} mono />
+            </div>
+          </div>
+        </article>
+
+        <article className="metric srv-metric">
+          <div className="srv-metric-head">
+            <span className="srv-metric-icon">
+              <Icon name="layers" size={15} />
+            </span>
+            <div className="srv-metric-heading">
+              <span className="srv-metric-title">Memory</span>
+              <span className="srv-metric-sub">
+                {overview.memoryUsed || "—"} of {overview.memoryTotal || "—"}
+              </span>
+            </div>
+          </div>
+          <div className="srv-metric-body">
+            <Gauge value={memoryValue} tone={toneFor(memoryValue)} label="RAM" display={`${memoryValue.toFixed(0)}%`} />
+            <div className="srv-facts">
+              <Fact label="Used" value={overview.memoryUsed || "—"} />
+              <Fact label="Total" value={overview.memoryTotal || "—"} />
+            </div>
+          </div>
+        </article>
+
+        <article className="metric srv-metric">
+          <div className="srv-metric-head">
+            <span className="srv-metric-icon">
+              <Icon name="disk" size={15} />
+            </span>
+            <div className="srv-metric-heading">
+              <span className="srv-metric-title">Swap</span>
+              <span className="srv-metric-sub">
+                {overview.swapTotal === "—" ? "Not configured" : `${overview.swapUsed || "—"} of ${overview.swapTotal}`}
+              </span>
+            </div>
+          </div>
+          <div className="srv-metric-body">
+            <Gauge
+              value={swapValue}
+              tone={toneFor(swapValue)}
+              label="Swap"
+              display={overview.swapTotal === "—" ? "Off" : `${swapValue.toFixed(0)}%`}
+            />
+            <div className="srv-facts">
+              <Fact label="Used" value={overview.swapUsed || "—"} />
+              <Fact label="Total" value={overview.swapTotal || "—"} />
+            </div>
+          </div>
+        </article>
+
+        <article className="metric srv-metric">
+          <div className="srv-metric-head">
+            <span className="srv-metric-icon">
+              <Icon name="activity" size={15} />
+            </span>
+            <div className="srv-metric-heading">
+              <span className="srv-metric-title">Load average</span>
+              <span className="srv-metric-sub">
+                {cores > 0 ? `Per core · ${cores} cores` : "System load"}
+              </span>
+            </div>
+          </div>
+          <div className="srv-load-bars">
+            {loadValues.length === 0 ? (
+              <span className="srv-fact-value">Load average unavailable</span>
+            ) : (
+              loadValues.map((value, index) => {
+                const percent =
+                  cores > 0 ? clampPercent((value / cores) * 100) : clampPercent(value * 100);
+                const tone = toneFor(percent);
+                return (
+                  <div className={`srv-load-row ${tone}`} key={index}>
+                    <span className="srv-load-label">{["1 min", "5 min", "15 min"][index]}</span>
+                    <span className="srv-load-track">
+                      <span style={{ width: `${percent}%` }} />
+                    </span>
+                    <span className="srv-load-value mono">{value.toFixed(2)}</span>
+                  </div>
+                );
+              })
+            )}
+          </div>
+          <div className={`srv-load-status ${loadTone}`}>
+            <span className={`status-dot ${loadTone === "ok" ? "" : loadTone === "warn" ? "warn" : "error"}`} />
+            {loadTone === "ok" ? "Comfortable" : loadTone === "warn" ? "Elevated load" : "High load"}
+          </div>
+        </article>
       </div>
-    </>
+
+      <div className="srv-columns">
+        <div className="srv-column">
+          <section className="srv-panel">
+            <div className="srv-panel-head">
+              <div>
+                <div className="srv-panel-title">
+                  <Icon name="grid" size={15} /> Services
+                </div>
+                <div className="srv-panel-sub">
+                  {runningPrimary} running
+                  {installedPrimary.length > 0 ? ` · ${installedPrimary.length} detected` : ""}
+                </div>
+              </div>
+              <span className="srv-panel-count">{primaryGroups.length} groups</span>
+            </div>
+            <div className="service-grid srv-service-grid">
+              {primaryGroups.map((group) => (
+                <div
+                  className={`service-card srv-service-card ${group.active ? "active" : ""}`}
+                  key={group.label}
+                >
+                  <div className="srv-service-top">
+                    <span className={`srv-service-icon ${group.active ? "active" : group.found.length ? "idle" : "off"}`}>
+                      <Icon name={group.icon} size={16} />
+                    </span>
+                    <span
+                      className={`srv-service-state ${
+                        group.active ? "ok" : group.found.length > 0 ? "warn" : "off"
+                      }`}
+                    >
+                      <span
+                        className={`status-dot ${
+                          group.active ? "" : group.found.length > 0 ? "warn" : "off"
+                        }`}
+                      />
+                      {group.active ? "Running" : group.found.length > 0 ? "Stopped" : "Not installed"}
+                    </span>
+                  </div>
+                  <div className="srv-service-name">{group.label}</div>
+                  <div className="service-card-detail srv-service-detail">{group.detail}</div>
+                </div>
+              ))}
+            </div>
+            {daemonGroups.some((group) => group.found.length > 0) && (
+              <div className="srv-daemons">
+                {daemonGroups.map((group) => (
+                  <span className="srv-daemon" key={group.label} title={group.detail}>
+                    <Icon name={group.icon} size={12} />
+                    {group.label}
+                    <span
+                      className={`status-dot ${
+                        group.active ? "" : group.found.length > 0 ? "warn" : "off"
+                      }`}
+                    />
+                    <span className="srv-daemon-state">
+                      {group.active ? "running" : group.found.length > 0 ? "stopped" : "missing"}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="srv-panel">
+            <div className="srv-panel-head">
+              <div>
+                <div className="srv-panel-title">
+                  <Icon name="disk" size={15} /> Storage
+                </div>
+                <div className="srv-panel-sub">
+                  {disks.length === 0
+                    ? "No mounted volumes reported"
+                    : `${disks.length} mounted volume${disks.length === 1 ? "" : "s"} · ${maxDiskPercent.toFixed(0)}% peak usage`}
+                </div>
+              </div>
+              <span className={`srv-panel-count ${toneFor(maxDiskPercent)}`}>
+                {disks.length > 0 ? `${maxDiskPercent.toFixed(0)}% max` : "0"}
+              </span>
+            </div>
+            {disks.length === 0 ? (
+              <p className="srv-empty-text">No disk information available.</p>
+            ) : (
+              <div className="srv-disk-grid">
+                {disks.map((disk) => {
+                  const percent = parsePercent(disk.percent);
+                  const tone = toneFor(percent);
+                  return (
+                    <div className="srv-disk-card" key={`${disk.filesystem}-${disk.mount}`}>
+                      <div className="srv-disk-head">
+                        <span className="srv-disk-icon">
+                          <Icon name="disk" size={15} />
+                        </span>
+                        <div className="srv-disk-name">
+                          <span className="srv-disk-mount" title={disk.mount}>
+                            {disk.mount}
+                          </span>
+                          <span className="srv-disk-fs mono" title={disk.filesystem}>
+                            {disk.filesystem}
+                          </span>
+                        </div>
+                        <span className={`srv-disk-pct ${tone}`}>{disk.percent || "—"}</span>
+                      </div>
+                      <div className={`srv-meter ${tone}`}>
+                        <span style={{ width: `${percent}%` }} />
+                      </div>
+                      <div className="srv-disk-meta">
+                        <span>
+                          <strong>{disk.used || "—"}</strong> used
+                        </span>
+                        <span>
+                          <strong>{disk.available || "—"}</strong> free
+                        </span>
+                        <span>{disk.size || "—"} total</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+
+        <aside className="srv-column">
+          <section className="srv-panel">
+            <div className="srv-panel-head">
+              <div>
+                <div className="srv-panel-title">
+                  <Icon name="info" size={15} /> System
+                </div>
+                <div className="srv-panel-sub">Machine identity and hardware</div>
+              </div>
+            </div>
+            <div className="srv-spec-grid">
+              {specs.map((spec) => (
+                <div className={`srv-spec ${spec.wide ? "wide" : ""}`} key={spec.label}>
+                  <div className="srv-spec-label">{spec.label}</div>
+                  <div className={`srv-spec-value ${spec.mono ? "mono" : ""}`}>{spec.value || "—"}</div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="srv-panel">
+            <div className="srv-panel-head">
+              <div>
+                <div className="srv-panel-title">
+                  <Icon name="network" size={15} /> Network
+                </div>
+                <div className="srv-panel-sub">
+                  {overview.network.length === 0
+                    ? "No IPv4 addresses reported"
+                    : `${overview.network.length} IPv4 interface${overview.network.length === 1 ? "" : "s"}`}
+                </div>
+              </div>
+              <span className="srv-panel-count">{overview.network.length}</span>
+            </div>
+            {overview.network.length === 0 ? (
+              <p className="srv-empty-text">No IPv4 addresses reported.</p>
+            ) : (
+              <div className="srv-net-list">
+                {overview.network.map((network, index) => {
+                  const loopback = network.address.startsWith("127.");
+                  return (
+                    <div className="srv-net-row" key={`${network.name}-${index}`}>
+                      <span className="srv-net-icon">
+                        <Icon name="network" size={14} />
+                      </span>
+                      <span className="srv-net-name">{network.name}</span>
+                      {loopback && <span className="srv-net-tag">loopback</span>}
+                      <span className="srv-net-addr" title={network.address}>
+                        {network.address}
+                      </span>
+                      <button
+                        type="button"
+                        className="srv-copy"
+                        title="Copy address"
+                        aria-label={`Copy ${network.name} address`}
+                        onClick={() => void copyText(network.address, "Address")}
+                      >
+                        <Icon name="copy" size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </aside>
+      </div>
+    </div>
   );
 }
