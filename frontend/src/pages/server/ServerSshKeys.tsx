@@ -8,6 +8,7 @@ import { api, errorMessage } from "../../lib/api";
 import { useCachedQuery } from "../../lib/cache";
 import { toast } from "../../lib/toast";
 import type {
+  LocalSshKey,
   ServerRecord,
   SshKeyInfo,
   SshKeyInstall,
@@ -397,15 +398,69 @@ function ImportKeyDialog(props: {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [localFolder, setLocalFolder] = useState("");
+  const [localKeys, setLocalKeys] = useState<LocalSshKey[]>([]);
+  const [localLoading, setLocalLoading] = useState(false);
+  const [localError, setLocalError] = useState("");
+  const [selectedPath, setSelectedPath] = useState("");
+
+  async function scanLocal(folder = localFolder) {
+    setLocalLoading(true);
+    setLocalError("");
+    try {
+      const found = await api.listLocalSshKeys(folder);
+      setLocalFolder(folder);
+      setLocalKeys(found);
+    } catch (e) {
+      setLocalError(errorMessage(e));
+      setLocalKeys([]);
+    } finally {
+      setLocalLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void scanLocal("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function pickFile() {
     try {
       const text = await api.pickSshKeyFile();
-      if (text) setValue(text);
+      if (text) {
+        setValue(text);
+        setSelectedPath("");
+      }
     } catch (e) {
       setError(errorMessage(e));
     }
   }
+
+  async function chooseFolder() {
+    try {
+      const folder = await api.pickSshKeyFolder();
+      if (folder) await scanLocal(folder);
+    } catch (e) {
+      setLocalError(errorMessage(e));
+    }
+  }
+
+  async function useLocalKey(key: LocalSshKey) {
+    setLocalError("");
+    try {
+      const text = await api.readLocalSshKey(key.path);
+      setValue(text);
+      setSelectedPath(key.path);
+      if (!name.trim()) setName(key.name);
+    } catch (e) {
+      setLocalError(errorMessage(e));
+    }
+  }
+
+  const visibleLocal = useMemo(
+    () => localKeys.filter((key) => key.kind === (mode === "private" ? "private" : "public")),
+    [localKeys, mode],
+  );
 
   async function submit() {
     if (!name.trim() || !value.trim()) return;
@@ -472,6 +527,59 @@ function ImportKeyDialog(props: {
         </button>
       </div>
 
+      <div className="field">
+        <span>Existing keys on this computer</span>
+        <div className="key-local">
+          <div className="key-local-head">
+            <span className="key-local-dir mono" title={localFolder || "~/.ssh"}>
+              {localFolder || "~/.ssh"}
+            </span>
+            <div className="ws-grow" />
+            <button
+              type="button"
+              className="btn ghost small"
+              disabled={localLoading}
+              onClick={() => void scanLocal()}
+            >
+              {localLoading ? <Spinner size={12} /> : <Icon name="refresh" size={12} />} Scan
+            </button>
+            <button
+              type="button"
+              className="btn secondary small"
+              onClick={() => void chooseFolder()}
+            >
+              <Icon name="folder" size={12} /> Choose folder
+            </button>
+          </div>
+          {localError && <div className="form-error">{localError}</div>}
+          {visibleLocal.length === 0 ? (
+            <div className="key-local-empty text-faint text-small">
+              {localLoading
+                ? "Looking for keys…"
+                : mode === "private"
+                  ? "No private keys found in this folder."
+                  : "No .pub files found in this folder."}
+            </div>
+          ) : (
+            <div className="key-local-list">
+              {visibleLocal.map((key) => (
+                <button
+                  key={key.path}
+                  type="button"
+                  className={`key-local-item ${selectedPath === key.path ? "active" : ""}`}
+                  onClick={() => void useLocalKey(key)}
+                  title={key.path}
+                >
+                  <Icon name={key.kind === "private" ? "key" : "file"} size={14} />
+                  <span className="key-local-name mono">{key.name}</span>
+                  <span className="key-local-type">{key.type}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
       <div className="form-row">
         <label className="field">
           <span>Name</span>
@@ -508,14 +616,17 @@ function ImportKeyDialog(props: {
         <span>{mode === "private" ? "Private key" : "Public key line"}</span>
         <textarea
           className="text-input svc-console-input"
-          rows={8}
+          rows={6}
           value={value}
           placeholder={
             mode === "private"
               ? "-----BEGIN OPENSSH PRIVATE KEY-----"
               : "ssh-ed25519 AAAA... user@laptop"
           }
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => {
+            setValue(event.target.value);
+            setSelectedPath("");
+          }}
         />
       </label>
 

@@ -491,6 +491,13 @@ export interface ImportSshPublicKeyInput {
   comment?: string;
 }
 
+export interface LocalSshKey {
+  name: string;
+  path: string;
+  type: string;
+  kind: "private" | "public" | string;
+}
+
 export interface SshKeyTarget {
   serverId: string;
   remoteUser: string;
@@ -698,6 +705,7 @@ export interface NoteMeta {
   title: string;
   icon?: string;
   parentId?: string;
+  folderId?: string;
   preview: string;
   createdAt: string;
   updatedAt: string;
@@ -709,8 +717,28 @@ export interface Note {
   content: string;
   icon?: string;
   parentId?: string;
+  folderId?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface NoteFolder {
+  id: string;
+  parentId?: string;
+  name: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+  pageCount: number;
+  folderCount: number;
+}
+
+export interface NoteSearchResult {
+  id: string;
+  title: string;
+  preview: string;
+  folderId?: string;
+  folderPath: string;
 }
 
 /* ---------------- Web server ---------------- */
@@ -1106,6 +1134,44 @@ export interface ListeningPortInfo {
   address: string;
   process: string;
   pid: number;
+}
+
+/* ---------------- PM2 ---------------- */
+
+export interface Pm2Process {
+  id: number;
+  name: string;
+  pid: number;
+  status: string;
+  cpu: number;
+  memory: string;
+  memoryBytes: number;
+  uptime: string;
+  restarts: number;
+  unstableRestarts: number;
+  mode: string;
+  interpreter: string;
+  script: string;
+  cwd: string;
+  args: string;
+  namespace: string;
+  watch: boolean;
+}
+
+export interface Pm2Status {
+  installed: boolean;
+  version: string;
+  saved: boolean;
+  processes: Pm2Process[];
+}
+
+export interface Pm2ActionInput {
+  action: string;
+  name?: string;
+  runner?: string;
+  script?: string;
+  args?: string;
+  cwd?: string;
 }
 
 /* ---------------- Users & groups ---------------- */

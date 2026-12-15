@@ -293,16 +293,37 @@ function mockBackend({ theme, brandName }) {
     { id: "db-3", name: "MariaDB", engine: "mysql", host: "10.0.0.24", port: 3306, username: "root", databaseName: "analytics", serverId: "srv-2", sortOrder: 3, hasSecret: true, createdAt: now, updatedAt: now },
   ];
 
+  let noteFolders = [
+    { id: "nf-work", parentId: "", name: "Work", sortOrder: 1, createdAt: now, updatedAt: now },
+    { id: "nf-projects", parentId: "nf-work", name: "Projects", sortOrder: 1, createdAt: now, updatedAt: now },
+  ];
+
   let notes = [
-    { id: "note-1", title: "Runbook — production", icon: "server", preview: "Restart nginx, check certificates, tail the app log…", createdAt: now, updatedAt: now },
+    { id: "note-1", title: "Runbook — production", icon: "server", folderId: "nf-projects", preview: "Restart nginx, check certificates, tail the app log…", createdAt: now, updatedAt: now },
     { id: "note-2", title: "December budget notes", icon: "wallet", preview: "Keep groceries under ৳8,000. Rent is paid on the 2nd.", createdAt: now, updatedAt: now },
     { id: "note-3", title: "Reading list", icon: "notes", preview: "Designing Data-Intensive Applications — chapter 5", createdAt: now, updatedAt: now },
+    { id: "note-4", title: "Deploy checklist", icon: "notes", folderId: "nf-work", preview: "Pull, build, verify health, then announce.", createdAt: now, updatedAt: now },
   ];
+
+  const noteFolderPath = (id) => {
+    const parts = [];
+    const seen = new Set();
+    let current = id;
+    while (current && !seen.has(current)) {
+      seen.add(current);
+      const folder = noteFolders.find((item) => item.id === current);
+      if (!folder) break;
+      parts.unshift(folder.name);
+      current = folder.parentId;
+    }
+    return ["Notes", ...parts].join(" / ");
+  };
 
   const noteContent = {
     "note-1": "# Runbook — production\n\n## Deploy\n1. Pull the latest build\n2. Restart the service\n3. Check health\n\n```bash\nsystemctl restart daystack\ncurl -s localhost:8080/health\n```\n\n> Keep a backup before every migration.\n",
     "note-2": "# December budget notes\n\n- Groceries under ৳8,000\n- Rent paid on the 2nd\n- Move ৳5,000 to savings\n",
     "note-3": "# Reading list\n\n- **Designing Data-Intensive Applications** — chapter 5\n- The Art of Doing Science and Engineering\n",
+    "note-4": "# Deploy checklist\n\n- [ ] Pull the latest build\n- [ ] Run the test suite\n- [ ] Verify /health\n",
   };
 
   const overview = {
@@ -1446,15 +1467,116 @@ function mockBackend({ theme, brandName }) {
     },
 
     GetNotes: async () => notes.map((note) => ({ ...note })),
-    GetNote: async (id) => ({ id, title: notes.find((n) => n.id === id)?.title || "Untitled", content: noteContent[id] || "", createdAt: now, updatedAt: now }),
+    GetNote: async (id) => {
+      const meta = notes.find((note) => note.id === id);
+      return {
+        id,
+        title: meta?.title || "Untitled",
+        content: noteContent[id] || "",
+        icon: meta?.icon,
+        folderId: meta?.folderId,
+        createdAt: now,
+        updatedAt: now,
+      };
+    },
     CreateNote: async (title) => {
-      const n = { id: "note-new", title: title || "Untitled", content: "", createdAt: now, updatedAt: now };
+      const n = { id: `note-new-${Date.now()}`, title: title || "Untitled", content: "", createdAt: now, updatedAt: now };
       notes.unshift({ id: n.id, title: n.title, preview: "", createdAt: now, updatedAt: now });
       return n;
     },
     UpdateNote: async (id, title, content) => ({ id, title, content, createdAt: now, updatedAt: now }),
     DeleteNote: async (id) => {
       notes = notes.filter((note) => note.id !== id);
+    },
+    CreateNoteIn: async (folderId, title) => {
+      const n = {
+        id: `note-new-${Date.now()}`,
+        title: title || "Untitled",
+        content: "",
+        folderId: folderId || undefined,
+        createdAt: now,
+        updatedAt: now,
+      };
+      notes.unshift({ id: n.id, title: n.title, folderId: n.folderId, preview: "", createdAt: now, updatedAt: now });
+      noteContent[n.id] = "";
+      return n;
+    },
+    MoveNote: async (id, folderId) => {
+      const target = notes.find((note) => note.id === id);
+      if (target) {
+        if (folderId) target.folderId = folderId;
+        else delete target.folderId;
+      }
+    },
+    SearchNotes: async (query) => {
+      const needle = String(query || "").toLowerCase();
+      return notes
+        .filter(
+          (note) =>
+            note.title.toLowerCase().includes(needle) ||
+            (noteContent[note.id] || "").toLowerCase().includes(needle),
+        )
+        .map((note) => ({
+          id: note.id,
+          title: note.title,
+          preview: note.preview,
+          folderId: note.folderId,
+          folderPath: noteFolderPath(note.folderId),
+        }));
+    },
+    GetNoteFolders: async () =>
+      noteFolders.map((folder) => ({
+        ...folder,
+        pageCount: notes.filter((note) => note.folderId === folder.id).length,
+        folderCount: noteFolders.filter((item) => item.parentId === folder.id).length,
+      })),
+    CreateNoteFolder: async (name, parentId) => {
+      const folder = {
+        id: `nf-${Date.now()}`,
+        parentId: parentId || "",
+        name,
+        sortOrder: noteFolders.length + 1,
+        createdAt: now,
+        updatedAt: now,
+        pageCount: 0,
+        folderCount: 0,
+      };
+      noteFolders.push(folder);
+      return folder;
+    },
+    RenameNoteFolder: async (id, name) => {
+      const folder = noteFolders.find((item) => item.id === id);
+      if (folder) folder.name = name;
+      return folder;
+    },
+    MoveNoteFolder: async (id, parentId) => {
+      const folder = noteFolders.find((item) => item.id === id);
+      if (folder) folder.parentId = parentId || "";
+    },
+    DeleteNoteFolder: async (id, mode) => {
+      const ids = new Set([id]);
+      let added = true;
+      while (added) {
+        added = false;
+        for (const folder of noteFolders) {
+          if (folder.parentId && ids.has(folder.parentId) && !ids.has(folder.id)) {
+            ids.add(folder.id);
+            added = true;
+          }
+        }
+      }
+      if (mode === "delete") {
+        notes = notes.filter((note) => !note.folderId || !ids.has(note.folderId));
+      } else {
+        const parent = noteFolders.find((item) => item.id === id)?.parentId || undefined;
+        notes.forEach((note) => {
+          if (note.folderId === id) note.folderId = parent;
+        });
+        noteFolders.forEach((folder) => {
+          if (folder.parentId === id) folder.parentId = parent || "";
+        });
+      }
+      noteFolders = noteFolders.filter((folder) => !ids.has(folder.id));
     },
 
     WebServerStatus: async () => ({
@@ -1532,7 +1654,54 @@ function mockBackend({ theme, brandName }) {
     WebServerLogs: async () =>
       "2026/12/12 09:14:02 [error] 904#904: *182 upstream timed out (110: Connection timed out) while reading response header\n2026/12/12 09:15:44 [warn] 904#904: *183 an upstream response is buffered to a temporary file",
     AddWebServerSite: async (serverId, input) => ({ output: "", message: `Site ${input.domain} added`, exitCode: 0 }),
+    UpdateWebServerSite: async (serverId, name, input) => ({ output: "", message: `Site ${input.domain} updated`, exitCode: 0 }),
     DeleteWebServerSite: async (serverId, name) => ({ output: "", message: `Site ${name} removed`, exitCode: 0 }),
+    Pm2Status: async () => ({
+      installed: true,
+      version: "5.4.2",
+      saved: true,
+      processes: [
+        {
+          id: 0,
+          name: "api",
+          pid: 4321,
+          status: "online",
+          cpu: 12.4,
+          memory: "142.0 MiB",
+          memoryBytes: 148897792,
+          uptime: "6d 4h",
+          restarts: 2,
+          unstableRestarts: 0,
+          mode: "cluster",
+          interpreter: "bun",
+          script: "/var/www/api/server.js",
+          cwd: "/var/www/api",
+          args: "",
+          namespace: "default",
+          watch: false,
+        },
+        {
+          id: 1,
+          name: "worker",
+          pid: 4388,
+          status: "online",
+          cpu: 1.2,
+          memory: "58.4 MiB",
+          memoryBytes: 61236838,
+          uptime: "2d 11h",
+          restarts: 0,
+          unstableRestarts: 0,
+          mode: "fork",
+          interpreter: "node",
+          script: "/var/www/worker/index.js",
+          cwd: "/var/www/worker",
+          args: "",
+          namespace: "default",
+          watch: false,
+        },
+      ],
+    }),
+    Pm2Action: async (serverId, input) => ({ output: "", message: `PM2 ${input.action} ok`, exitCode: 0 }),
     WebServerSitePreview: async (input) =>
       `server {\n    listen 80;\n    listen [::]:80;\n    server_name ${input.domain || "example.com"};\n\n    root ${input.folder || "/var/www/example.com"};\n    index index.html index.htm;\n\n    location / {\n        try_files $uri $uri/ =404;\n    }\n}\n`,
 
@@ -2069,8 +2238,7 @@ async function run(theme) {
   await page.keyboard.press("Escape");
 
   const homeTab = async () => {
-    await page.getByRole("button", { name: "All services" }).click();
-    await page.getByRole("menuitem", { name: "Home", exact: true }).click();
+    await page.locator(".topbar-grid").click();
     await page.waitForTimeout(150);
   };
 
@@ -2360,6 +2528,7 @@ async function run(theme) {
     ["Web server", "web"],
     ["Databases", "databases"],
     ["Runtimes", "runtimes"],
+    ["PM2", "pm2"],
     ["Cron jobs", "cron"],
     ["Processes", "processes"],
     ["Users", "users"],
@@ -2471,6 +2640,52 @@ async function run(theme) {
     .click();
   await page.waitForTimeout(300);
   await shot(page, `notes-editor-${theme}`);
+  await shot(page, `notes-tree-${theme}`);
+
+  const workNode = page.locator(".notes-tree-row.folder").filter({ hasText: "Work" }).first();
+  await workNode.hover();
+  await page.waitForTimeout(150);
+  await workNode.getByRole("button", { name: "Actions for Work" }).click();
+  await page.waitForTimeout(200);
+  await shot(page, `notes-folder-menu-${theme}`);
+  await page.locator(".notes-list-head").click();
+  await page.waitForTimeout(150);
+
+  await page.getByRole("button", { name: "New folder" }).click();
+  const folderInput = page.locator(".notes-tree-row.creating .notes-tree-input");
+  await folderInput.waitFor({ state: "visible", timeout: 3000 });
+  await folderInput.fill("Personal");
+  await page.waitForTimeout(150);
+  await shot(page, `notes-folder-create-${theme}`);
+  await folderInput.press("Enter");
+  await page.waitForTimeout(350);
+  await shot(page, `notes-tree-after-create-${theme}`);
+
+  await workNode.hover();
+  await page.waitForTimeout(150);
+  await workNode.getByRole("button", { name: "Actions for Work" }).click();
+  await page.locator(".notes-tree-menu").getByRole("button", { name: "Move to…" }).click();
+  await page.waitForTimeout(200);
+  await shot(page, `notes-move-folder-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel" }).click();
+  await page.waitForTimeout(200);
+
+  await workNode.hover();
+  await page.waitForTimeout(150);
+  await workNode.getByRole("button", { name: "Actions for Work" }).click();
+  await page.locator(".notes-tree-menu").getByRole("button", { name: "Delete folder" }).click();
+  await page.waitForTimeout(200);
+  await shot(page, `notes-folder-delete-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel" }).click();
+  await page.waitForTimeout(200);
+
+  await page.locator(".notes-list-head .filter-search input").fill("health");
+  await page.waitForTimeout(500);
+  await shot(page, `notes-search-${theme}`);
+  await page.locator(".notes-search-result").first().click();
+  await page.waitForTimeout(300);
+  await shot(page, `notes-search-open-${theme}`);
+
   await page.locator(".note-editor-head").getByRole("button", { name: "Preview" }).click();
   await page.waitForTimeout(200);
   await shot(page, `notes-preview-${theme}`);
