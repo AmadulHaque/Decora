@@ -26,8 +26,11 @@
   --wails-draggable: drag;
 }
 
-/* The native traffic lights sit in this inset when the macOS title bar is hidden. */
+/* The native traffic lights sit in this inset when the macOS title bar is hidden.
+   They stay centered in the 52px native toolbar, so the bar keeps that height on
+   macOS while the controls inside stay compact. */
 .topbar.is-macos {
+  height: 52px;
   padding-left: 86px;
 }
 
