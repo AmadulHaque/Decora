@@ -10,9 +10,11 @@ import { toast } from "../../lib/toast";
 import type {
   LocalSshKey,
   ServerRecord,
+  ServerSshKey,
   SshKeyInfo,
   SshKeyInstall,
   SshKeyInstallResult,
+  SshKeySource,
   SshKeyTarget,
 } from "../../lib/types";
 import { EmptyState, Icon, Modal, Spinner } from "../../components/ui";
@@ -55,7 +57,13 @@ async function clearClipboardIfMatches(text: string): Promise<void> {
   }
 }
 
-export default function ServerSshKeys(props: { serverId?: string }) {
+function defaultFolderForUser(username: string): string {
+  const user = username.trim();
+  if (!user) return "";
+  return user === "root" ? "/root/.ssh" : `/home/${user}/.ssh`;
+}
+
+export default function ServerSshKeys(props: { serverId?: string; server?: ServerRecord }) {
   const query = useCachedQuery("sshkeys:list", () => api.getSshKeys());
   const keys = query.data ?? [];
   const [search, setSearch] = useState("");
@@ -64,6 +72,136 @@ export default function ServerSshKeys(props: { serverId?: string }) {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [installId, setInstallId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [sources, setSources] = useState<SshKeySource[]>([]);
+  const [sourceUser, setSourceUser] = useState(props.server?.username ?? "");
+  const [sourceFolder, setSourceFolder] = useState(
+    defaultFolderForUser(props.server?.username ?? ""),
+  );
+  const [serverKeys, setServerKeys] = useState<ServerSshKey[]>([]);
+  const [serverKeysLoading, setServerKeysLoading] = useState(false);
+  const [serverKeysError, setServerKeysError] = useState("");
+  const [sourceBusy, setSourceBusy] = useState(false);
+  const [remoteReadId, setRemoteReadId] = useState("");
+  const [remoteImport, setRemoteImport] = useState<{
+    name: string;
+    value: string;
+    mode: "private" | "public";
+    comment?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!props.serverId || !props.server) {
+      setSources([]);
+      setServerKeys([]);
+      setServerKeysError("");
+      return;
+    }
+    const serverId = props.serverId;
+    const loginUser = props.server.username || "root";
+    let active = true;
+    async function loadServerKeys() {
+      setServerKeysLoading(true);
+      setServerKeysError("");
+      try {
+        const saved = await api.getSshKeySources(serverId);
+        if (!active) return;
+        setSources(saved);
+        const match = saved.find((source) => source.username === loginUser) ?? saved[0];
+        const user = match?.username || loginUser;
+        const folder = match?.folder || defaultFolderForUser(user);
+        setSourceUser(user);
+        setSourceFolder(folder);
+        const found = await api.listServerSshKeys(serverId, user, folder);
+        if (!active) return;
+        setServerKeys(found);
+      } catch (e) {
+        if (!active) return;
+        setServerKeysError(errorMessage(e));
+        setServerKeys([]);
+      } finally {
+        if (active) setServerKeysLoading(false);
+      }
+    }
+    void loadServerKeys();
+    return () => {
+      active = false;
+    };
+  }, [props.serverId, props.server?.username]);
+
+  async function scanServer(user = sourceUser, folder = sourceFolder) {
+    if (!props.serverId) return;
+    const username = user.trim();
+    const targetFolder = folder.trim() || defaultFolderForUser(username);
+    setServerKeysLoading(true);
+    setServerKeysError("");
+    try {
+      const found = await api.listServerSshKeys(props.serverId, username, targetFolder);
+      setServerKeys(found);
+      if (!folder.trim() && targetFolder) setSourceFolder(targetFolder);
+    } catch (e) {
+      setServerKeysError(errorMessage(e));
+      setServerKeys([]);
+    } finally {
+      setServerKeysLoading(false);
+    }
+  }
+
+  async function saveSourceAndScan() {
+    if (!props.serverId) return;
+    const username = sourceUser.trim();
+    const folder = sourceFolder.trim() || defaultFolderForUser(username);
+    if (!username) {
+      setServerKeysError("Enter a server username.");
+      return;
+    }
+    setSourceBusy(true);
+    setServerKeysError("");
+    try {
+      const saved = await api.saveSshKeySource(props.serverId, username, folder);
+      const next = await api.getSshKeySources(props.serverId);
+      setSources(next);
+      setSourceUser(saved.username);
+      setSourceFolder(saved.folder);
+      toast("SSH key source saved");
+      await scanServer(saved.username, saved.folder);
+    } catch (e) {
+      setServerKeysError(errorMessage(e));
+      toast(errorMessage(e), { tone: "error" });
+    } finally {
+      setSourceBusy(false);
+    }
+  }
+
+  function selectSource(source: SshKeySource) {
+    setSourceUser(source.username);
+    setSourceFolder(source.folder);
+    void scanServer(source.username, source.folder);
+  }
+
+  async function importServerKey(key: ServerSshKey) {
+    if (!props.serverId) return;
+    setRemoteReadId(key.path);
+    setServerKeysError("");
+    try {
+      const value = await api.readServerSshKey(props.serverId, key.path);
+      setRemoteImport({
+        name: key.name,
+        value,
+        mode: key.kind === "private" ? "private" : "public",
+        comment: key.comment || undefined,
+      });
+    } catch (e) {
+      setServerKeysError(errorMessage(e));
+      toast(errorMessage(e), { tone: "error" });
+    } finally {
+      setRemoteReadId("");
+    }
+  }
+
+  async function copyServerPublic(key: ServerSshKey) {
+    if (await writeClipboard(key.publicKey)) toast("Public key copied");
+    else toast("Could not access the clipboard", { tone: "error" });
+  }
 
   const needle = search.trim().toLowerCase();
   const visible = useMemo(
@@ -123,6 +261,190 @@ export default function ServerSshKeys(props: { serverId?: string }) {
       </div>
 
       {query.error && <div className="form-error">{query.error}</div>}
+
+      {props.serverId && props.server && (
+        <section className="svc-card key-server-panel">
+          <div className="key-server-head">
+            <div>
+              <div className="svc-card-title">Keys on {props.server.name}</div>
+              <div className="key-server-sub">
+                SSH keys already on this server. Set the source folder per user.
+              </div>
+            </div>
+            <div className="ws-grow" />
+            {serverKeysLoading && <Spinner size={14} />}
+            <button
+              type="button"
+              className="icon-button"
+              title="Scan server folder"
+              disabled={serverKeysLoading || sourceBusy}
+              onClick={() => void scanServer()}
+            >
+              <Icon name="refresh" size={15} />
+            </button>
+          </div>
+
+          <div className="key-source-form">
+            <label className="field">
+              <span>Server user</span>
+              <input
+                className="text-input"
+                list="key-source-users"
+                value={sourceUser}
+                placeholder={props.server.username}
+                onChange={(event) => {
+                  const nextUser = event.target.value;
+                  setSourceUser(nextUser);
+                  setSourceFolder((previous) =>
+                    !previous || previous === defaultFolderForUser(sourceUser)
+                      ? defaultFolderForUser(nextUser)
+                      : previous,
+                  );
+                }}
+              />
+              <datalist id="key-source-users">
+                {[...new Set([props.server.username, ...sources.map((source) => source.username)])].map(
+                  (user) => (
+                    <option key={user} value={user} />
+                  ),
+                )}
+              </datalist>
+            </label>
+            <label className="field key-source-folder">
+              <span>SSH folder on server</span>
+              <input
+                className="text-input mono"
+                value={sourceFolder}
+                placeholder={defaultFolderForUser(sourceUser) || "/home/deploy/.ssh"}
+                onChange={(event) => setSourceFolder(event.target.value)}
+              />
+            </label>
+            <div className="key-source-actions">
+              <button
+                type="button"
+                className="btn secondary small"
+                disabled={serverKeysLoading || sourceBusy}
+                onClick={() => void scanServer()}
+              >
+                <Icon name="refresh" size={13} /> Scan
+              </button>
+              <button
+                type="button"
+                className="btn primary small"
+                disabled={sourceBusy || !sourceUser.trim()}
+                onClick={() => void saveSourceAndScan()}
+              >
+                {sourceBusy ? <Spinner size={13} /> : <Icon name="save" size={13} />} Save folder
+              </button>
+            </div>
+          </div>
+
+          {sources.length > 0 && (
+            <div className="key-source-chips">
+              <span className="key-source-chips-label">Saved folders</span>
+              {sources.map((source) => (
+                <button
+                  key={source.username}
+                  type="button"
+                  className={`key-source-chip ${
+                    source.username === sourceUser.trim() && source.folder === sourceFolder.trim()
+                      ? "active"
+                      : ""
+                  }`}
+                  title={`${source.username} · ${source.folder}`}
+                  onClick={() => selectSource(source)}
+                >
+                  <Icon name="key" size={11} />
+                  {source.username}
+                  <span className="mono">{source.folder}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {serverKeysError && <div className="form-error key-source-error">{serverKeysError}</div>}
+
+          {serverKeysLoading && serverKeys.length === 0 ? (
+            <div className="key-local-empty">
+              <Spinner size={14} /> Reading keys from{" "}
+              <span className="mono">{sourceFolder || defaultFolderForUser(sourceUser) || "~/.ssh"}</span>…
+            </div>
+          ) : serverKeys.length === 0 ? (
+            <div className="key-local-empty text-faint text-small">
+              No SSH keys found in{" "}
+              <span className="mono">
+                {sourceFolder || defaultFolderForUser(sourceUser) || "~/.ssh"}
+              </span>{" "}
+              on this server.
+            </div>
+          ) : (
+            <div className="key-server-list">
+              {serverKeys.map((key) => {
+                const locked = key.kind === "private" && key.passphraseProtected;
+                return (
+                  <div className="key-server-row" key={key.path}>
+                    <span className="key-server-icon">
+                      <Icon name={key.kind === "private" ? "key" : "file"} size={15} />
+                    </span>
+                    <div className="key-server-main">
+                      <div className="user-name-row">
+                        <span className="key-server-name mono">{key.name}</span>
+                        <span
+                          className={`key-badge ${
+                            key.kind === "private" ? (locked ? "locked" : "private") : "public"
+                          }`}
+                        >
+                          {locked ? "locked" : key.kind === "private" ? "private" : "public"}
+                        </span>
+                        <span className="ws-chip">{key.type}</span>
+                        {key.comment && <span className="key-server-comment">{key.comment}</span>}
+                      </div>
+                      <div className="key-server-meta">
+                        {key.fingerprint ? (
+                          <span className="key-fingerprint mono" title={key.fingerprint}>
+                            {shortFingerprint(key.fingerprint)}
+                          </span>
+                        ) : (
+                          <span className="text-faint">no fingerprint</span>
+                        )}
+                        <span className="mono key-server-path" title={key.path}>
+                          {key.path}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="proc-actions">
+                      {key.publicKey && (
+                        <button
+                          type="button"
+                          className="icon-button small"
+                          title="Copy public key"
+                          onClick={() => void copyServerPublic(key)}
+                        >
+                          <Icon name="copy" size={14} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn secondary small"
+                        aria-label={`Import ${key.name}`}
+                        disabled={remoteReadId === key.path}
+                        onClick={() => void importServerKey(key)}
+                      >
+                        {remoteReadId === key.path ? (
+                          <Spinner size={13} />
+                        ) : (
+                          <Icon name="download" size={13} />
+                        )}{" "}
+                        Import
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {!query.loading && keys.length === 0 ? (
         <EmptyState
@@ -285,6 +607,18 @@ export default function ServerSshKeys(props: { serverId?: string }) {
           onDeleted={refresh}
         />
       )}
+
+      {remoteImport && (
+        <ImportKeyDialog
+          initial={remoteImport}
+          onClose={() => setRemoteImport(null)}
+          onCreated={async (key) => {
+            setRemoteImport(null);
+            await refresh();
+            setDetailId(key.id);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -390,12 +724,19 @@ function CreateKeyDialog(props: {
 function ImportKeyDialog(props: {
   onClose: () => void;
   onCreated: (key: SshKeyInfo) => Promise<void>;
+  initial?: {
+    name?: string;
+    value?: string;
+    mode?: "private" | "public";
+    comment?: string;
+  };
 }) {
-  const [mode, setMode] = useState<"private" | "public">("private");
-  const [name, setName] = useState("");
-  const [comment, setComment] = useState("");
+  const prefilled = Boolean(props.initial?.value);
+  const [mode, setMode] = useState<"private" | "public">(props.initial?.mode ?? "private");
+  const [name, setName] = useState(props.initial?.name ?? "");
+  const [comment, setComment] = useState(props.initial?.comment ?? "");
   const [passphrase, setPassphrase] = useState("");
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(props.initial?.value ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [localFolder, setLocalFolder] = useState("");
@@ -420,7 +761,7 @@ function ImportKeyDialog(props: {
   }
 
   useEffect(() => {
-    void scanLocal("");
+    if (!prefilled) void scanLocal("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -528,9 +869,14 @@ function ImportKeyDialog(props: {
       </div>
 
       <div className="field">
-        <span>Existing keys on this computer</span>
-        <div className="key-local">
-          <div className="key-local-head">
+        <span>{prefilled ? "Server key loaded" : "Existing keys on this computer"}</span>
+        {prefilled ? (
+          <div className="form-note">
+            Loaded from the server SSH folder. Add a passphrase below if the key is encrypted.
+          </div>
+        ) : (
+          <div className="key-local">
+            <div className="key-local-head">
             <span className="key-local-dir mono" title={localFolder || "~/.ssh"}>
               {localFolder || "~/.ssh"}
             </span>
@@ -577,7 +923,8 @@ function ImportKeyDialog(props: {
               ))}
             </div>
           )}
-        </div>
+          </div>
+        )}
       </div>
 
       <div className="form-row">

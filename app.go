@@ -534,6 +534,39 @@ func (a *App) ReadLocalSshKey(path string) (string, error) {
 	return sshkeys.ReadLocal(path)
 }
 
+// GetSshKeySources lists the remote SSH folders configured per user.
+func (a *App) GetSshKeySources(serverID string) ([]sshkeys.KeySource, error) {
+	return a.sshKeys.ListSources(context.Background(), serverID)
+}
+
+// SaveSshKeySource stores the SSH key source folder for one server user.
+func (a *App) SaveSshKeySource(serverID, username, folder string) (sshkeys.KeySource, error) {
+	return a.sshKeys.SaveSource(context.Background(), serverID, username, folder)
+}
+
+// ListServerSshKeys scans a folder on the remote server for SSH keys. When
+// folder is empty, the user's default SSH folder is used.
+func (a *App) ListServerSshKeys(serverID, username, folder string) ([]remote.RemoteSSHKey, error) {
+	folder = strings.TrimSpace(folder)
+	if folder == "" {
+		username = strings.TrimSpace(username)
+		if username == "" {
+			return nil, fmt.Errorf("enter a server username")
+		}
+		if username == "root" {
+			folder = "/root/.ssh"
+		} else {
+			folder = "/home/" + username + "/.ssh"
+		}
+	}
+	return a.remote.ListSSHKeys(context.Background(), serverID, folder)
+}
+
+// ReadServerSshKey reads one key file from the remote server.
+func (a *App) ReadServerSshKey(serverID, path string) (string, error) {
+	return a.remote.ReadSSHKey(context.Background(), serverID, path)
+}
+
 // ExportSshPublicKey saves a .pub file for the key.
 func (a *App) ExportSshPublicKey(id string) (string, error) {
 	key, err := a.sshKeys.Get(context.Background(), id)

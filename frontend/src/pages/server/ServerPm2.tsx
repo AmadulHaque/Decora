@@ -122,16 +122,27 @@ export default function ServerPm2(props: {
     }
   }
 
-  const installButton = (
-    <button
-      type="button"
-      className="btn primary"
-      disabled={busy === "install"}
-      onClick={() => void act("install", { action: "install" })}
-    >
-      {busy === "install" ? <Spinner size={13} /> : <Icon name="download" size={14} />} Install
-      PM2
-    </button>
+  const installChoices = (
+    <div className="pm2-install-choices">
+      <button
+        type="button"
+        className="btn primary"
+        disabled={busy === "install:bun"}
+        onClick={() => void act("install:bun", { action: "install", runner: "bun" })}
+      >
+        {busy === "install:bun" ? <Spinner size={13} /> : <Icon name="bolt" size={14} />} Install
+        with Bun
+      </button>
+      <button
+        type="button"
+        className="btn secondary"
+        disabled={busy === "install:node"}
+        onClick={() => void act("install:node", { action: "install", runner: "node" })}
+      >
+        {busy === "install:node" ? <Spinner size={13} /> : <Icon name="package" size={14} />}{" "}
+        Install with Node.js
+      </button>
+    </div>
   );
 
   if (loading && !status) {
@@ -169,8 +180,8 @@ export default function ServerPm2(props: {
       <EmptyState
         mark={<Icon name="bolt" size={20} />}
         title="PM2 is not installed"
-        hint="PM2 keeps Node.js apps running in the background with automatic restarts and logs. Install it globally with npm to manage processes here. Node.js is available under Runtimes."
-        action={installButton}
+        hint="PM2 keeps Node.js and Bun apps running in the background with automatic restarts and logs. Choose Bun (no Node.js required) or Node.js (installs with npm)."
+        action={installChoices}
       />
     );
     if (embedded) {
