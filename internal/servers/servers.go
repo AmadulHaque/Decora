@@ -23,6 +23,7 @@ type Server struct {
 	Username           string `json:"username"`
 	AuthType           string `json:"authType"`
 	KeyPath            string `json:"keyPath,omitempty"`
+	SSHKeyID           string `json:"sshKeyId,omitempty"`
 	UseAgent           bool   `json:"useAgent"`
 	GroupName          string `json:"groupName,omitempty"`
 	SortOrder          int    `json:"sortOrder"`
@@ -40,6 +41,7 @@ type Input struct {
 	AuthType      string `json:"authType"`
 	Password      string `json:"password,omitempty"`
 	KeyPath       string `json:"keyPath,omitempty"`
+	SSHKeyID      string `json:"sshKeyId,omitempty"`
 	KeyPassphrase string `json:"keyPassphrase,omitempty"`
 	UseAgent      bool   `json:"useAgent,omitempty"`
 	GroupName     string `json:"groupName,omitempty"`
@@ -56,6 +58,7 @@ type Credentials struct {
 	AuthType           string
 	Password           string
 	KeyPath            string
+	SSHKeyID           string
 	KeyPassphrase      string
 	UseAgent           bool
 	HostKeyFingerprint string
@@ -96,14 +99,14 @@ func NewWithSecrets(db *sql.DB, secrets SecretStore) *Service {
 }
 
 const columns = `id, name, host, port, username, auth_type, COALESCE(key_path,''),
-	use_agent, COALESCE(group_name,''), sort_order, has_secret,
+	COALESCE(ssh_key_id,''), use_agent, COALESCE(group_name,''), sort_order, has_secret,
 	COALESCE(host_key_fingerprint,''), created_at, updated_at`
 
 func scan(row interface{ Scan(...any) error }) (Server, error) {
 	var s Server
 	var useAgent, hasSecret int
 	err := row.Scan(&s.ID, &s.Name, &s.Host, &s.Port, &s.Username, &s.AuthType,
-		&s.KeyPath, &useAgent, &s.GroupName, &s.SortOrder, &hasSecret,
+		&s.KeyPath, &s.SSHKeyID, &useAgent, &s.GroupName, &s.SortOrder, &hasSecret,
 		&s.HostKeyFingerprint, &s.CreatedAt, &s.UpdatedAt)
 	s.UseAgent = useAgent == 1
 	s.HasSecret = hasSecret == 1
@@ -163,12 +166,12 @@ func (s *Service) Create(ctx context.Context, in Input) (Server, error) {
 
 	_, err := s.db.ExecContext(ctx, `INSERT INTO servers
 		(id, name, host, port, username, auth_type, password, key_path, key_passphrase,
-		 use_agent, has_secret, group_name, sort_order, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?, ?, ?, (SELECT COALESCE(MAX(sort_order),0)+1 FROM servers), ?, ?)`,
+		 use_agent, has_secret, group_name, sort_order, created_at, updated_at, ssh_key_id)
+		VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?, ?, ?, (SELECT COALESCE(MAX(sort_order),0)+1 FROM servers), ?, ?, ?)`,
 		id, strings.TrimSpace(in.Name), strings.TrimSpace(in.Host), in.Port,
 		strings.TrimSpace(in.Username), in.AuthType,
 		nullIfEmpty(in.KeyPath), in.UseAgent, hasSecret,
-		nullIfEmpty(in.GroupName), now, now)
+		nullIfEmpty(in.GroupName), now, now, nullIfEmpty(in.SSHKeyID))
 	if err != nil {
 		s.deleteSecret(id, "password")
 		s.deleteSecret(id, "passphrase")
@@ -219,12 +222,12 @@ func (s *Service) Update(ctx context.Context, id string, in Input) (Server, erro
 	_, err = s.db.ExecContext(ctx, `UPDATE servers SET
 		name = ?, host = ?, port = ?, username = ?, auth_type = ?, key_path = ?,
 		password = NULL, key_passphrase = NULL, use_agent = ?, has_secret = ?,
-		group_name = ?, updated_at = ?
+		group_name = ?, updated_at = ?, ssh_key_id = ?
 		WHERE id = ?`,
 		strings.TrimSpace(in.Name), strings.TrimSpace(in.Host), in.Port,
 		strings.TrimSpace(in.Username), in.AuthType, nullIfEmpty(in.KeyPath),
 		in.UseAgent, hasSecret, nullIfEmpty(in.GroupName),
-		time.Now().UTC().Format(time.RFC3339), id)
+		time.Now().UTC().Format(time.RFC3339), nullIfEmpty(in.SSHKeyID), id)
 	if err != nil {
 		return Server{}, err
 	}
@@ -319,10 +322,10 @@ func (s *Service) Credentials(ctx context.Context, id string) (Credentials, erro
 	var c Credentials
 	var useAgent, hasSecret int
 	err := s.db.QueryRowContext(ctx, `SELECT id, name, host, port, username, auth_type,
-		COALESCE(key_path,''), COALESCE(host_key_fingerprint,''), use_agent, has_secret
+		COALESCE(key_path,''), COALESCE(ssh_key_id,''), COALESCE(host_key_fingerprint,''), use_agent, has_secret
 		FROM servers WHERE id = ?`, id).Scan(
 		&c.ID, &c.Name, &c.Host, &c.Port, &c.Username, &c.AuthType,
-		&c.KeyPath, &c.HostKeyFingerprint, &useAgent, &hasSecret)
+		&c.KeyPath, &c.SSHKeyID, &c.HostKeyFingerprint, &useAgent, &hasSecret)
 	if err == sql.ErrNoRows {
 		return c, apperr.New("server_not_found", "server not found")
 	}
@@ -402,8 +405,9 @@ func ValidateConnection(in Input) error {
 	if in.UseAgent && in.AuthType != "key" {
 		return apperr.New("server_auth_invalid", "SSH agent requires key authentication")
 	}
-	if in.AuthType == "key" && !in.UseAgent && strings.TrimSpace(in.KeyPath) == "" {
-		return apperr.New("server_key_required", "private key path is required")
+	if in.AuthType == "key" && !in.UseAgent &&
+		strings.TrimSpace(in.KeyPath) == "" && strings.TrimSpace(in.SSHKeyID) == "" {
+		return apperr.New("server_key_required", "choose an SSH key or a private key path")
 	}
 	return nil
 }

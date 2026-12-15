@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"daystack/internal/apperr"
+	"daystack/internal/ledger"
 )
 
 type Budget struct {
@@ -73,7 +74,7 @@ func (s *Service) List(ctx context.Context) ([]Budget, error) {
 	// yearly budgets measure the CURRENT period, not the original start date.
 	for i := range out {
 		b := &out[i]
-		start, end := currentPeriod(b, time.Now())
+		start, end := currentPeriod(b, ledger.Now())
 		b.PeriodStart = start
 		b.PeriodEnd = end
 		if start == "" || end == "" || start > end {
@@ -90,24 +91,25 @@ func (s *Service) List(ctx context.Context) ([]Budget, error) {
 
 // currentPeriod returns the date range the budget should measure right now.
 func currentPeriod(b *Budget, now time.Time) (string, string) {
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	loc := today.Location()
 	var start, end time.Time
 	switch b.Period {
 	case "monthly":
-		start = time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.Local)
+		start = time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, loc)
 		end = start.AddDate(0, 1, -1)
 	case "weekly":
 		offset := (int(today.Weekday()) + 6) % 7
 		start = today.AddDate(0, 0, -offset)
 		end = start.AddDate(0, 0, 6)
 	case "yearly":
-		start = time.Date(today.Year(), 1, 1, 0, 0, 0, 0, time.Local)
-		end = time.Date(today.Year(), 12, 31, 0, 0, 0, 0, time.Local)
+		start = time.Date(today.Year(), 1, 1, 0, 0, 0, 0, loc)
+		end = time.Date(today.Year(), 12, 31, 0, 0, 0, 0, loc)
 	default:
 		if b.EndDate == "" {
 			end = today
 		} else {
-			parsed, err := time.Parse("2006-01-02", b.EndDate)
+			parsed, err := time.ParseInLocation("2006-01-02", b.EndDate, loc)
 			if err != nil {
 				return b.StartDate, b.EndDate
 			}
@@ -120,16 +122,21 @@ func currentPeriod(b *Budget, now time.Time) (string, string) {
 	}
 
 	if b.StartDate != "" && b.StartDate > start.Format("2006-01-02") {
-		parsed, err := time.Parse("2006-01-02", b.StartDate)
+		parsed, err := time.ParseInLocation("2006-01-02", b.StartDate, loc)
 		if err == nil {
 			start = parsed
 		}
 	}
 	if b.EndDate != "" && b.EndDate < end.Format("2006-01-02") {
-		parsed, err := time.Parse("2006-01-02", b.EndDate)
+		parsed, err := time.ParseInLocation("2006-01-02", b.EndDate, loc)
 		if err == nil {
 			end = parsed
 		}
+	}
+	// Future-dated expenses belong to their own period, so the current period
+	// stops at today until they fall due.
+	if end.After(today) {
+		end = today
 	}
 	return start.Format("2006-01-02"), end.Format("2006-01-02")
 }

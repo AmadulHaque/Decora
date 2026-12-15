@@ -20,7 +20,6 @@ export default function TabBar(props: {
   newTabItems: NewTabItem[];
   onSettings: () => void;
   onUpdates: () => void;
-  onUpgrade: () => void;
   sidebarCollapsed: boolean;
   onToggleSidebar: () => void;
 }) {
@@ -213,18 +212,6 @@ export default function TabBar(props: {
         >
           <Icon name="download" size={14} />
           <span>Update</span>
-        </button>
-        <button
-          className="topbar-upgrade"
-          type="button"
-          title="Add more services"
-          onClick={() => {
-            setMenu(null);
-            props.onUpgrade();
-          }}
-        >
-          <Icon name="sparkle" size={14} />
-          <span>Upgrade</span>
         </button>
       </div>
 

@@ -217,6 +217,76 @@ function mockBackend({ theme, brandName }) {
     { id: "srv-3", name: "Home NAS", host: "192.168.0.18", port: 22, username: "admin", authType: "key", groupName: "Home", sortOrder: 3, hasSecret: true, createdAt: now, updatedAt: now },
   ];
 
+  let sshKeys = [
+    {
+      id: "key-deploy",
+      name: "Laptop deploy",
+      type: "ed25519",
+      fingerprint: "SHA256:8fJ0m8m2vQ1kX9pQ3sT7uW2yZ5aB8cD1eF4gH7iJ0kL",
+      publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL8m2vQ1kX9pQ3sT7uW2yZ5aB8cD1eF4gH owner@laptop",
+      comment: "owner@laptop",
+      hasPrivate: true,
+      passphraseProtected: false,
+      createdAt: now,
+      lastUsedAt: now,
+      installs: [
+        {
+          id: "inst-1",
+          keyId: "key-deploy",
+          serverId: "srv-1",
+          serverName: "Production VPS",
+          remoteUser: "root",
+          installedAt: now,
+          lastVerifiedAt: now,
+        },
+      ],
+    },
+    {
+      id: "key-locked",
+      name: "Backup key",
+      type: "rsa",
+      fingerprint: "SHA256:3cD1eF4gH7iJ0kL8fJ0m8m2vQ1kX9pQ3sT7uW2yZ5aB8cD",
+      publicKey: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQ owner@backup",
+      comment: "Passphrase protected",
+      hasPrivate: true,
+      passphraseProtected: true,
+      createdAt: now,
+      lastUsedAt: "",
+      installs: [],
+    },
+    {
+      id: "key-ci",
+      name: "CI runner (public)",
+      type: "ed25519",
+      fingerprint: "SHA256:7uW2yZ5aB8cD1eF4gH7iJ0kL8fJ0m8m2vQ1kX9pQ3sT7uW2yZ5aB8cD",
+      publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI ci@runner",
+      comment: "",
+      hasPrivate: false,
+      passphraseProtected: false,
+      createdAt: now,
+      lastUsedAt: "",
+      installs: [],
+    },
+  ];
+
+  const cloneKey = (key) => ({ ...key, installs: key.installs.map((install) => ({ ...install })) });
+  window.__clearSshKeys = () => {
+    sshKeys = [];
+  };
+  const makeKey = (input, extra) => ({
+    id: `key-${Math.random().toString(36).slice(2, 8)}`,
+    name: input.name || "New key",
+    type: input.type || "ed25519",
+    fingerprint: "SHA256:9aB8cD1eF4gH7iJ0kL8fJ0m8m2vQ1kX9pQ3sT7uW2yZ5a",
+    publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAInewkey owner@daystack",
+    comment: input.comment || "",
+    hasPrivate: extra?.hasPrivate !== false,
+    passphraseProtected: Boolean(input.passphrase),
+    createdAt: now,
+    lastUsedAt: "",
+    installs: [],
+  });
+
   let databases = [
     { id: "db-1", name: "Prod PostgreSQL", engine: "postgresql", host: "127.0.0.1", port: 5432, username: "app", databaseName: "daystack", serverId: "srv-1", sortOrder: 1, hasSecret: true, createdAt: now, updatedAt: now },
     { id: "db-2", name: "Local SQLite", engine: "sqlite", host: "", port: 0, username: "", databaseName: "", filePath: "~/Projects/daystack/data.db", sortOrder: 2, hasSecret: false, createdAt: now, updatedAt: now },
@@ -606,6 +676,66 @@ function mockBackend({ theme, brandName }) {
       };
     },
     GetCashFlow: async () => cashflow,
+    FinanceToday: async () => now,
+    FinanceDashboard: async (q) => {
+      const period = q?.period || "month";
+      const month = q?.month || now.slice(0, 7);
+      const [year, monthNumber] = month.split("-").map(Number);
+      const lastDay = new Date(year, monthNumber, 0).getDate();
+      const from = period === "today" ? now : period === "month" ? `${month}-01` : "";
+      let to = period === "today" ? now : period === "month" ? `${month}-${String(lastDay).padStart(2, "0")}` : "";
+      if (period === "month" && month === now.slice(0, 7)) to = now;
+      const inRange = (date) => (!from || date >= from) && (!to || date <= to);
+      const live = transactions.filter((item) => !item.deletedAt && inRange(item.date));
+      const sum = (list) => list.reduce((total, item) => total + item.amount, 0);
+      const income = sum(live.filter((item) => item.kind === "income"));
+      const expense = sum(live.filter((item) => item.kind === "expense"));
+      const expenseByCategory = {};
+      for (const item of live) {
+        if (item.kind !== "expense") continue;
+        const key = item.categoryId || "";
+        expenseByCategory[key] = (expenseByCategory[key] || 0) + item.amount;
+      }
+      const active = accounts.filter((account) => !account.isArchived);
+      const accountRows = active.map((account) => ({
+        id: account.id,
+        name: account.name,
+        type: account.type,
+        balance: account.balance,
+        income: sum(live.filter((item) => item.accountId === account.id && item.kind === "income")),
+        expense: sum(live.filter((item) => item.accountId === account.id && item.kind === "expense")),
+      }));
+      const openLoans = loans.filter((loan) => loan.status !== "written_off" && loan.remaining > 0);
+      const label =
+        period === "today"
+          ? "Today"
+          : period === "all"
+            ? "All time"
+            : new Date(`${month}-01T00:00:00`).toLocaleDateString("en-US", {
+                month: "long",
+                year: "numeric",
+              });
+      return {
+        period,
+        label,
+        from,
+        to,
+        income,
+        expense,
+        savings: income - expense,
+        totalBalance: active.reduce((total, account) => total + account.balance, 0),
+        accountCount: accountRows.length,
+        accounts: accountRows,
+        expenseByCategory,
+        receivable: openLoans
+          .filter((loan) => loan.direction === "receivable")
+          .reduce((total, loan) => total + loan.remaining, 0),
+        payable: openLoans
+          .filter((loan) => loan.direction === "payable")
+          .reduce((total, loan) => total + loan.remaining, 0),
+        overdueCount: openLoans.filter((loan) => loan.dueDate && loan.dueDate < now).length,
+      };
+    },
     GetBudgets: async () => budgets.filter((b) => b.isActive !== false),
     CreateBudget: async (input) => ({
       ...budgets[0],
@@ -910,6 +1040,21 @@ function mockBackend({ theme, brandName }) {
       });
       return loan;
     },
+    UpdateLoan: async (id, input) => {
+      const loan = loans.find((entry) => entry.id === id);
+      if (!loan) return null;
+      Object.assign(loan, {
+        personId: input.personId || loan.personId,
+        direction: input.direction,
+        principal: input.principal,
+        remaining: Math.max(0, input.principal - loan.paid),
+        date: input.date,
+        accountId: input.accountId,
+        dueDate: input.dueDate,
+        note: input.note,
+      });
+      return { ...loan };
+    },
     AddLoanPayment: async (input) => {
       const loan = loans.find((l) => l.id === input.loanId);
       const payment = { id: `lp-${Date.now()}`, ...input, createdAt: now };
@@ -950,6 +1095,79 @@ function mockBackend({ theme, brandName }) {
       servers = servers.filter((server) => server.id !== id);
     },
     ReorderServers: async () => {},
+    GetSshKeys: async () => sshKeys.map(cloneKey),
+    GetSshKey: async (id) => {
+      const key = sshKeys.find((entry) => entry.id === id);
+      return key ? cloneKey(key) : null;
+    },
+    CreateSshKey: async (input) => {
+      const key = makeKey(input);
+      sshKeys.push(key);
+      return cloneKey(key);
+    },
+    ImportSshKey: async (input) => {
+      const key = makeKey(input, { hasPrivate: true });
+      sshKeys.push(key);
+      return cloneKey(key);
+    },
+    ImportSshPublicKey: async (input) => {
+      const key = makeKey(input, { hasPrivate: false });
+      sshKeys.push(key);
+      return cloneKey(key);
+    },
+    RenameSshKey: async (id, name, comment) => {
+      const key = sshKeys.find((entry) => entry.id === id);
+      if (key) {
+        key.name = name;
+        key.comment = comment;
+      }
+      return key ? cloneKey(key) : null;
+    },
+    DeleteSshKey: async (id) => {
+      sshKeys = sshKeys.filter((key) => key.id !== id);
+    },
+    RevealSshKey: async () =>
+      "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACDvQ1kX9pQ3sT7uW2yZ5aB8cD1eF4gH7iJ0kL8fJ0m8m2vQ1kX9pQ==\n-----END OPENSSH PRIVATE KEY-----",
+    UnlockSshKey: async () => {},
+    LockSshKey: async () => {},
+    InstallSshKey: async (keyId, serverId, remoteUser) => {
+      const server = servers.find((entry) => entry.id === serverId);
+      return {
+        serverId,
+        serverName: server?.name || serverId,
+        remoteUser: remoteUser || server?.username || "root",
+        installed: true,
+        removed: false,
+        verified: true,
+      };
+    },
+    RemoveSshKeyInstall: async (keyId, serverId, remoteUser) => ({
+      serverId,
+      serverName: servers.find((entry) => entry.id === serverId)?.name || serverId,
+      remoteUser,
+      installed: false,
+      removed: true,
+      verified: false,
+    }),
+    InstallSshKeyBulk: async (keyId, targets) =>
+      targets.map((target, index) => {
+        const server = servers.find((entry) => entry.id === target.serverId);
+        const result = {
+          serverId: target.serverId,
+          serverName: server?.name || target.serverId,
+          remoteUser: target.remoteUser || server?.username || "root",
+          installed: true,
+          removed: false,
+          verified: true,
+        };
+        (window.__events?.["sshkeys:install"] || []).forEach((handler) =>
+          handler({ keyId, index: index + 1, total: targets.length, result }),
+        );
+        return result;
+      }),
+    PickSshKeyFile: async () =>
+      "-----BEGIN OPENSSH PRIVATE KEY-----\nfile@laptop\n-----END OPENSSH PRIVATE KEY-----",
+    ExportSshPublicKey: async () => "/tmp/daystack-key.pub",
     ServerOverview: async () => overview,
     ServerProbe: async () => ({
       hostname: "prod-01",
@@ -1810,6 +2028,9 @@ async function run(theme) {
   await page
     .locator(".topbar-actions")
     .screenshot({ path: join(OUT, `topbar-actions-${theme}.png`) });
+  if ((await page.getByRole("button", { name: "Upgrade", exact: true }).count()) > 0) {
+    throw new Error("Upgrade button should be removed from the header");
+  }
   if (STOP_AFTER_HOME) {
     await context.close();
     return;
@@ -2004,6 +2225,73 @@ async function run(theme) {
         ? { user: session.user, host: session.host, cwd: session.cwd, line: session.line }
         : null;
     });
+
+  // SSH keys manager: list, create, import, detail, reveal gate, delete,
+  // install flow, plus the animated sidebar collapse.
+  await serverNav.getByRole("button", { name: "SSH keys" }).click();
+  await page.waitForTimeout(350);
+  await shot(page, `ssh-keys-list-${theme}`);
+  if ((await page.getByText("Laptop deploy").count()) === 0) {
+    throw new Error("SSH key list did not render");
+  }
+
+  await page.getByRole("button", { name: "New key", exact: true }).click();
+  await page.waitForTimeout(200);
+  await shot(page, `ssh-keys-create-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.waitForTimeout(200);
+  await shot(page, `ssh-keys-import-${theme}`);
+  await page.getByRole("button", { name: "Public key only", exact: true }).click();
+  await page.waitForTimeout(150);
+  await shot(page, `ssh-keys-import-public-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+
+  await page.locator(".key-name-button").filter({ hasText: "Laptop deploy" }).click();
+  await page.waitForTimeout(250);
+  await shot(page, `ssh-keys-detail-${theme}`);
+  await page.getByRole("button", { name: "Reveal private key" }).click();
+  await page.waitForTimeout(200);
+  await shot(page, `ssh-keys-reveal-warning-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Reveal", exact: true }).click();
+  await page.waitForTimeout(350);
+  await shot(page, `ssh-keys-reveal-visible-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+
+  const deployRow = page.locator("tr").filter({ hasText: "Laptop deploy" });
+  await deployRow.locator('button[title="Delete key"]').click();
+  await page.waitForTimeout(200);
+  await shot(page, `ssh-keys-delete-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+
+  await deployRow.locator('button[title="Install on servers"]').click();
+  await page.waitForTimeout(300);
+  await shot(page, `ssh-keys-install-${theme}`);
+  const installChecks = page.locator(".key-server-list input[type=checkbox]");
+  if ((await installChecks.count()) > 1) await installChecks.nth(1).check();
+  await page.locator(".modal-footer").getByRole("button", { name: /^Install on/ }).click();
+  await page.waitForTimeout(500);
+  await shot(page, `ssh-keys-install-results-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+
+  await page.evaluate(() => window.__clearSshKeys?.());
+  await serverNav.getByRole("button", { name: "Terminal" }).click();
+  await page.waitForTimeout(150);
+  await serverNav.getByRole("button", { name: "SSH keys" }).click();
+  await page.waitForTimeout(700);
+  await shot(page, `ssh-keys-empty-${theme}`);
+
+  await page.locator(".topbar-actions").getByRole("button", { name: "Toggle sidebar" }).click();
+  await page.waitForTimeout(300);
+  await shot(page, `server-sidebar-collapsed-${theme}`);
+  await page.locator(".topbar-actions").getByRole("button", { name: "Toggle sidebar" }).click();
+  await page.waitForTimeout(250);
 
   await serverNav.getByRole("button", { name: "Terminal" }).click();
   await page.waitForTimeout(450);
@@ -2368,6 +2656,31 @@ async function run(theme) {
   await page.waitForTimeout(400);
   await shot(page, `finance-dashboard-${theme}`);
 
+  const dashboardToolbar = page.locator(".dashboard-toolbar");
+  await dashboardToolbar.getByRole("button", { name: "Today", exact: true }).click();
+  await page.waitForTimeout(350);
+  await shot(page, `finance-dashboard-today-${theme}`);
+  await dashboardToolbar.getByRole("button", { name: "All time", exact: true }).click();
+  await page.waitForTimeout(350);
+  await shot(page, `finance-dashboard-all-${theme}`);
+  await page.locator(".dashboard-month").fill("2026-11");
+  await page.waitForTimeout(350);
+  await shot(page, `finance-dashboard-month-${theme}`);
+  await dashboardToolbar.getByRole("button", { name: "This month", exact: true }).click();
+  await page.waitForTimeout(350);
+  const overviewRows = page
+    .locator(".card")
+    .filter({ hasText: "Account overview" })
+    .locator(".data-table tbody tr");
+  if ((await overviewRows.count()) < 2) {
+    throw new Error("account overview did not render the accounts");
+  }
+  await page.locator(".category-row").first().click();
+  await page.waitForTimeout(300);
+  await shot(page, `finance-dashboard-drilldown-${theme}`);
+  await page.locator(".finance-sidebar").getByRole("button", { name: "Dashboard" }).click();
+  await page.waitForTimeout(300);
+
   await page.locator(".dashboard-search").click();
   await page.waitForTimeout(200);
   await page.locator(".palette input").fill("ban");
@@ -2386,7 +2699,6 @@ async function run(theme) {
     ["Bills", "finance-bills"],
     ["Goals", "finance-goals"],
     ["Reports", "finance-reports"],
-    ["Tasks", "finance-tasks"],
   ]) {
     await page.locator(".finance-sidebar").getByRole("button", { name: label }).click();
     await page.waitForTimeout(350);
@@ -2531,6 +2843,15 @@ async function run(theme) {
       await shot(page, `loan-repay-${theme}`);
       await page.keyboard.press("Escape");
       await page.waitForTimeout(300);
+      await page.locator(".loan-card").first().getByRole("button", { name: "Edit", exact: true }).click();
+      await page.waitForTimeout(250);
+      await shot(page, `loan-edit-${theme}`);
+      await page.locator('[role="dialog"]').getByLabel(/Note/).fill("Edited note");
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(200);
+      await shot(page, `loan-edit-discard-${theme}`);
+      await page.getByRole("button", { name: "Discard", exact: true }).click();
+      await page.waitForTimeout(250);
     }
 
     if (label === "Budgets") {

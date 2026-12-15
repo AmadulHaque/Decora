@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { api, errorMessage } from "../lib/api";
-import type { ServerInput, ServerRecord } from "../lib/types";
+import type { ServerInput, ServerRecord, SshKeyInfo } from "../lib/types";
 import { BusyDots, Modal } from "./ui";
 
 export default function ServerForm(props: {
@@ -20,12 +20,21 @@ export default function ServerForm(props: {
   );
   const [password, setPassword] = useState("");
   const [keyPath, setKeyPath] = useState(editing?.keyPath ?? "~/.ssh/id_ed25519");
+  const [sshKeyId, setSshKeyId] = useState(editing?.sshKeyId ?? "");
+  const [managedKeys, setManagedKeys] = useState<SshKeyInfo[]>([]);
   const [keyPassphrase, setKeyPassphrase] = useState("");
   const [groupName, setGroupName] = useState(editing?.groupName ?? "");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testOutcome, setTestOutcome] = useState<{ ok: boolean; message: string } | null>(null);
+
+  useEffect(() => {
+    api
+      .getSshKeys()
+      .then((keys) => setManagedKeys(keys.filter((key) => key.hasPrivate)))
+      .catch(() => setManagedKeys([]));
+  }, []);
 
   function buildInput(forTest: boolean): ServerInput | null {
     setError("");
@@ -41,8 +50,8 @@ export default function ServerForm(props: {
       setError("Port must be between 1 and 65535.");
       return null;
     }
-    if (authChoice === "key" && !keyPath.trim()) {
-      setError("Private key path is required for key authentication.");
+    if (authChoice === "key" && !sshKeyId && !keyPath.trim()) {
+      setError("Choose an SSH key or enter a private key path.");
       return null;
     }
     const keepPassword =
@@ -59,9 +68,10 @@ export default function ServerForm(props: {
       authType: authChoice === "password" ? "password" : "key",
       useAgent: authChoice === "agent" || undefined,
       groupName: groupName.trim() || undefined,
-      keyPath: authChoice === "key" ? keyPath.trim() : undefined,
+      keyPath: authChoice === "key" && !sshKeyId ? keyPath.trim() : undefined,
+      sshKeyId: authChoice === "key" ? sshKeyId || undefined : undefined,
       password: authChoice === "password" ? password || undefined : undefined,
-      keyPassphrase: authChoice === "key" ? keyPassphrase || undefined : undefined,
+      keyPassphrase: authChoice === "key" && !sshKeyId ? keyPassphrase || undefined : undefined,
     };
   }
 
@@ -211,20 +221,40 @@ export default function ServerForm(props: {
         </div>
 
         {authChoice === "key" ? (
-          <div className="form-row">
+          <>
             <label className="field">
-              <span>Private key path</span>
-              <input value={keyPath} onChange={(e) => setKeyPath(e.target.value)} />
+              <span>SSH key</span>
+              <select value={sshKeyId} onChange={(e) => setSshKeyId(e.target.value)}>
+                <option value="">Use a key file on this computer</option>
+                {managedKeys.map((key) => (
+                  <option key={key.id} value={key.id}>
+                    {key.name} · {key.type}
+                  </option>
+                ))}
+              </select>
+              <div className="form-note">
+                {managedKeys.length === 0
+                  ? "No managed keys yet. Create one in Servers › SSH keys."
+                  : "Managed keys stay in your OS keychain. Unlock passphrase-protected keys in Servers › SSH keys."}
+              </div>
             </label>
-            <label className="field">
-              <span>Key passphrase {editing?.hasSecret ? "(leave blank to keep)" : "(optional)"}</span>
-              <input
-                type="password"
-                value={keyPassphrase}
-                onChange={(e) => setKeyPassphrase(e.target.value)}
-              />
-            </label>
-          </div>
+            {!sshKeyId && (
+              <div className="form-row">
+                <label className="field">
+                  <span>Private key path</span>
+                  <input value={keyPath} onChange={(e) => setKeyPath(e.target.value)} />
+                </label>
+                <label className="field">
+                  <span>Key passphrase {editing?.hasSecret ? "(leave blank to keep)" : "(optional)"}</span>
+                  <input
+                    type="password"
+                    value={keyPassphrase}
+                    onChange={(e) => setKeyPassphrase(e.target.value)}
+                  />
+                </label>
+              </div>
+            )}
+          </>
         ) : authChoice === "password" ? (
           <label className="field">
             <span>Password {editing?.hasSecret ? "(leave blank to keep)" : ""}</span>

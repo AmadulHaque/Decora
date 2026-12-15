@@ -18,6 +18,8 @@ import type {
   DockerApp,
   DockerStatus,
   FileEntry,
+  FinanceDashboardInput,
+  PeriodDashboard,
   FirewallActionInput,
   FirewallStatus,
   Goal,
@@ -41,6 +43,12 @@ import type {
   ServerRecord,
   ServerTestResult,
   SettingsMap,
+  SshKeyInfo,
+  SshKeyInstallResult,
+  SshKeyTarget,
+  CreateSshKeyInput,
+  ImportSshKeyInput,
+  ImportSshPublicKeyInput,
   Summary,
   TableInfo,
   Task,
@@ -117,6 +125,7 @@ const WRITE_METHODS = new Set([
   "WithdrawGoalContribution",
   "CreatePerson",
   "CreateLoan",
+  "UpdateLoan",
   "AddLoanPayment",
   "WriteOffLoan",
   "DeleteLoan",
@@ -146,6 +155,15 @@ const WRITE_METHODS = new Set([
   "RenameNoteFolder",
   "MoveNoteFolder",
   "DeleteNoteFolder",
+  "CreateSshKey",
+  "ImportSshKey",
+  "ImportSshPublicKey",
+  "RenameSshKey",
+  "DeleteSshKey",
+  "UnlockSshKey",
+  "InstallSshKey",
+  "RemoveSshKeyInstall",
+  "InstallSshKeyBulk",
   "BackupNow",
 ]);
 
@@ -193,6 +211,9 @@ export const api = {
   purgeTransactions: (ids: string[]) => call<void>("PurgeTransactions", ids),
 
   getDashboard: () => call<Dashboard>("GetDashboard"),
+  financeDashboard: (input: FinanceDashboardInput) =>
+    call<PeriodDashboard>("FinanceDashboard", input),
+  financeToday: () => call<string>("FinanceToday"),
   getCashFlow: (months = 6) => call<CashFlowPoint[]>("GetCashFlow", months),
   getMonthlySummary: (year: number, month: number) =>
     call<Summary>("GetMonthlySummary", year, month),
@@ -204,6 +225,7 @@ export const api = {
   createPerson: (name: string, phone = "", note = "") =>
     call<Person>("CreatePerson", name, phone, note),
   createLoan: (input: LoanInput) => call<LoanView>("CreateLoan", input),
+  updateLoan: (id: string, input: LoanInput) => call<LoanView>("UpdateLoan", id, input),
   addLoanPayment: (input: LoanPaymentInput) =>
     call<LoanView>("AddLoanPayment", input),
   writeOffLoan: (id: string, reason = "") =>
@@ -249,6 +271,29 @@ export const api = {
   deleteServer: (id: string) => call<void>("DeleteServer", id),
   reorderServers: (ids: string[]) => call<void>("ReorderServers", ids),
   resetHostKey: (id: string) => call<void>("ResetHostKey", id),
+  getSshKeys: () => call<SshKeyInfo[]>("GetSshKeys"),
+  getSshKey: (id: string) => call<SshKeyInfo>("GetSshKey", id),
+  createSshKey: (input: CreateSshKeyInput) =>
+    call<SshKeyInfo>("CreateSshKey", input),
+  importSshKey: (input: ImportSshKeyInput) =>
+    call<SshKeyInfo>("ImportSshKey", input),
+  importSshPublicKey: (input: ImportSshPublicKeyInput) =>
+    call<SshKeyInfo>("ImportSshPublicKey", input),
+  renameSshKey: (id: string, name: string, comment: string) =>
+    call<SshKeyInfo>("RenameSshKey", id, name, comment),
+  deleteSshKey: (id: string) => call<void>("DeleteSshKey", id),
+  revealSshKey: (id: string) => call<string>("RevealSshKey", id),
+  unlockSshKey: (id: string, passphrase: string) =>
+    call<void>("UnlockSshKey", id, passphrase),
+  lockSshKey: (id: string) => call<void>("LockSshKey", id),
+  installSshKey: (keyId: string, serverId: string, remoteUser: string) =>
+    call<SshKeyInstallResult>("InstallSshKey", keyId, serverId, remoteUser),
+  removeSshKeyInstall: (keyId: string, serverId: string, remoteUser: string) =>
+    call<SshKeyInstallResult>("RemoveSshKeyInstall", keyId, serverId, remoteUser),
+  installSshKeyBulk: (keyId: string, targets: SshKeyTarget[]) =>
+    call<SshKeyInstallResult[]>("InstallSshKeyBulk", keyId, targets),
+  pickSshKeyFile: () => call<string>("PickSshKeyFile"),
+  exportSshPublicKey: (id: string) => call<string>("ExportSshPublicKey", id),
   serverTest: (id: string) => call<string>("ServerTest", id),
   testServerConnection: (input: ServerInput, existingId = "") =>
     call<ServerTestResult>("TestServerConnection", input, existingId),
