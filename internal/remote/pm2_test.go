@@ -11,6 +11,7 @@ func TestParsePm2Status(t *testing.T) {
 	started := time.Now().Add(-2 * time.Hour).UnixMilli()
 	payload := `INSTALLED	1
 VERSION	5.4.2
+RUNTIME	bun
 SAVED	1
 JSON_BEGIN
 [
@@ -50,7 +51,7 @@ JSON_BEGIN
 JSON_END
 `
 	status := parsePm2Status(payload)
-	if !status.Installed || status.Version != "5.4.2" || !status.Saved {
+	if !status.Installed || status.Version != "5.4.2" || status.Runtime != "bun" || !status.Saved {
 		t.Fatalf("header = %+v", status)
 	}
 	if len(status.Processes) != 2 {
@@ -230,5 +231,26 @@ func TestPM2InstallRuntimes(t *testing.T) {
 	}
 	if _, _, err := buildPm2ActionScript(Pm2ActionInput{Action: "install", Runner: "deno"}); err == nil {
 		t.Fatal("expected unknown install runtime error")
+	}
+}
+
+func TestPM2UninstallScript(t *testing.T) {
+	script, message, err := buildPm2ActionScript(Pm2ActionInput{Action: "uninstall"})
+	if err != nil {
+		t.Fatalf("uninstall: %v", err)
+	}
+	if message != "PM2 uninstalled" {
+		t.Fatalf("message = %q", message)
+	}
+	for _, want := range []string{
+		"pm2_run kill",
+		`"$BUN" remove -g pm2`,
+		`$SUDO "$NPM" uninstall -g pm2`,
+		`rm -rf "$HOME/.pm2"`,
+		`IS_BUN_PM2`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("uninstall script missing %q: %s", want, script)
+		}
 	}
 }

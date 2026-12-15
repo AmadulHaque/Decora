@@ -35,6 +35,7 @@ type Pm2Process struct {
 type Pm2Status struct {
 	Installed bool         `json:"installed"`
 	Version   string       `json:"version"`
+	Runtime   string       `json:"runtime"`
 	Saved     bool         `json:"saved"`
 	Processes []Pm2Process `json:"processes"`
 }
@@ -50,13 +51,13 @@ type Pm2ActionInput struct {
 
 const pm2Resolve = `BUN="$(command -v bun 2>/dev/null || true)"
 if [ -z "$BUN" ]; then
-  for p in "$HOME/.bun/bin/bun" /usr/local/bin/bun /usr/bin/bun; do
+  for p in "${BUN_INSTALL:-$HOME/.bun}/bin/bun" "$HOME/.bun/bin/bun" /usr/local/bin/bun /usr/bin/bun; do
     if [ -x "$p" ]; then BUN="$p"; break; fi
   done
 fi
 PM2="$(command -v pm2 2>/dev/null || true)"
 if [ -z "$PM2" ]; then
-  for p in "$HOME/.bun/bin/pm2" /usr/local/bin/pm2 /usr/bin/pm2 "$HOME/.local/bin/pm2" "$HOME/.npm-global/bin/pm2"; do
+  for p in "${BUN_INSTALL:-$HOME/.bun}/bin/pm2" "$HOME/.bun/bin/pm2" /usr/local/bin/pm2 /usr/bin/pm2 "$HOME/.local/bin/pm2" "$HOME/.npm-global/bin/pm2"; do
     if [ -x "$p" ]; then PM2="$p"; break; fi
   done
 fi
@@ -69,10 +70,14 @@ PM2_REAL=""
 if [ -n "$PM2" ]; then
   PM2_REAL="$(readlink -f "$PM2" 2>/dev/null || echo "$PM2")"
 fi
+BUN_HOME="${BUN_INSTALL:-$HOME/.bun}"
 IS_BUN_PM2=0
 case "$PM2 $PM2_REAL" in
   */.bun/*|*/bun/install/*) IS_BUN_PM2=1 ;;
 esac
+if [ -n "$PM2_REAL" ]; then
+  case "$PM2_REAL" in "$BUN_HOME"/*) IS_BUN_PM2=1 ;; esac
+fi
 if [ -n "$PM2" ] && [ "$IS_BUN_PM2" = "1" ] && [ -n "$BUN" ]; then
   pm2_run() { "$BUN" "$PM2_REAL" "$@"; }
 else
@@ -86,6 +91,7 @@ if [ -z "$PM2" ]; then
   exit 0
 fi
 printf 'INSTALLED\t1\n'
+if [ "$IS_BUN_PM2" = "1" ]; then printf 'RUNTIME\tbun\n'; else printf 'RUNTIME\tnode\n'; fi
 printf 'VERSION\t%s\n' "$(pm2_run --version 2>/dev/null | head -1)"
 if [ -s "$HOME/.pm2/dump.pm2" ]; then printf 'SAVED\t1\n'; else printf 'SAVED\t0\n'; fi
 printf 'JSON_BEGIN\n'
@@ -127,6 +133,40 @@ if [ -z "$NPM" ]; then
 fi
 $SUDO "$NPM" install -g pm2
 echo 'PM2 installed with Node.js.'`
+}
+
+func pm2UninstallScript() string {
+	return pm2Resolve + `if [ -z "$PM2" ]; then
+  echo 'PM2 is not installed.' >&2
+  exit 1
+fi
+if [ "$IS_BUN_PM2" = "1" ]; then
+  if [ -z "$BUN" ]; then
+    echo 'Bun is required to uninstall Bun-installed PM2.' >&2
+    exit 1
+  fi
+else
+  if [ "$(id -u)" = "0" ]; then SUDO=""; elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then SUDO="sudo -n"; else echo 'Uninstalling Node.js PM2 needs root or passwordless sudo, or uninstall with Bun.' >&2; exit 1; fi
+fi
+pm2_run kill >/dev/null 2>&1 || true
+if [ "$IS_BUN_PM2" = "1" ]; then
+  export BUN_INSTALL="${BUN_INSTALL:-$HOME/.bun}"
+  "$BUN" remove -g pm2 || exit 1
+else
+  NPM="$(command -v npm 2>/dev/null || true)"
+  if [ -z "$NPM" ] && [ -d "$HOME/.nvm/versions/node" ]; then
+    for p in "$HOME"/.nvm/versions/node/*/bin/npm; do
+      if [ -x "$p" ]; then NPM="$p"; fi
+    done
+  fi
+  if [ -z "$NPM" ]; then
+    echo 'npm is required to uninstall Node.js-installed PM2.' >&2
+    exit 1
+  fi
+  $SUDO "$NPM" uninstall -g pm2 || exit 1
+fi
+rm -rf "$HOME/.pm2" "${PM2_HOME:-$HOME/.pm2}"
+echo 'PM2 uninstalled.'`
 }
 
 var (
@@ -215,6 +255,8 @@ func parsePm2Status(out string) Pm2Status {
 			status.Installed = strings.TrimSpace(strings.TrimPrefix(line, "INSTALLED\t")) == "1"
 		case strings.HasPrefix(line, "VERSION\t"):
 			status.Version = strings.TrimSpace(strings.TrimPrefix(line, "VERSION\t"))
+		case strings.HasPrefix(line, "RUNTIME\t"):
+			status.Runtime = strings.TrimSpace(strings.TrimPrefix(line, "RUNTIME\t"))
 		case strings.HasPrefix(line, "SAVED\t"):
 			status.Saved = strings.TrimSpace(strings.TrimPrefix(line, "SAVED\t")) == "1"
 		}
@@ -323,6 +365,8 @@ func buildPm2ActionScript(in Pm2ActionInput) (string, string, error) {
 		default:
 			return "", "", fmt.Errorf("unknown PM2 install runtime %q", in.Runner)
 		}
+	case "uninstall":
+		return pm2UninstallScript(), "PM2 uninstalled", nil
 	case "save":
 		return pm2Resolve + `if [ -z "$PM2" ]; then echo 'PM2 is not installed.' >&2; exit 1; fi
 pm2_run save
