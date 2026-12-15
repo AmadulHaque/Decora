@@ -493,24 +493,39 @@ func (a *App) InstallSshKeyBulk(keyID string, targets []sshkeys.Target) ([]sshke
 // PickSshKeyFile opens the native file picker and returns the file contents.
 // The private key stays in the app process; it is never logged.
 func (a *App) PickSshKeyFile() (string, error) {
-	file, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-		Title: "Choose a private key file",
-	})
+	options := runtime.OpenDialogOptions{Title: "Choose a private key file"}
+	if dir := sshkeys.DefaultSSHDir(); dir != "" {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			options.DefaultDirectory = dir
+		}
+	}
+	file, err := runtime.OpenFileDialog(a.ctx, options)
 	if err != nil || file == "" {
 		return "", err
 	}
-	info, err := os.Stat(file)
-	if err != nil {
-		return "", err
+	return sshkeys.ReadLocal(file)
+}
+
+// PickSshKeyFolder lets the user pick a folder that contains SSH key files.
+func (a *App) PickSshKeyFolder() (string, error) {
+	options := runtime.OpenDialogOptions{Title: "Choose a folder with SSH keys"}
+	if dir := sshkeys.DefaultSSHDir(); dir != "" {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			options.DefaultDirectory = dir
+		}
 	}
-	if info.Size() > 256*1024 {
-		return "", fmt.Errorf("key file is larger than 256 KB")
-	}
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
+	return runtime.OpenDirectoryDialog(a.ctx, options)
+}
+
+// ListLocalSshKeys scans a local folder for SSH keys. An empty folder scans
+// the user's ~/.ssh directory.
+func (a *App) ListLocalSshKeys(folder string) ([]sshkeys.LocalKey, error) {
+	return sshkeys.ListLocal(folder)
+}
+
+// ReadLocalSshKey reads a key file selected from the local key list.
+func (a *App) ReadLocalSshKey(path string) (string, error) {
+	return sshkeys.ReadLocal(path)
 }
 
 // ExportSshPublicKey saves a .pub file for the key.
@@ -618,6 +633,10 @@ func (a *App) WebServerLogs(serverID, name, kind string) (string, error) {
 
 func (a *App) AddWebServerSite(serverID string, in remote.WebServerAddSiteInput) (remote.WebServerActionResult, error) {
 	return a.remote.AddWebServerSite(context.Background(), serverID, in)
+}
+
+func (a *App) UpdateWebServerSite(serverID, name string, in remote.WebServerAddSiteInput) (remote.WebServerActionResult, error) {
+	return a.remote.UpdateWebServerSite(context.Background(), serverID, name, in)
 }
 
 func (a *App) DeleteWebServerSite(serverID, name string) (remote.WebServerActionResult, error) {
@@ -762,6 +781,16 @@ func (a *App) ServiceAction(serverID, name, action string) (remote.SystemActionR
 
 func (a *App) ListeningPorts(serverID string) ([]remote.ListeningPortInfo, error) {
 	return a.remote.ListeningPorts(context.Background(), serverID)
+}
+
+// ---- PM2 ----
+
+func (a *App) Pm2Status(serverID string) (remote.Pm2Status, error) {
+	return a.remote.Pm2Status(context.Background(), serverID)
+}
+
+func (a *App) Pm2Action(serverID string, in remote.Pm2ActionInput) (remote.SystemActionResult, error) {
+	return a.remote.Pm2Action(context.Background(), serverID, in)
 }
 
 // ---- Users & groups ----
@@ -1103,6 +1132,38 @@ func (a *App) UpdateNote(id, title, content, icon string) (notes.Note, error) {
 
 func (a *App) DeleteNote(id string) error {
 	return a.notes.Delete(context.Background(), id)
+}
+
+func (a *App) CreateNoteIn(folderID, title, content, icon string) (notes.Note, error) {
+	return a.notes.CreateIn(context.Background(), folderID, title, content, icon)
+}
+
+func (a *App) MoveNote(id, folderID string) error {
+	return a.notes.MoveNote(context.Background(), id, folderID)
+}
+
+func (a *App) SearchNotes(query string) ([]notes.SearchResult, error) {
+	return a.notes.Search(context.Background(), query)
+}
+
+func (a *App) GetNoteFolders() ([]notes.Folder, error) {
+	return a.notes.ListFolders(context.Background())
+}
+
+func (a *App) CreateNoteFolder(name, parentID string) (notes.Folder, error) {
+	return a.notes.CreateFolder(context.Background(), name, parentID)
+}
+
+func (a *App) RenameNoteFolder(id, name string) (notes.Folder, error) {
+	return a.notes.RenameFolder(context.Background(), id, name)
+}
+
+func (a *App) MoveNoteFolder(id, parentID string) error {
+	return a.notes.MoveFolder(context.Background(), id, parentID)
+}
+
+func (a *App) DeleteNoteFolder(id, mode string) error {
+	return a.notes.DeleteFolder(context.Background(), id, mode)
 }
 
 // ---- Budgets ----

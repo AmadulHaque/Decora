@@ -13,6 +13,7 @@ interface FormState {
   name: string;
   command: string;
   description: string;
+  category: string;
 }
 
 interface TerminalLibraryProps {
@@ -64,11 +65,14 @@ export default function TerminalLibrary(props: TerminalLibraryProps) {
     if (!command) return;
     const name = form.name.trim() || command.split(/\s+/)[0];
     const description = form.description.trim();
+    const category = form.category.trim() || "My commands";
 
     let next: CommandSnippet[];
     if (form.id) {
       next = custom.map((snippet) =>
-        snippet.id === form.id ? { ...snippet, name, command, description } : snippet,
+        snippet.id === form.id
+          ? { ...snippet, name, command, description, category }
+          : snippet,
       );
     } else {
       next = [
@@ -78,7 +82,7 @@ export default function TerminalLibrary(props: TerminalLibraryProps) {
           name,
           command,
           description,
-          category: "My commands",
+          category,
           custom: true,
         },
       ];
@@ -104,7 +108,9 @@ export default function TerminalLibrary(props: TerminalLibraryProps) {
           <button
             className="terminal-library-new"
             type="button"
-            onClick={() => setForm({ name: "", command: "", description: "" })}
+            onClick={() =>
+              setForm({ name: "", command: "", description: "", category: "My commands" })
+            }
           >
             <Icon name="plus" size={11} /> New command
           </button>
@@ -166,6 +172,12 @@ export default function TerminalLibrary(props: TerminalLibraryProps) {
               placeholder="Short description"
               aria-label="Description"
             />
+            <input
+              value={form.category}
+              onChange={(event) => setForm({ ...form, category: event.target.value })}
+              placeholder="Category (default: My commands)"
+              aria-label="Category"
+            />
             <div className="terminal-library-form-actions">
               <button className="btn primary" type="submit" disabled={!form.command.trim()}>
                 {form.id ? "Save" : "Add command"}
@@ -211,6 +223,7 @@ export default function TerminalLibrary(props: TerminalLibraryProps) {
                             name: snippet.name,
                             command: snippet.command,
                             description: snippet.description,
+                            category: snippet.category,
                           })
                         }
                       >

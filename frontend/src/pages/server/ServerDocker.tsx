@@ -178,6 +178,7 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
   const [viewer, setViewer] = useState<{ title: string; text: string } | null>(null);
   const [removeTarget, setRemoveTarget] = useState<RemoveTarget | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
+  const [confirmUninstall, setConfirmUninstall] = useState(false);
   const [pruneTarget, setPruneTarget] = useState<PruneCard | null>(null);
   const [installApp, setInstallApp] = useState<DockerApp | null>(null);
   const [appDetail, setAppDetail] = useState<DockerApp | null>(null);
@@ -268,6 +269,10 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
 
   async function installDocker() {
     await dockerAction("install", { action: "install" }, "Docker installed");
+  }
+
+  async function uninstallDocker() {
+    await dockerAction("uninstall", { action: "uninstall" }, "Docker removed");
   }
 
   async function daemon(action: "daemon-start" | "daemon-restart" | "daemon-stop") {
@@ -519,6 +524,18 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
                     }}
                   >
                     <Icon name="power" size={14} /> Stop Docker
+                  </button>
+                  <div className="popover-sep" />
+                  <button
+                    type="button"
+                    className="popover-item danger"
+                    role="menuitem"
+                    onClick={() => {
+                      setDaemonMenu(false);
+                      setConfirmUninstall(true);
+                    }}
+                  >
+                    <Icon name="trash" size={14} /> Remove Docker
                   </button>
                 </div>
               )}
@@ -1100,6 +1117,26 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
                     </div>
                   ))}
                 </div>
+
+                <h3 className="docker-section-title">Uninstall</h3>
+                <div className="docker-prune-card danger">
+                  <div className="docker-prune-main">
+                    <div className="docker-prune-title">Remove Docker</div>
+                    <p className="docker-prune-desc">
+                      Uninstall Docker Engine and delete local containers, images, volumes and
+                      networks.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn danger small"
+                    disabled={busy === "uninstall"}
+                    onClick={() => setConfirmUninstall(true)}
+                  >
+                    {busy === "uninstall" ? <Spinner size={13} /> : <Icon name="trash" size={13} />}
+                    Remove Docker
+                  </button>
+                </div>
               </>
             )}
           </div>
@@ -1372,6 +1409,21 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
             setConfirmStop(false);
           }}
           onClose={() => setConfirmStop(false)}
+        />
+      )}
+
+      {confirmUninstall && (
+        <ConfirmDialog
+          title="Remove Docker?"
+          message="Uninstall Docker Engine from this server."
+          warning="Containers, images, volumes, networks and /var/lib/docker data are permanently deleted."
+          confirmLabel="Remove Docker"
+          danger
+          onConfirm={async () => {
+            await uninstallDocker();
+            setConfirmUninstall(false);
+          }}
+          onClose={() => setConfirmUninstall(false)}
         />
       )}
 
