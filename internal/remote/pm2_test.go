@@ -87,7 +87,7 @@ func TestBuildPm2ActionScripts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("restart: %v", err)
 	}
-	if message != "api restarted" || !strings.Contains(script, `"$PM2" restart 'api'`) {
+	if message != "api restarted" || !strings.Contains(script, `pm2_run restart 'api'`) {
 		t.Fatalf("restart script/message = %q / %s", message, script)
 	}
 	if _, _, err := buildPm2ActionScript(Pm2ActionInput{Action: "stop", Name: "-rf"}); err == nil {
@@ -107,7 +107,7 @@ func TestBuildPm2ActionScripts(t *testing.T) {
 	if message != "worker started" {
 		t.Fatalf("message = %q", message)
 	}
-	for _, want := range []string{`"$PM2" start '/srv/worker/index.js'`, `--name 'worker'`, `-- '--port' '3000' '--mode' 'prod'`, `cd '/srv/worker'`} {
+	for _, want := range []string{`pm2_run start '/srv/worker/index.js'`, `--name 'worker'`, `-- '--port' '3000' '--mode' 'prod'`, `cd '/srv/worker'`} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("start script missing %q: %s", want, script)
 		}
@@ -131,7 +131,7 @@ func TestBuildPm2StartRunners(t *testing.T) {
 	if err != nil {
 		t.Fatalf("bun start: %v", err)
 	}
-	for _, want := range []string{"BUN=", `"$PM2" start '/srv/api/index.ts'`, `--name 'api'`, `--interpreter "$BUN"`, `-- '--port' '3000'`} {
+	for _, want := range []string{"BUN=", `pm2_run start '/srv/api/index.ts'`, `--name 'api'`, `--interpreter "$BUN"`, `-- '--port' '3000'`} {
 		if !strings.Contains(bunScript, want) {
 			t.Fatalf("bun script missing %q: %s", want, bunScript)
 		}
@@ -151,7 +151,7 @@ func TestBuildPm2StartRunners(t *testing.T) {
 	if message != "web started" {
 		t.Fatalf("message = %q", message)
 	}
-	for _, want := range []string{`cd '/srv/web'`, `"$PM2" start npm --name 'web' -- run 'start'`, `-- '--port' '3000'`} {
+	for _, want := range []string{`cd '/srv/web'`, `pm2_run start npm --name 'web' -- run 'start'`, `-- '--port' '3000'`} {
 		if !strings.Contains(npmScript, want) {
 			t.Fatalf("npm script missing %q: %s", want, npmScript)
 		}
@@ -170,7 +170,7 @@ func TestBuildPm2StartRunners(t *testing.T) {
 	if err != nil {
 		t.Fatalf("bun-script start: %v", err)
 	}
-	for _, want := range []string{`export PATH="$(dirname "$BUN"):$PATH"`, `"$PM2" start bun --name 'web' -- run 'dev'`} {
+	for _, want := range []string{`export PATH="$(dirname "$BUN"):$PATH"`, `pm2_run start bun --name 'web' -- run 'dev'`} {
 		if !strings.Contains(bunRun, want) {
 			t.Fatalf("bun-script missing %q: %s", want, bunRun)
 		}
@@ -195,7 +195,40 @@ func TestBuildPm2InstallAndLogs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("logs: %v", err)
 	}
-	if !strings.Contains(script, `"$PM2" logs 'api' --lines 200 --nostream`) {
+	if !strings.Contains(script, `pm2_run logs 'api' --lines 200 --nostream`) {
 		t.Fatalf("logs script = %s", script)
+	}
+}
+
+func TestPM2InstallRuntimes(t *testing.T) {
+	bunScript, message, err := buildPm2ActionScript(Pm2ActionInput{Action: "install", Runner: "bun"})
+	if err != nil {
+		t.Fatalf("bun install: %v", err)
+	}
+	if message != "PM2 installed with Bun" {
+		t.Fatalf("message = %q", message)
+	}
+	if !strings.Contains(bunScript, `"$BUN" add -g pm2`) {
+		t.Fatalf("bun install missing bun add: %s", bunScript)
+	}
+	if strings.Contains(bunScript, "This action needs root") {
+		t.Fatalf("bun install should not require sudo: %s", bunScript)
+	}
+	if strings.Contains(bunScript, "npm is required") {
+		t.Fatalf("bun install should not require npm: %s", bunScript)
+	}
+
+	nodeScript, message, err := buildPm2ActionScript(Pm2ActionInput{Action: "install", Runner: "node"})
+	if err != nil {
+		t.Fatalf("node install: %v", err)
+	}
+	if message != "PM2 installed with Node.js" {
+		t.Fatalf("message = %q", message)
+	}
+	if !strings.Contains(nodeScript, "This action needs root") || !strings.Contains(nodeScript, `"$NPM" install -g pm2`) {
+		t.Fatalf("node install script = %s", nodeScript)
+	}
+	if _, _, err := buildPm2ActionScript(Pm2ActionInput{Action: "install", Runner: "deno"}); err == nil {
+		t.Fatal("expected unknown install runtime error")
 	}
 }
