@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -23,6 +24,7 @@ type Pm2Process struct {
 	Restarts         int     `json:"restarts"`
 	UnstableRestarts int     `json:"unstableRestarts"`
 	Mode             string  `json:"mode"`
+	Interpreter      string  `json:"interpreter"`
 	Script           string  `json:"script"`
 	Cwd              string  `json:"cwd"`
 	Args             string  `json:"args"`
@@ -40,6 +42,7 @@ type Pm2Status struct {
 type Pm2ActionInput struct {
 	Action string `json:"action"`
 	Name   string `json:"name"`
+	Runner string `json:"runner"`
 	Script string `json:"script"`
 	Args   string `json:"args"`
 	Cwd    string `json:"cwd"`
@@ -92,7 +95,20 @@ var (
 	safePm2Target = regexp.MustCompile(`^[A-Za-z0-9_.@/:][A-Za-z0-9_.@/: _-]{0,79}$`)
 	safePm2Name   = regexp.MustCompile(`^[A-Za-z0-9_.@/:][A-Za-z0-9_.@/:_-]{0,79}$`)
 	safePm2Arg    = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,-]+$`)
+	safePm2Script = regexp.MustCompile(`^[A-Za-z0-9_.:@-]{1,80}$`)
 )
+
+func normalizePm2Interpreter(raw string) string {
+	value := strings.TrimSpace(raw)
+	if value == "" || value == "none" {
+		return ""
+	}
+	base := filepath.Base(value)
+	if base == "." || base == "/" {
+		return value
+	}
+	return base
+}
 
 type pm2StringList []string
 
@@ -131,6 +147,7 @@ type pm2RawProcess struct {
 		RestartTime      int           `json:"restart_time"`
 		UnstableRestarts int           `json:"unstable_restarts"`
 		ExecMode         string        `json:"exec_mode"`
+		ExecInterpreter  string        `json:"exec_interpreter"`
 		PmCwd            string        `json:"pm_cwd"`
 		PmExecPath       string        `json:"pm_exec_path"`
 		Args             pm2StringList `json:"args"`
@@ -196,6 +213,7 @@ func parsePm2Status(out string) Pm2Status {
 			Restarts:         raw.PM2Env.RestartTime,
 			UnstableRestarts: raw.PM2Env.UnstableRestarts,
 			Mode:             strings.TrimSuffix(raw.PM2Env.ExecMode, "_mode"),
+			Interpreter:      normalizePm2Interpreter(raw.PM2Env.ExecInterpreter),
 			Script:           strings.TrimSpace(raw.PM2Env.PmExecPath),
 			Cwd:              strings.TrimSpace(raw.PM2Env.PmCwd),
 			Args:             strings.Join(raw.PM2Env.Args, " "),
@@ -289,18 +307,41 @@ echo ` + quote(target+" "+past+".")
 }
 
 func buildPm2StartScript(in Pm2ActionInput) (string, string, error) {
+	runner := strings.ToLower(strings.TrimSpace(in.Runner))
+	if runner == "" {
+		runner = "node"
+	}
+	switch runner {
+	case "node", "bun", "npm", "bun-script":
+	default:
+		return "", "", fmt.Errorf("unknown PM2 runtime %q", in.Runner)
+	}
+	packageScript := runner == "npm" || runner == "bun-script"
+
 	name := strings.TrimSpace(in.Name)
 	if name != "" && !safePm2Name.MatchString(name) {
 		return "", "", errors.New("process name may only contain letters, numbers, dots, dashes, underscores, @ and /")
 	}
-	scriptPath := strings.TrimSpace(in.Script)
-	if scriptPath == "" {
-		return "", "", errors.New("enter the script or command to start")
-	}
-	if len(scriptPath) > 500 || strings.HasPrefix(scriptPath, "-") || strings.ContainsAny(scriptPath, "\r\n\x00") {
-		return "", "", errors.New("enter a valid script path or command")
+	scriptValue := strings.TrimSpace(in.Script)
+	if packageScript {
+		if scriptValue == "" {
+			return "", "", errors.New("enter the package.json script to run")
+		}
+		if !safePm2Script.MatchString(scriptValue) {
+			return "", "", errors.New("enter a valid script name, for example start or dev")
+		}
+	} else {
+		if scriptValue == "" {
+			return "", "", errors.New("enter the script to start")
+		}
+		if len(scriptValue) > 500 || strings.HasPrefix(scriptValue, "-") || strings.ContainsAny(scriptValue, "\r\n\x00") {
+			return "", "", errors.New("enter a valid script path")
+		}
 	}
 	cwd := strings.TrimSpace(in.Cwd)
+	if packageScript && cwd == "" {
+		return "", "", errors.New("enter the folder that contains package.json")
+	}
 	if cwd != "" {
 		if !safeAbsFolder.MatchString(cwd) || strings.Contains(cwd, "..") {
 			return "", "", errors.New("enter an absolute working directory without ..")
@@ -313,23 +354,66 @@ func buildPm2StartScript(in Pm2ActionInput) (string, string, error) {
 		}
 		argTokens = append(argTokens, quote(token))
 	}
+
 	var b strings.Builder
 	b.WriteString(pm2Resolve)
 	b.WriteString("if [ -z \"$PM2\" ]; then echo 'PM2 is not installed.' >&2; exit 1; fi\n")
+	if runner == "bun" || runner == "bun-script" {
+		b.WriteString("BUN=\"$(command -v bun 2>/dev/null || true)\"\n")
+		b.WriteString("if [ -z \"$BUN\" ]; then\n")
+		b.WriteString("  for p in \"$HOME/.bun/bin/bun\" /usr/local/bin/bun /usr/bin/bun; do\n")
+		b.WriteString("    if [ -x \"$p\" ]; then BUN=\"$p\"; break; fi\n")
+		b.WriteString("  done\n")
+		b.WriteString("fi\n")
+		b.WriteString("if [ -z \"$BUN\" ]; then echo 'Bun is not installed on this server.' >&2; exit 1; fi\n")
+	}
 	if cwd != "" {
 		b.WriteString("cd " + quote(cwd) + " || exit 1\n")
 	}
-	b.WriteString("\"$PM2\" start " + quote(scriptPath))
-	if name != "" {
-		b.WriteString(" --name " + quote(name))
-	}
-	if len(argTokens) > 0 {
-		b.WriteString(" -- " + strings.Join(argTokens, " "))
+	switch runner {
+	case "npm":
+		b.WriteString("\"$PM2\" start npm")
+		if name != "" {
+			b.WriteString(" --name " + quote(name))
+		}
+		b.WriteString(" -- run " + quote(scriptValue))
+		if len(argTokens) > 0 {
+			b.WriteString(" -- " + strings.Join(argTokens, " "))
+		}
+	case "bun-script":
+		b.WriteString("export PATH=\"$(dirname \"$BUN\"):$PATH\"\n")
+		b.WriteString("\"$PM2\" start bun")
+		if name != "" {
+			b.WriteString(" --name " + quote(name))
+		}
+		b.WriteString(" -- run " + quote(scriptValue))
+		if len(argTokens) > 0 {
+			b.WriteString(" -- " + strings.Join(argTokens, " "))
+		}
+	case "bun":
+		b.WriteString("\"$PM2\" start " + quote(scriptValue))
+		if name != "" {
+			b.WriteString(" --name " + quote(name))
+		}
+		b.WriteString(" --interpreter \"$BUN\"")
+		if len(argTokens) > 0 {
+			b.WriteString(" -- " + strings.Join(argTokens, " "))
+		}
+	default:
+		b.WriteString("\"$PM2\" start " + quote(scriptValue))
+		if name != "" {
+			b.WriteString(" --name " + quote(name))
+		}
+		if len(argTokens) > 0 {
+			b.WriteString(" -- " + strings.Join(argTokens, " "))
+		}
 	}
 	b.WriteString("\necho 'Process started.'")
 	message := "Process started"
 	if name != "" {
 		message = name + " started"
+	} else if packageScript {
+		message = runner + " script " + scriptValue + " started"
 	}
 	return b.String(), message, nil
 }

@@ -24,6 +24,7 @@ JSON_BEGIN
       "pm_uptime": ` + strconv.FormatInt(started, 10) + `,
       "restart_time": 3,
       "exec_mode": "cluster_mode",
+      "exec_interpreter": "/home/app/.bun/bin/bun",
       "pm_cwd": "/srv/api",
       "pm_exec_path": "/srv/api/server.js",
       "args": ["--port", "3000"],
@@ -61,6 +62,9 @@ JSON_END
 	}
 	if api.Mode != "cluster" || api.Args != "--port 3000" || api.Cwd != "/srv/api" {
 		t.Fatalf("api details = %+v", api)
+	}
+	if api.Interpreter != "bun" {
+		t.Fatalf("api interpreter = %q", api.Interpreter)
 	}
 	if api.Uptime == "—" || api.Memory != "50.0 MiB" || api.Restarts != 3 {
 		t.Fatalf("api stats = %+v", api)
@@ -113,6 +117,69 @@ func TestBuildPm2ActionScripts(t *testing.T) {
 	}
 	if _, _, err := buildPm2ActionScript(Pm2ActionInput{Action: "start-new", Script: "app.js", Cwd: "../etc"}); err == nil {
 		t.Fatal("expected invalid cwd error")
+	}
+}
+
+func TestBuildPm2StartRunners(t *testing.T) {
+	bunScript, _, err := buildPm2ActionScript(Pm2ActionInput{
+		Action: "start-new",
+		Runner: "bun",
+		Name:   "api",
+		Script: "/srv/api/index.ts",
+		Args:   "--port 3000",
+	})
+	if err != nil {
+		t.Fatalf("bun start: %v", err)
+	}
+	for _, want := range []string{"BUN=", `"$PM2" start '/srv/api/index.ts'`, `--name 'api'`, `--interpreter "$BUN"`, `-- '--port' '3000'`} {
+		if !strings.Contains(bunScript, want) {
+			t.Fatalf("bun script missing %q: %s", want, bunScript)
+		}
+	}
+
+	npmScript, message, err := buildPm2ActionScript(Pm2ActionInput{
+		Action: "start-new",
+		Runner: "npm",
+		Name:   "web",
+		Script: "start",
+		Cwd:    "/srv/web",
+		Args:   "--port 3000",
+	})
+	if err != nil {
+		t.Fatalf("npm start: %v", err)
+	}
+	if message != "web started" {
+		t.Fatalf("message = %q", message)
+	}
+	for _, want := range []string{`cd '/srv/web'`, `"$PM2" start npm --name 'web' -- run 'start'`, `-- '--port' '3000'`} {
+		if !strings.Contains(npmScript, want) {
+			t.Fatalf("npm script missing %q: %s", want, npmScript)
+		}
+	}
+	if _, _, err := buildPm2ActionScript(Pm2ActionInput{Action: "start-new", Runner: "npm", Script: "start"}); err == nil {
+		t.Fatal("expected cwd error for npm script")
+	}
+
+	bunRun, _, err := buildPm2ActionScript(Pm2ActionInput{
+		Action: "start-new",
+		Runner: "bun-script",
+		Name:   "web",
+		Script: "dev",
+		Cwd:    "/srv/web",
+	})
+	if err != nil {
+		t.Fatalf("bun-script start: %v", err)
+	}
+	for _, want := range []string{`export PATH="$(dirname "$BUN"):$PATH"`, `"$PM2" start bun --name 'web' -- run 'dev'`} {
+		if !strings.Contains(bunRun, want) {
+			t.Fatalf("bun-script missing %q: %s", want, bunRun)
+		}
+	}
+	if _, _, err := buildPm2ActionScript(Pm2ActionInput{Action: "start-new", Runner: "bun", Script: "app.ts", Args: "x; rm"}); err == nil {
+		t.Fatal("expected invalid argument error")
+	}
+	if _, _, err := buildPm2ActionScript(Pm2ActionInput{Action: "start-new", Runner: "deno", Script: "app.ts"}); err == nil {
+		t.Fatal("expected unknown runner error")
 	}
 }
 

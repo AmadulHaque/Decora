@@ -396,32 +396,36 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                 const certExpiring = certDays > 0 && certDays <= 30;
                 return (
                   <article className="ws-site-card" key={site.configPath + site.name}>
-                    <div className="ws-site-head">
-                      <span className={`ws-site-icon ${site.kind}`}>
-                        <Icon name={kindIcon(site.kind)} size={16} />
-                      </span>
-                      <div className="ws-site-titles">
-                        <div className="ws-site-domain-row">
-                          <span className="ws-site-domain" title={siteTitle(site)}>
-                            {siteTitle(site)}
-                          </span>
-                          {site.default && <span className="ws-chip accent">Default</span>}
-                          {site.enabled ? (
-                            <span className="ws-chip ok">Enabled</span>
-                          ) : (
-                            <span className="ws-chip off">Disabled</span>
-                          )}
-                        </div>
-                        <div className="ws-site-badges">
-                          <span className="ws-chip">{kindLabel(site.kind)}</span>
-                          {site.https && (
-                            <span className="ws-chip ok">
-                              <Icon name="lock" size={11} /> HTTPS
+                    <div className="ws-site-card-top">
+                      <div className="ws-site-identity">
+                        <span className={`ws-site-icon ${site.kind}`}>
+                          <Icon name={kindIcon(site.kind)} size={17} />
+                        </span>
+                        <div className="ws-site-identity-text">
+                          <div className="ws-site-domain-row">
+                            <span className="ws-site-domain" title={siteTitle(site)}>
+                              {siteTitle(site)}
                             </span>
-                          )}
-                          {site.serverIp && (
-                            <span className="ws-chip mono">{site.serverIp}</span>
-                          )}
+                            {site.default && <span className="ws-chip accent">Default</span>}
+                            {site.enabled ? (
+                              <span className="ws-chip ok">Enabled</span>
+                            ) : (
+                              <span className="ws-chip off">Disabled</span>
+                            )}
+                          </div>
+                          <div className="ws-site-badges">
+                            <span className={`ws-chip ws-kind-chip ${site.kind}`}>
+                              <Icon name={kindIcon(site.kind)} size={11} /> {kindLabel(site.kind)}
+                            </span>
+                            {site.https && (
+                              <span className="ws-chip ok">
+                                <Icon name="lock" size={11} /> HTTPS
+                              </span>
+                            )}
+                            {site.domains.length > 1 && (
+                              <span className="ws-chip">{site.domains.length} domains</span>
+                            )}
+                          </div>
                         </div>
                       </div>
                       <div className="ws-site-actions">
@@ -458,7 +462,7 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                     </div>
 
                     <div className="ws-site-facts">
-                      {site.domains.length > 0 && (
+                      {site.domains.length > 1 && (
                         <div className="ws-site-fact">
                           <span className="ws-site-fact-label">Domains</span>
                           <div className="ws-site-fact-value">
@@ -486,7 +490,10 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                         <div className="ws-site-fact">
                           <span className="ws-site-fact-label">Certificate</span>
                           <div className="ws-site-fact-value">
-                            <strong className="mono">
+                            <strong
+                              className="mono ws-site-cert-subject"
+                              title={site.certificate.subject || site.certificate.path}
+                            >
                               {site.certificate.subject || site.certificate.path}
                             </strong>
                             {site.certificate.expires && (
@@ -503,25 +510,31 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                     </div>
 
                     <div className="ws-site-foot">
-                      <span className="ws-site-config mono" title={site.configPath}>
-                        {site.configPath}
-                      </span>
-                      {site.lines && <span className="ws-site-lines">lines {site.lines}</span>}
-                      <div className="ws-grow" />
-                      <button
-                        type="button"
-                        className="ws-link-button"
-                        onClick={() => setLogs({ name: "nginx", kind: "access", label: "Nginx" })}
-                      >
-                        <Icon name="file" size={12} /> Access log
-                      </button>
-                      <button
-                        type="button"
-                        className="ws-link-button"
-                        onClick={() => setLogs({ name: "nginx", kind: "error", label: "Nginx" })}
-                      >
-                        <Icon name="file" size={12} /> Error log
-                      </button>
+                      <div className="ws-site-config-row">
+                        <Icon name="file" size={12} />
+                        <span className="ws-site-config mono" title={site.configPath}>
+                          {site.configPath}
+                        </span>
+                        {site.lines && (
+                          <span className="ws-site-lines">· lines {site.lines}</span>
+                        )}
+                      </div>
+                      <div className="ws-site-foot-links">
+                        <button
+                          type="button"
+                          className="ws-link-button"
+                          onClick={() => setLogs({ name: "nginx", kind: "access", label: "Nginx" })}
+                        >
+                          <Icon name="file" size={12} /> Access log
+                        </button>
+                        <button
+                          type="button"
+                          className="ws-link-button"
+                          onClick={() => setLogs({ name: "nginx", kind: "error", label: "Nginx" })}
+                        >
+                          <Icon name="file" size={12} /> Error log
+                        </button>
+                      </div>
                     </div>
                   </article>
                 );

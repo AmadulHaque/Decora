@@ -9,8 +9,18 @@ import ConfirmDialog from "../../components/ConfirmDialog";
 
 const EMPTY_PROCESSES: Pm2Process[] = [];
 const SAFE_NAME = /^[A-Za-z0-9_.@/:][A-Za-z0-9_.@/:_-]{0,79}$/;
+const SAFE_SCRIPT = /^[A-Za-z0-9_.:@-]{1,80}$/;
 const SAFE_ARG = /^[A-Za-z0-9_./:@%+=,-]+$/;
 const SAFE_CWD = /^\/[A-Za-z0-9._/-]*$/;
+
+type Pm2Runner = "node" | "bun" | "npm" | "bun-script";
+
+const RUNNER_OPTIONS: { id: Pm2Runner; label: string; hint: string; icon: string }[] = [
+  { id: "node", label: "Node.js", hint: "Run a JS entry file with Node", icon: "code" },
+  { id: "bun", label: "Bun file", hint: "Run a JS/TS entry file with Bun", icon: "bolt" },
+  { id: "npm", label: "npm script", hint: "Run a package.json script with npm", icon: "package" },
+  { id: "bun-script", label: "Bun script", hint: "Run a package.json script with Bun", icon: "package" },
+];
 
 function stateTone(status: string): string {
   switch (status) {
@@ -67,6 +77,7 @@ export default function ServerPm2(props: {
         process.script,
         process.cwd,
         process.args,
+        process.interpreter,
         String(process.id),
         String(process.pid),
       ]
@@ -273,6 +284,7 @@ export default function ServerPm2(props: {
                 <div className="pm2-meta">
                   #{process.id}
                   {process.mode ? ` · ${process.mode}` : ""}
+                  {process.interpreter ? ` · ${process.interpreter}` : ""}
                   {process.pid ? ` · pid ${process.pid}` : ""}
                 </div>
               </td>
@@ -516,11 +528,24 @@ function StartProcessModal(props: {
   onClose: () => void;
   onSubmit: (input: Pm2ActionInput) => Promise<boolean>;
 }) {
+  const [runner, setRunner] = useState<Pm2Runner>("node");
   const [name, setName] = useState("");
   const [script, setScript] = useState("");
   const [args, setArgs] = useState("");
   const [cwd, setCwd] = useState("");
   const [error, setError] = useState("");
+
+  const packageScript = runner === "npm" || runner === "bun-script";
+  const scriptPlaceholder = packageScript
+    ? "start"
+    : runner === "bun"
+      ? "/var/www/app/index.ts"
+      : "/var/www/app/server.js";
+  const scriptHint = packageScript
+    ? "Script name from package.json, for example start, dev or serve."
+    : runner === "bun"
+      ? "JS or TS entry file. Bun runs TypeScript directly."
+      : "Path to the JavaScript entry file.";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -529,15 +554,28 @@ function StartProcessModal(props: {
     const trimmedScript = script.trim();
     const trimmedCwd = cwd.trim();
     if (!trimmedScript) {
-      setError("Enter the script or command to start.");
+      setError(
+        packageScript
+          ? "Enter the package.json script name."
+          : "Enter the script file to start.",
+      );
       return;
     }
-    if (trimmedScript.startsWith("-") || /[\r\n]/.test(trimmedScript)) {
-      setError("Enter a valid script path or command.");
+    if (packageScript) {
+      if (!SAFE_SCRIPT.test(trimmedScript)) {
+        setError("Enter a valid script name, for example start or dev.");
+        return;
+      }
+    } else if (trimmedScript.startsWith("-") || /[\r\n]/.test(trimmedScript)) {
+      setError("Enter a valid script path.");
       return;
     }
     if (trimmedName && !SAFE_NAME.test(trimmedName)) {
       setError("Name may only use letters, numbers, dots, dashes, underscores, @ and /.");
+      return;
+    }
+    if (packageScript && !trimmedCwd) {
+      setError("Enter the folder that contains package.json.");
       return;
     }
     if (trimmedCwd && (!SAFE_CWD.test(trimmedCwd) || trimmedCwd.includes(".."))) {
@@ -552,6 +590,7 @@ function StartProcessModal(props: {
     }
     await props.onSubmit({
       action: "start-new",
+      runner,
       name: trimmedName,
       script: trimmedScript,
       args: args.trim(),
@@ -578,7 +617,11 @@ function StartProcessModal(props: {
             type="submit"
             form="pm2-start-form"
             className="btn primary"
-            disabled={props.busy || !script.trim()}
+            disabled={
+              props.busy ||
+              !script.trim() ||
+              (packageScript && !cwd.trim())
+            }
           >
             {props.busy && <Spinner size={13} />} Start process
           </button>
@@ -586,19 +629,34 @@ function StartProcessModal(props: {
       }
     >
       <form id="pm2-start-form" className="form-grid" onSubmit={(event) => void submit(event)}>
+        <div className="field">
+          <span>How to run it</span>
+          <div className="ws-kind-grid ws-runner-grid">
+            {RUNNER_OPTIONS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                className={`ws-kind-option ${runner === option.id ? "active" : ""}`}
+                onClick={() => setRunner(option.id)}
+              >
+                <Icon name={option.icon} size={16} />
+                <strong>{option.label}</strong>
+                <span>{option.hint}</span>
+              </button>
+            ))}
+          </div>
+        </div>
         <label className="field">
-          <span>Script or command</span>
+          <span>{packageScript ? "Package script" : "Script file"}</span>
           <input
             autoFocus
             className="text-input mono"
             value={script}
-            placeholder="/var/www/app/server.js"
+            placeholder={scriptPlaceholder}
             spellCheck={false}
             onChange={(event) => setScript(event.target.value)}
           />
-          <small className="form-note">
-            Path to a Node.js script, or a command such as npm with args like run start.
-          </small>
+          <small className="form-note">{scriptHint}</small>
         </label>
         <div className="form-row">
           <label className="field">
@@ -612,7 +670,7 @@ function StartProcessModal(props: {
             />
           </label>
           <label className="field">
-            <span>Working directory (optional)</span>
+            <span>{packageScript ? "Project folder" : "Working directory (optional)"}</span>
             <input
               className="text-input mono"
               value={cwd}
@@ -632,10 +690,16 @@ function StartProcessModal(props: {
             onChange={(event) => setArgs(event.target.value)}
           />
           <small className="form-note">
-            Space-separated arguments passed to the script. Quotes and shell operators are not
-            supported.
+            {packageScript
+              ? "Space-separated arguments forwarded to the script after --. Quotes and shell operators are not supported."
+              : "Space-separated arguments passed to the script. Quotes and shell operators are not supported."}
           </small>
         </label>
+        {(runner === "bun" || runner === "bun-script") && (
+          <div className="form-note">
+            Bun must be installed on the server, for example in <span className="mono">~/.bun/bin/bun</span>.
+          </div>
+        )}
         {error && <div className="form-error">{error}</div>}
       </form>
     </Modal>
