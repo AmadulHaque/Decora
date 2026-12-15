@@ -491,6 +491,13 @@ export interface ImportSshPublicKeyInput {
   comment?: string;
 }
 
+export interface LocalSshKey {
+  name: string;
+  path: string;
+  type: string;
+  kind: "private" | "public" | string;
+}
+
 export interface SshKeyTarget {
   serverId: string;
   remoteUser: string;
