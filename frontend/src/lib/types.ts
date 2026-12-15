@@ -133,6 +133,48 @@ export interface Dashboard {
   expenseByCategory: Record<string, number>;
 }
 
+export type DashboardPeriod = "today" | "month" | "all";
+
+export interface FinanceDashboardInput {
+  period: DashboardPeriod;
+  month?: string;
+}
+
+export interface AccountOverview {
+  id: string;
+  name: string;
+  type: string;
+  balance: number;
+  income: number;
+  expense: number;
+}
+
+export interface PeriodDashboard {
+  period: DashboardPeriod;
+  label: string;
+  from?: string;
+  to?: string;
+  income: number;
+  expense: number;
+  savings: number;
+  totalBalance: number;
+  accountCount: number;
+  accounts: AccountOverview[];
+  expenseByCategory: Record<string, number>;
+  receivable: number;
+  payable: number;
+  overdueCount: number;
+}
+
+export interface TransactionPreset {
+  nonce: number;
+  from?: string;
+  to?: string;
+  accountId?: string;
+  categoryId?: string;
+  kind?: TransactionKind;
+}
+
 export interface CashFlowPoint {
   month: string;
   label: string;
@@ -352,8 +394,7 @@ export type FinanceRoute =
   | "budgets"
   | "bills"
   | "goals"
-  | "reports"
-  | "tasks";
+  | "reports";
 
 /* ---------------- Servers ---------------- */
 
@@ -382,6 +423,7 @@ export interface ServerRecord {
   username: string;
   authType: ServerAuthType;
   keyPath?: string;
+  sshKeyId?: string;
   useAgent: boolean;
   groupName?: string;
   sortOrder: number;
@@ -399,9 +441,69 @@ export interface ServerInput {
   authType: ServerAuthType;
   password?: string;
   keyPath?: string;
+  sshKeyId?: string;
   keyPassphrase?: string;
   useAgent?: boolean;
   groupName?: string;
+}
+
+export interface SshKeyInstall {
+  id: string;
+  keyId: string;
+  serverId: string;
+  serverName?: string;
+  remoteUser: string;
+  installedAt: string;
+  lastVerifiedAt?: string;
+}
+
+export interface SshKeyInfo {
+  id: string;
+  name: string;
+  type: string;
+  fingerprint: string;
+  publicKey: string;
+  comment?: string;
+  hasPrivate: boolean;
+  passphraseProtected: boolean;
+  createdAt: string;
+  lastUsedAt?: string;
+  installs: SshKeyInstall[];
+}
+
+export interface CreateSshKeyInput {
+  name: string;
+  type: string;
+  comment?: string;
+  passphrase?: string;
+}
+
+export interface ImportSshKeyInput {
+  name: string;
+  privateKey: string;
+  passphrase?: string;
+  comment?: string;
+}
+
+export interface ImportSshPublicKeyInput {
+  name: string;
+  publicKey: string;
+  comment?: string;
+}
+
+export interface SshKeyTarget {
+  serverId: string;
+  remoteUser: string;
+}
+
+export interface SshKeyInstallResult {
+  serverId: string;
+  serverName?: string;
+  remoteUser: string;
+  installed: boolean;
+  removed: boolean;
+  verified: boolean;
+  error?: string;
 }
 
 export interface DiskInfo {

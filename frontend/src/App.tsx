@@ -10,6 +10,7 @@ import type {
   ShellTab,
   Transaction,
   TransactionKind,
+  TransactionPreset,
 } from "./lib/types";
 import {
   applyTheme,
@@ -57,6 +58,7 @@ export default function App() {
   const [activeId, setActiveId] = useState("home");
   const [financeRoute, setFinanceRoute] = useState<FinanceRoute>("dashboard");
   const [accountFilter, setAccountFilter] = useState<string | undefined>();
+  const [transactionPreset, setTransactionPreset] = useState<TransactionPreset | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [txKind, setTxKind] = useState<TransactionKind | null>(null);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
@@ -221,6 +223,7 @@ export default function App() {
     setActiveId("home");
     setFinanceRoute("dashboard");
     setAccountFilter(undefined);
+    setTransactionPreset(null);
     setTxKind(null);
     setEditingTx(null);
     setSettingsOpen(false);
@@ -332,6 +335,15 @@ export default function App() {
     [openFinance],
   );
 
+  const openTransactions = useCallback(
+    (preset: Omit<TransactionPreset, "nonce">) => {
+      setTransactionPreset({ ...preset, nonce: Date.now() });
+      setAccountFilter(preset.accountId);
+      openFinance("transactions");
+    },
+    [openFinance],
+  );
+
   const focusHome = useCallback(() => {
     const normalized = normalizeTabs(tabs);
     const home = normalized.find((tab) => tab.kind === "home") ?? HOME_TAB;
@@ -401,7 +413,6 @@ export default function App() {
         newTabItems={newTabItems}
         onSettings={() => openSettings("general")}
         onUpdates={() => openSettings("updates")}
-        onUpgrade={() => openSettings("services")}
         sidebarCollapsed={sidebarCollapsed}
         onToggleSidebar={() => setSidebarCollapsed((value) => !value)}
       />
@@ -434,8 +445,11 @@ export default function App() {
             onRoute={setFinanceRoute}
             refreshKey={refreshKey}
             accountId={accountFilter}
+            transactionPreset={transactionPreset}
+            onTransactionPresetConsumed={() => setTransactionPreset(null)}
             onClearAccount={() => setAccountFilter(undefined)}
             onOpenAccount={openAccount}
+            onOpenTransactions={openTransactions}
             onNewTransaction={(kind) => openNewTransaction(kind)}
             onEditTransaction={openEditTransaction}
             onChanged={bump}
