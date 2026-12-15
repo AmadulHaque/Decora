@@ -10747,6 +10747,33 @@ body {
 }
 /* ---------------- Task A additions ---------------- */
 
+.pm2-uninstall-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: var(--fs-sm);
+}
+
+.pm2-uninstall-summary > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.pm2-uninstall-summary span {
+  color: var(--text-faint);
+}
+
+.pm2-uninstall-summary strong {
+  text-align: right;
+  font-weight: 600;
+}
+
 .pm2-install-choices {
   display: flex;
   flex-wrap: wrap;

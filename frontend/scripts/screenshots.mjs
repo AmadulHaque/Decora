@@ -1721,10 +1721,11 @@ function mockBackend({ theme, brandName }) {
     DeleteWebServerSite: async (serverId, name) => ({ output: "", message: `Site ${name} removed`, exitCode: 0 }),
     Pm2Status: async () =>
       window.__pm2Installed === false
-        ? { installed: false, version: "", saved: false, processes: [] }
+        ? { installed: false, version: "", runtime: "", saved: false, processes: [] }
         : ({
       installed: true,
       version: "5.4.2",
+      runtime: "bun",
       saved: true,
       processes: [
         {
@@ -1767,7 +1768,10 @@ function mockBackend({ theme, brandName }) {
         },
       ],
     }),
-    Pm2Action: async (serverId, input) => ({ output: "", message: `PM2 ${input.action} ok`, exitCode: 0 }),
+    Pm2Action: async (serverId, input) => {
+      if (input.action === "uninstall") window.__pm2Installed = false;
+      return { output: "", message: `PM2 ${input.action} ok`, exitCode: 0 };
+    },
     WebServerSitePreview: async (input) =>
       `server {\n    listen 80;\n    listen [::]:80;\n    server_name ${input.domain || "example.com"};\n\n    root ${input.folder || "/var/www/example.com"};\n    index index.html index.htm;\n\n    location / {\n        try_files $uri $uri/ =404;\n    }\n}\n`,
 
@@ -2625,6 +2629,15 @@ async function run(theme) {
       await page.locator(".pm2-table").scrollIntoViewIfNeeded();
       await page.waitForTimeout(200);
       await shot(page, `server-pm2-list-${theme}`);
+      await page.getByRole("button", { name: "Uninstall PM2", exact: true }).click();
+      await page.waitForSelector('[role="dialog"]');
+      const uninstallWarning = await page.locator(".confirm-warning").textContent();
+      if (!uninstallWarning || !uninstallWarning.includes("running PM2 process")) {
+        throw new Error(`expected running-process warning in uninstall dialog, got: ${uninstallWarning}`);
+      }
+      await shot(page, `server-pm2-uninstall-${theme}`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(250);
       await page.evaluate(() => {
         window.__pm2Installed = false;
       });
