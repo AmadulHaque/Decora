@@ -270,6 +270,41 @@ function mockBackend({ theme, brandName }) {
   ];
 
   const cloneKey = (key) => ({ ...key, installs: key.installs.map((install) => ({ ...install })) });
+  const remoteSshKeys = [
+    {
+      name: "id_ed25519",
+      path: "/home/deploy/.ssh/id_ed25519",
+      type: "ed25519",
+      kind: "private",
+      fingerprint: "SHA256:8fJ0m8m2vQ1kX9pQ3sT7uW2yZ5aB8cD1eF4gH7iJ0kL",
+      publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL8m2vQ1kX9pQ owner@laptop",
+      comment: "deploy@prod",
+      passphraseProtected: false,
+    },
+    {
+      name: "id_ed25519",
+      path: "/home/deploy/.ssh/id_ed25519.pub",
+      type: "ed25519",
+      kind: "public",
+      fingerprint: "SHA256:8fJ0m8m2vQ1kX9pQ3sT7uW2yZ5aB8cD1eF4gH7iJ0kL",
+      publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL8m2vQ1kX9pQ owner@laptop",
+      comment: "deploy@prod",
+      passphraseProtected: false,
+    },
+    {
+      name: "deploy_rsa",
+      path: "/home/deploy/.ssh/deploy_rsa",
+      type: "rsa",
+      kind: "private",
+      fingerprint: "SHA256:3cD1eF4gH7iJ0kL8fJ0m8m2vQ1kX9pQ3sT7uW2yZ5aB8cD",
+      publicKey: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQ deploy@backup",
+      comment: "deploy@backup",
+      passphraseProtected: true,
+    },
+  ];
+  let sshKeySources = [
+    { serverId: "srv-1", username: "deploy", folder: "/home/deploy/.ssh", updatedAt: now },
+  ];
   window.__clearSshKeys = () => {
     sshKeys = [];
   };
@@ -1193,6 +1228,34 @@ function mockBackend({ theme, brandName }) {
       }),
     PickSshKeyFile: async () =>
       "-----BEGIN OPENSSH PRIVATE KEY-----\nfile@laptop\n-----END OPENSSH PRIVATE KEY-----",
+    GetSshKeySources: async (serverId) =>
+      sshKeySources.filter((source) => source.serverId === serverId),
+    SaveSshKeySource: async (serverId, username, folder) => {
+      const existing = sshKeySources.find(
+        (source) => source.serverId === serverId && source.username === username,
+      );
+      if (existing) {
+        existing.folder = folder;
+        existing.updatedAt = now;
+        return { ...existing };
+      }
+      const saved = { serverId, username, folder, updatedAt: now };
+      sshKeySources.push(saved);
+      return { ...saved };
+    },
+    ListServerSshKeys: async (serverId, username, folder) =>
+      folder && folder.endsWith(".ssh") ? remoteSshKeys : [],
+    ReadServerSshKey: async (serverId, path) =>
+      path.endsWith(".pub")
+        ? "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL8m2vQ1kX9pQ owner@laptop"
+        : "-----BEGIN OPENSSH PRIVATE KEY-----\nserver@prod\n-----END OPENSSH PRIVATE KEY-----",
+    ListLocalSshKeys: async () => [
+      { name: "id_ed25519", path: "/Users/owner/.ssh/id_ed25519", type: "ed25519", kind: "private" },
+      { name: "id_ed25519", path: "/Users/owner/.ssh/id_ed25519.pub", type: "ed25519", kind: "public" },
+    ],
+    PickSshKeyFolder: async () => "/Users/owner/.ssh",
+    ReadLocalSshKey: async () =>
+      "-----BEGIN OPENSSH PRIVATE KEY-----\nlocal@laptop\n-----END OPENSSH PRIVATE KEY-----",
     ExportSshPublicKey: async () => "/tmp/daystack-key.pub",
     ServerOverview: async () => overview,
     ServerProbe: async () => ({
@@ -1682,7 +1745,10 @@ function mockBackend({ theme, brandName }) {
     AddWebServerSite: async (serverId, input) => ({ output: "", message: `Site ${input.domain} added`, exitCode: 0 }),
     UpdateWebServerSite: async (serverId, name, input) => ({ output: "", message: `Site ${input.domain} updated`, exitCode: 0 }),
     DeleteWebServerSite: async (serverId, name) => ({ output: "", message: `Site ${name} removed`, exitCode: 0 }),
-    Pm2Status: async () => ({
+    Pm2Status: async () =>
+      window.__pm2Installed === false
+        ? { installed: false, version: "", saved: false, processes: [] }
+        : ({
       installed: true,
       version: "5.4.2",
       saved: true,
@@ -2328,6 +2394,9 @@ async function run(theme) {
   await shot(page, `server-tab-${theme}`);
 
   const serverNav = page.locator(".service-sidebar");
+  if ((await serverNav.getByRole("button", { name: "PM2", exact: true }).count()) !== 0) {
+    throw new Error("PM2 should be managed inside Web server, not the sidebar");
+  }
   const terminalState = () =>
     page.evaluate(() => {
       const sessions = [...window.__terminalSessions.values()];
@@ -2342,6 +2411,12 @@ async function run(theme) {
   await serverNav.getByRole("button", { name: "SSH keys" }).click();
   await page.waitForTimeout(350);
   await shot(page, `ssh-keys-list-${theme}`);
+  await page.locator(".key-server-panel").scrollIntoViewIfNeeded();
+  await page.waitForTimeout(250);
+  await shot(page, `ssh-keys-server-source-${theme}`);
+  await page.locator(".svc-page").evaluate((el) => {
+    el.scrollTop = 0;
+  });
   if ((await page.getByText("Laptop deploy").count()) === 0) {
     throw new Error("SSH key list did not render");
   }
@@ -2593,7 +2668,6 @@ async function run(theme) {
     ["Web server", "web"],
     ["Databases", "databases"],
     ["Runtimes", "runtimes"],
-    ["PM2", "pm2"],
     ["Cron jobs", "cron"],
     ["Processes", "processes"],
     ["Users", "users"],
@@ -2603,6 +2677,9 @@ async function run(theme) {
     await page.waitForTimeout(300);
     await shot(page, `server-${slug}-${theme}`);
     if (label === "Web server") {
+      await page.locator(".ws-server-grid").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await shot(page, `server-web-services-${theme}`);
       await page.getByRole("button", { name: "Add site" }).click();
       await page.waitForSelector('[role="dialog"]');
       await page.getByRole("button", { name: /Show the configuration/ }).click();
@@ -2610,6 +2687,28 @@ async function run(theme) {
       await shot(page, `server-web-add-site-${theme}`);
       await page.getByRole("button", { name: "Cancel" }).click();
       await page.waitForTimeout(200);
+      await page.locator(".ws-pm2-panel").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(250);
+      await shot(page, `server-web-pm2-${theme}`);
+      await page.evaluate(() => {
+        window.__pm2Installed = false;
+      });
+      await page
+        .locator(".toolbar")
+        .getByRole("button", { name: "Refresh and test connection" })
+        .click();
+      await page.waitForTimeout(450);
+      await page.locator(".ws-pm2-panel").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await shot(page, `server-web-pm2-install-${theme}`);
+      await page.evaluate(() => {
+        window.__pm2Installed = true;
+      });
+      await page
+        .locator(".toolbar")
+        .getByRole("button", { name: "Refresh and test connection" })
+        .click();
+      await page.waitForTimeout(300);
     }
     if (label === "Databases") {
       await page.getByRole("button", { name: /Database \+ user/ }).click();
