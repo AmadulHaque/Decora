@@ -157,3 +157,35 @@ func TestNormalizeAddSiteInput(t *testing.T) {
 		t.Fatal("expected traversal rejection")
 	}
 }
+
+func TestBuildUpdateWebServerSiteScript(t *testing.T) {
+	script, message, err := buildUpdateWebServerSiteScript("example.com", WebServerAddSiteInput{
+		Domain: "www.example.com",
+		Kind:   "proxy",
+		Target: "127.0.0.1:3000",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if message != "Site www.example.com updated" {
+		t.Fatalf("message = %q", message)
+	}
+	for _, want := range []string{
+		"BACKUP=/tmp/daystack-site-backup-$$",
+		"was_enabled=1",
+		"server_name www.example.com;",
+		"proxy_pass http://127.0.0.1:3000;",
+		"nginx -t",
+		"cp \"$BACKUP\"",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("update script missing %q:\n%s", want, script)
+		}
+	}
+	if _, _, err := buildUpdateWebServerSiteScript("../etc", WebServerAddSiteInput{Domain: "example.com", Kind: "static"}); err == nil {
+		t.Fatal("expected invalid site name error")
+	}
+	if _, _, err := buildUpdateWebServerSiteScript("example.com", WebServerAddSiteInput{Domain: "bad domain", Kind: "static"}); err == nil {
+		t.Fatal("expected invalid domain error")
+	}
+}

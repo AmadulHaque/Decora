@@ -635,6 +635,10 @@ func (a *App) AddWebServerSite(serverID string, in remote.WebServerAddSiteInput)
 	return a.remote.AddWebServerSite(context.Background(), serverID, in)
 }
 
+func (a *App) UpdateWebServerSite(serverID, name string, in remote.WebServerAddSiteInput) (remote.WebServerActionResult, error) {
+	return a.remote.UpdateWebServerSite(context.Background(), serverID, name, in)
+}
+
 func (a *App) DeleteWebServerSite(serverID, name string) (remote.WebServerActionResult, error) {
 	return a.remote.DeleteWebServerSite(context.Background(), serverID, name)
 }

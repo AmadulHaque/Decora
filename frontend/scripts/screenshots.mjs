@@ -1654,7 +1654,52 @@ function mockBackend({ theme, brandName }) {
     WebServerLogs: async () =>
       "2026/12/12 09:14:02 [error] 904#904: *182 upstream timed out (110: Connection timed out) while reading response header\n2026/12/12 09:15:44 [warn] 904#904: *183 an upstream response is buffered to a temporary file",
     AddWebServerSite: async (serverId, input) => ({ output: "", message: `Site ${input.domain} added`, exitCode: 0 }),
+    UpdateWebServerSite: async (serverId, name, input) => ({ output: "", message: `Site ${input.domain} updated`, exitCode: 0 }),
     DeleteWebServerSite: async (serverId, name) => ({ output: "", message: `Site ${name} removed`, exitCode: 0 }),
+    Pm2Status: async () => ({
+      installed: true,
+      version: "5.4.2",
+      saved: true,
+      processes: [
+        {
+          id: 0,
+          name: "api",
+          pid: 4321,
+          status: "online",
+          cpu: 12.4,
+          memory: "142.0 MiB",
+          memoryBytes: 148897792,
+          uptime: "6d 4h",
+          restarts: 2,
+          unstableRestarts: 0,
+          mode: "cluster",
+          script: "/var/www/api/server.js",
+          cwd: "/var/www/api",
+          args: "",
+          namespace: "default",
+          watch: false,
+        },
+        {
+          id: 1,
+          name: "worker",
+          pid: 4388,
+          status: "online",
+          cpu: 1.2,
+          memory: "58.4 MiB",
+          memoryBytes: 61236838,
+          uptime: "2d 11h",
+          restarts: 0,
+          unstableRestarts: 0,
+          mode: "fork",
+          script: "/var/www/worker/index.js",
+          cwd: "/var/www/worker",
+          args: "",
+          namespace: "default",
+          watch: false,
+        },
+      ],
+    }),
+    Pm2Action: async (serverId, input) => ({ output: "", message: `PM2 ${input.action} ok`, exitCode: 0 }),
     WebServerSitePreview: async (input) =>
       `server {\n    listen 80;\n    listen [::]:80;\n    server_name ${input.domain || "example.com"};\n\n    root ${input.folder || "/var/www/example.com"};\n    index index.html index.htm;\n\n    location / {\n        try_files $uri $uri/ =404;\n    }\n}\n`,
 
@@ -2191,8 +2236,7 @@ async function run(theme) {
   await page.keyboard.press("Escape");
 
   const homeTab = async () => {
-    await page.getByRole("button", { name: "All services" }).click();
-    await page.getByRole("menuitem", { name: "Home", exact: true }).click();
+    await page.locator(".topbar-grid").click();
     await page.waitForTimeout(150);
   };
 
@@ -2482,6 +2526,7 @@ async function run(theme) {
     ["Web server", "web"],
     ["Databases", "databases"],
     ["Runtimes", "runtimes"],
+    ["PM2", "pm2"],
     ["Cron jobs", "cron"],
     ["Processes", "processes"],
     ["Users", "users"],

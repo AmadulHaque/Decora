@@ -411,6 +411,7 @@ export default function App() {
         onSelect={setActiveId}
         onClose={closeTab}
         newTabItems={newTabItems}
+        onHome={focusHome}
         onSettings={() => openSettings("general")}
         onUpdates={() => openSettings("updates")}
         sidebarCollapsed={sidebarCollapsed}

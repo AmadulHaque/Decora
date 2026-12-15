@@ -331,6 +331,8 @@ export const api = {
     call<string>("WebServerLogs", serverId, name, kind),
   addWebServerSite: (serverId: string, input: WebServerAddSiteInput) =>
     call<WebServerActionResult>("AddWebServerSite", serverId, input),
+  updateWebServerSite: (serverId: string, name: string, input: WebServerAddSiteInput) =>
+    call<WebServerActionResult>("UpdateWebServerSite", serverId, name, input),
   deleteWebServerSite: (serverId: string, name: string) =>
     call<WebServerActionResult>("DeleteWebServerSite", serverId, name),
   webServerSitePreview: (input: WebServerAddSiteInput) =>

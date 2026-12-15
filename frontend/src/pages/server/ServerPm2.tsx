@@ -26,7 +26,12 @@ function stateTone(status: string): string {
   }
 }
 
-export default function ServerPm2(props: { serverId: string; reloadKey?: number }) {
+export default function ServerPm2(props: {
+  serverId: string;
+  reloadKey?: number;
+  embedded?: boolean;
+}) {
+  const embedded = Boolean(props.embedded);
   const query = useCachedQuery<Pm2Status>(
     `server:${props.serverId}:pm2`,
     () => api.pm2Status(props.serverId),
@@ -106,7 +111,39 @@ export default function ServerPm2(props: { serverId: string; reloadKey?: number 
     }
   }
 
+  const installButton = (
+    <button
+      type="button"
+      className="btn primary"
+      disabled={busy === "install"}
+      onClick={() => void act("install", { action: "install" })}
+    >
+      {busy === "install" ? <Spinner size={13} /> : <Icon name="download" size={14} />} Install
+      PM2
+    </button>
+  );
+
   if (loading && !status) {
+    if (embedded) {
+      return (
+        <section className="ws-pm2-panel">
+          <div className="ws-pm2-head">
+            <div className="ws-pm2-heading">
+              <span className="ws-pm2-icon">
+                <Icon name="bolt" size={15} />
+              </span>
+              <div>
+                <div className="ws-pm2-title">PM2</div>
+                <div className="ws-pm2-sub">Node.js process manager</div>
+              </div>
+            </div>
+          </div>
+          <div className="ws-pm2-loading">
+            <Spinner size={16} /> Reading PM2…
+          </div>
+        </section>
+      );
+    }
     return (
       <div className="svc-page">
         <div className="ws-loading">
@@ -117,236 +154,234 @@ export default function ServerPm2(props: { serverId: string; reloadKey?: number 
   }
 
   if (!status?.installed) {
+    const empty = (
+      <EmptyState
+        mark={<Icon name="bolt" size={20} />}
+        title="PM2 is not installed"
+        hint="PM2 keeps Node.js apps running in the background with automatic restarts and logs. Install it globally with npm to manage processes here. Node.js is available under Runtimes."
+        action={installButton}
+      />
+    );
+    if (embedded) {
+      return (
+        <section className="ws-pm2-panel">
+          <div className="ws-pm2-head">
+            <div className="ws-pm2-heading">
+              <span className="ws-pm2-icon">
+                <Icon name="bolt" size={15} />
+              </span>
+              <div>
+                <div className="ws-pm2-title">PM2</div>
+                <div className="ws-pm2-sub">Node.js process manager</div>
+              </div>
+            </div>
+          </div>
+          {query.error && <div className="form-error ws-pm2-error">{query.error}</div>}
+          <div className="ws-pm2-empty">{empty}</div>
+        </section>
+      );
+    }
     return (
       <div className="svc-page">
         {query.error && <div className="form-error">{query.error}</div>}
-        <div className="svc-card svc-empty-large">
-          <EmptyState
-            mark={<Icon name="bolt" size={20} />}
-            title="PM2 is not installed"
-            hint="PM2 keeps Node.js apps running in the background with automatic restarts and logs. Install it globally with npm to manage processes here. Node.js is available under Runtimes."
-            action={
-              <button
-                type="button"
-                className="btn primary"
-                disabled={busy === "install"}
-                onClick={() => void act("install", { action: "install" })}
-              >
-                {busy === "install" ? <Spinner size={13} /> : <Icon name="download" size={14} />}{" "}
-                Install PM2
-              </button>
-            }
-          />
-        </div>
+        <div className="svc-card svc-empty-large">{empty}</div>
       </div>
     );
   }
 
   const onlineCount = processes.filter((process) => process.status === "online").length;
   const erroredCount = processes.filter((process) => process.status === "errored").length;
+  const summary = `${onlineCount} online${
+    erroredCount > 0 ? ` · ${erroredCount} errored` : ""
+  } of ${processes.length}`;
 
-  return (
-    <div className="svc-page">
-      <div className="svc-subbar">
-        <div className="svc-card-title">
-          PM2 <span className="svc-tab-count">{processes.length}</span>
-          {status.version && <span className="ws-chip">v{status.version}</span>}
-          {status.saved && (
-            <span className="ws-chip ok" title="Process list saved for startup">
-              saved
-            </span>
-          )}
-        </div>
-        <div className="ws-grow" />
-        {loading && <Spinner size={14} />}
-        <button
-          type="button"
-          className="btn secondary small"
-          disabled={busy === "save"}
-          onClick={() => void act("save", { action: "save" })}
-        >
-          {busy === "save" ? <Spinner size={13} /> : <Icon name="save" size={13} />} Save list
+  const saveButton = (
+    <button
+      type="button"
+      className="btn secondary small"
+      disabled={busy === "save"}
+      onClick={() => void act("save", { action: "save" })}
+    >
+      {busy === "save" ? <Spinner size={13} /> : <Icon name="save" size={13} />} Save list
+    </button>
+  );
+
+  const startButton = (
+    <button type="button" className="btn primary small" onClick={() => setStartOpen(true)}>
+      <Icon name="plus" size={13} /> Start process
+    </button>
+  );
+
+  const filterInput = (
+    <div className="filter-search proc-filter">
+      <Icon name="search" size={13} />
+      <input
+        value={filter}
+        placeholder="Filter by name, script or status"
+        onChange={(event) => setFilter(event.target.value)}
+      />
+    </div>
+  );
+
+  const autoRefreshCheck = (
+    <label className="svc-check">
+      <input
+        type="checkbox"
+        checked={autoRefresh}
+        onChange={(event) => setAutoRefresh(event.target.checked)}
+      />
+      Auto refresh
+    </label>
+  );
+
+  const refreshButton = (
+    <button
+      type="button"
+      className="icon-button"
+      title="Refresh"
+      disabled={loading}
+      onClick={() => void query.revalidate()}
+    >
+      {loading ? <Spinner size={14} /> : <Icon name="refresh" size={15} />}
+    </button>
+  );
+
+  const table = (
+    <table className="data-table proc-table pm2-table">
+      <thead>
+        <tr>
+          <th>Process</th>
+          <th>Status</th>
+          <th className="proc-num">CPU</th>
+          <th className="proc-num">Memory</th>
+          <th className="proc-num">Restarts</th>
+          <th>Uptime</th>
+          <th>Script</th>
+          <th />
+        </tr>
+      </thead>
+      <tbody>
+        {visible.map((process) => {
+          const target = process.name || String(process.id);
+          const online = process.status === "online";
+          const toggle = online ? "stop" : "start";
+          const toggleKey = `${toggle}:${target}`;
+          return (
+            <tr key={`${process.name}:${process.id}`}>
+              <td>
+                <div className="pm2-name">{process.name || `process ${process.id}`}</div>
+                <div className="pm2-meta">
+                  #{process.id}
+                  {process.mode ? ` · ${process.mode}` : ""}
+                  {process.pid ? ` · pid ${process.pid}` : ""}
+                </div>
+              </td>
+              <td>
+                <span className="proc-state">
+                  <span className={`status-dot ${stateTone(process.status)}`} />
+                  {process.status}
+                </span>
+              </td>
+              <td className="proc-num">{online ? `${process.cpu.toFixed(1)}%` : "—"}</td>
+              <td className="proc-num">{online ? process.memory : "—"}</td>
+              <td className="proc-num">
+                <span className={process.unstableRestarts > 0 ? "pm2-restarts warn" : ""}>
+                  {process.restarts}
+                </span>
+              </td>
+              <td className="proc-mono text-faint">{process.uptime}</td>
+              <td className="pm2-script-cell">
+                <div className="pm2-script" title={process.script}>
+                  {process.script || "—"}
+                </div>
+                {(process.args || process.cwd) && (
+                  <div className="pm2-script-meta" title={process.args || process.cwd}>
+                    {process.args ? process.args : process.cwd}
+                  </div>
+                )}
+              </td>
+              <td>
+                <div className="proc-actions">
+                  <button
+                    type="button"
+                    className="icon-button small"
+                    title="Restart process"
+                    disabled={busy === `restart:${target}`}
+                    onClick={() =>
+                      void act(`restart:${target}`, { action: "restart", name: target })
+                    }
+                  >
+                    {busy === `restart:${target}` ? (
+                      <Spinner size={13} />
+                    ) : (
+                      <Icon name="refresh" size={14} />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button small"
+                    title={online ? "Stop process" : "Start process"}
+                    disabled={busy === toggleKey}
+                    onClick={() => void act(toggleKey, { action: toggle, name: target })}
+                  >
+                    {busy === toggleKey ? (
+                      <Spinner size={13} />
+                    ) : (
+                      <Icon name={online ? "power" : "play"} size={14} />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button small"
+                    title="View logs"
+                    disabled={busy === `logs:${target}`}
+                    onClick={() => void openLogs(process)}
+                  >
+                    {busy === `logs:${target}` ? (
+                      <Spinner size={13} />
+                    ) : (
+                      <Icon name="file" size={14} />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button small danger"
+                    title="Delete process"
+                    onClick={() => setDeleteTarget(process)}
+                  >
+                    <Icon name="trash" size={14} />
+                  </button>
+                </div>
+              </td>
+            </tr>
+          );
+        })}
+        {visible.length === 0 && (
+          <tr>
+            <td colSpan={8} className="table-empty">
+              No matching PM2 processes.
+            </td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  );
+
+  const emptyState = (
+    <EmptyState
+      mark={<Icon name="bolt" size={20} />}
+      title="No PM2 processes yet"
+      hint="Start a Node.js script or command with PM2 to keep it running and restart it automatically."
+      action={
+        <button type="button" className="btn primary" onClick={() => setStartOpen(true)}>
+          <Icon name="plus" size={13} /> Start a process
         </button>
-        <button
-          type="button"
-          className="btn primary small"
-          onClick={() => setStartOpen(true)}
-        >
-          <Icon name="plus" size={13} /> Start process
-        </button>
-      </div>
+      }
+    />
+  );
 
-      <div className="svc-rowbar">
-        <div className="filter-search proc-filter">
-          <Icon name="search" size={13} />
-          <input
-            value={filter}
-            placeholder="Filter by name, script or status"
-            onChange={(event) => setFilter(event.target.value)}
-          />
-        </div>
-        <div className="ws-grow" />
-        <span className="proc-summary">
-          {onlineCount} online
-          {erroredCount > 0 ? ` · ${erroredCount} errored` : ""} of {processes.length}
-        </span>
-        <label className="svc-check">
-          <input
-            type="checkbox"
-            checked={autoRefresh}
-            onChange={(event) => setAutoRefresh(event.target.checked)}
-          />
-          Auto refresh
-        </label>
-        <button
-          type="button"
-          className="icon-button"
-          title="Refresh"
-          disabled={loading}
-          onClick={() => void query.revalidate()}
-        >
-          {loading ? <Spinner size={14} /> : <Icon name="refresh" size={15} />}
-        </button>
-      </div>
-
-      {query.error && <div className="form-error">{query.error}</div>}
-
-      {processes.length === 0 ? (
-        <div className="svc-card svc-empty-large">
-          <EmptyState
-            mark={<Icon name="bolt" size={20} />}
-            title="No PM2 processes yet"
-            hint="Start a Node.js script or command with PM2 to keep it running and restart it automatically."
-            action={
-              <button type="button" className="btn primary" onClick={() => setStartOpen(true)}>
-                <Icon name="plus" size={13} /> Start a process
-              </button>
-            }
-          />
-        </div>
-      ) : (
-        <div className="svc-card proc-table-wrap">
-          <table className="data-table proc-table pm2-table">
-            <thead>
-              <tr>
-                <th>Process</th>
-                <th>Status</th>
-                <th className="proc-num">CPU</th>
-                <th className="proc-num">Memory</th>
-                <th className="proc-num">Restarts</th>
-                <th>Uptime</th>
-                <th>Script</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((process) => {
-                const target = process.name || String(process.id);
-                const online = process.status === "online";
-                const toggle = online ? "stop" : "start";
-                const toggleKey = `${toggle}:${target}`;
-                return (
-                  <tr key={`${process.name}:${process.id}`}>
-                    <td>
-                      <div className="pm2-name">{process.name || `process ${process.id}`}</div>
-                      <div className="pm2-meta">
-                        #{process.id}
-                        {process.mode ? ` · ${process.mode}` : ""}
-                        {process.pid ? ` · pid ${process.pid}` : ""}
-                      </div>
-                    </td>
-                    <td>
-                      <span className="proc-state">
-                        <span className={`status-dot ${stateTone(process.status)}`} />
-                        {process.status}
-                      </span>
-                    </td>
-                    <td className="proc-num">{online ? `${process.cpu.toFixed(1)}%` : "—"}</td>
-                    <td className="proc-num">{online ? process.memory : "—"}</td>
-                    <td className="proc-num">
-                      <span className={process.unstableRestarts > 0 ? "pm2-restarts warn" : ""}>
-                        {process.restarts}
-                      </span>
-                    </td>
-                    <td className="proc-mono text-faint">{process.uptime}</td>
-                    <td className="pm2-script-cell">
-                      <div className="pm2-script" title={process.script}>
-                        {process.script || "—"}
-                      </div>
-                      {(process.args || process.cwd) && (
-                        <div className="pm2-script-meta" title={process.args || process.cwd}>
-                          {process.args ? process.args : process.cwd}
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <div className="proc-actions">
-                        <button
-                          type="button"
-                          className="icon-button small"
-                          title="Restart process"
-                          disabled={busy === `restart:${target}`}
-                          onClick={() =>
-                            void act(`restart:${target}`, { action: "restart", name: target })
-                          }
-                        >
-                          {busy === `restart:${target}` ? (
-                            <Spinner size={13} />
-                          ) : (
-                            <Icon name="refresh" size={14} />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-button small"
-                          title={online ? "Stop process" : "Start process"}
-                          disabled={busy === toggleKey}
-                          onClick={() => void act(toggleKey, { action: toggle, name: target })}
-                        >
-                          {busy === toggleKey ? (
-                            <Spinner size={13} />
-                          ) : (
-                            <Icon name={online ? "power" : "play"} size={14} />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-button small"
-                          title="View logs"
-                          disabled={busy === `logs:${target}`}
-                          onClick={() => void openLogs(process)}
-                        >
-                          {busy === `logs:${target}` ? (
-                            <Spinner size={13} />
-                          ) : (
-                            <Icon name="file" size={14} />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-button small danger"
-                          title="Delete process"
-                          onClick={() => setDeleteTarget(process)}
-                        >
-                          <Icon name="trash" size={14} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-              {visible.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="table-empty">
-                    No matching PM2 processes.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-
+  const overlays = (
+    <>
       {startOpen && (
         <StartProcessModal
           busy={busy === "start-new"}
@@ -378,7 +413,9 @@ export default function ServerPm2(props: { serverId: string; reloadKey?: number 
       {deleteTarget && (
         <ConfirmDialog
           title={`Delete ${deleteTarget.name || `process ${deleteTarget.id}`}?`}
-          message={<p>PM2 will stop and remove this process from its list. Files on disk are not touched.</p>}
+          message={
+            <p>PM2 will stop and remove this process from its list. Files on disk are not touched.</p>
+          }
           confirmLabel="Delete process"
           danger
           onConfirm={async () => {
@@ -389,6 +426,87 @@ export default function ServerPm2(props: { serverId: string; reloadKey?: number 
           onClose={() => setDeleteTarget(null)}
         />
       )}
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <section className="ws-pm2-panel">
+        <div className="ws-pm2-head">
+          <div className="ws-pm2-heading">
+            <span className="ws-pm2-icon">
+              <Icon name="bolt" size={15} />
+            </span>
+            <div>
+              <div className="ws-pm2-title">
+                PM2 <span className="ws-count">{processes.length}</span>
+                {status.version && <span className="ws-chip">v{status.version}</span>}
+                {status.saved && (
+                  <span className="ws-chip ok" title="Process list saved for startup">
+                    saved
+                  </span>
+                )}
+              </div>
+              <div className="ws-pm2-sub">{summary} · Node.js process manager</div>
+            </div>
+          </div>
+          <div className="ws-grow" />
+          {loading && <Spinner size={14} />}
+          {saveButton}
+          {startButton}
+        </div>
+        <div className="ws-pm2-bar">
+          {filterInput}
+          <div className="ws-grow" />
+          {autoRefreshCheck}
+          {refreshButton}
+        </div>
+        {query.error && <div className="form-error ws-pm2-error">{query.error}</div>}
+        {processes.length === 0 ? (
+          <div className="ws-pm2-empty">{emptyState}</div>
+        ) : (
+          <div className="proc-table-wrap ws-pm2-table-wrap">{table}</div>
+        )}
+        {overlays}
+      </section>
+    );
+  }
+
+  return (
+    <div className="svc-page">
+      <div className="svc-subbar">
+        <div className="svc-card-title">
+          PM2 <span className="svc-tab-count">{processes.length}</span>
+          {status.version && <span className="ws-chip">v{status.version}</span>}
+          {status.saved && (
+            <span className="ws-chip ok" title="Process list saved for startup">
+              saved
+            </span>
+          )}
+        </div>
+        <div className="ws-grow" />
+        {loading && <Spinner size={14} />}
+        {saveButton}
+        {startButton}
+      </div>
+
+      <div className="svc-rowbar">
+        {filterInput}
+        <div className="ws-grow" />
+        <span className="proc-summary">{summary}</span>
+        {autoRefreshCheck}
+        {refreshButton}
+      </div>
+
+      {query.error && <div className="form-error">{query.error}</div>}
+
+      {processes.length === 0 ? (
+        <div className="svc-card svc-empty-large">{emptyState}</div>
+      ) : (
+        <div className="svc-card proc-table-wrap">{table}</div>
+      )}
+
+      {overlays}
     </div>
   );
 }
