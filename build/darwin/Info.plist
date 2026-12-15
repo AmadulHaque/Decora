@@ -61,5 +61,7 @@
           {{end}}
         </array>
         {{end}}
+        <key>NSMicrophoneUsageDescription</key>
+        <string>Daystack uses the microphone only while you record a voice command, and transcribes it locally on this Mac.</string>
     </dict>
 </plist>
