@@ -19,19 +19,18 @@
   gap: 2px;
   height: var(--topbar-height);
   flex: none;
-  padding: 0 8px;
+  padding: 0 6px;
   background: var(--topbar-bg);
   border-bottom: 1px solid var(--border);
   user-select: none;
   --wails-draggable: drag;
 }
 
-/* The native traffic lights sit in this inset when the macOS title bar is hidden.
-   They stay centered in the 52px native toolbar, so the bar keeps that height on
-   macOS while the controls inside stay compact. */
+/* With TitleBarHidden() the traffic lights sit at y=16 and x=16/39/62 in a
+   compact native titlebar, so the macOS bar matches that center exactly. */
 .topbar.is-macos {
-  height: 52px;
-  padding-left: 86px;
+  height: 32px;
+  padding-left: 76px;
 }
 
 .topbar button,
@@ -42,8 +41,8 @@
 .topbar-grid {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   flex: none;
   margin-right: 4px;
   padding: 0;
@@ -92,10 +91,10 @@
 .tab {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex: none;
-  height: 26px;
-  padding: 0 5px 0 8px;
+  height: 24px;
+  padding: 0 4px 0 7px;
   border: 1px solid transparent;
   border-radius: var(--radius);
   background: var(--tab-bg);
@@ -152,8 +151,8 @@
 .tab-new {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   flex: none;
   padding: 0;
   border: 0;
@@ -180,8 +179,8 @@
 .topbar-icon-button {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--radius);
@@ -209,8 +208,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 26px;
-  padding: 0 8px;
+  height: 24px;
+  padding: 0 7px;
   border-radius: var(--radius);
   font-size: var(--fs-xs);
   font-weight: 600;
