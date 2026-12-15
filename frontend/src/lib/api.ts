@@ -82,8 +82,6 @@ import type {
   SystemActionResult,
   UpdateUserInput,
   UsersStatus,
-  VoiceResult,
-  VoiceStatus,
   WebServerActionResult,
   WebServerAddSiteInput,
   WebServerStatus,
@@ -156,7 +154,6 @@ const WRITE_METHODS = new Set([
   "CreateNote",
   "UpdateNote",
   "DeleteNote",
-  "SetVoiceSetting",
   "CreateNoteIn",
   "MoveNote",
   "CreateNoteFolder",
@@ -272,14 +269,6 @@ export const api = {
   getSettings: () => call<SettingsMap>("GetSettings"),
   setSetting: (key: string, value: string) =>
     call<void>("SetSetting", key, value),
-
-  getVoiceStatus: () => call<VoiceStatus>("GetVoiceStatus"),
-  setVoiceSetting: (key: string, value: string) =>
-    call<void>("SetVoiceSetting", key, value),
-  transcribeVoice: (audioBase64: string, language: string) =>
-    call<VoiceResult>("TranscribeVoice", audioBase64, language),
-  pickVoiceFile: (kind: "cli" | "model") => call<string>("PickVoiceFile", kind),
-  revealVoiceFolder: () => call<void>("RevealVoiceFolder"),
 
   getServers: () => call<ServerRecord[]>("GetServers"),
   createServer: (input: ServerInput) => call<ServerRecord>("CreateServer", input),
