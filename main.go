@@ -44,9 +44,9 @@ func main() {
 		AssetServer:      &assetserver.Options{Assets: assets},
 		Mac: &mac.Options{
 			// Keep the native traffic lights but let the webview own the title
-			// bar area, so the tab strip is the top chrome. Edge/corner resizing
-			// and the green-button zoom/fullscreen behaviour are unchanged.
-			TitleBar:             mac.TitleBarHiddenInset(),
+			// bar area, so the tab strip is the top chrome. Hidden (without the
+			// extra NSToolbar) keeps the buttons in a compact 28px titlebar.
+			TitleBar:             mac.TitleBarHidden(),
 			WindowIsTranslucent:  false,
 			WebviewIsTransparent: false,
 			Preferences: &mac.Preferences{
