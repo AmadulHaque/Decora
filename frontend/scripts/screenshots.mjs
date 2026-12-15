@@ -2329,9 +2329,6 @@ async function run(theme) {
   await shot(page, `server-tab-${theme}`);
 
   const serverNav = page.locator(".service-sidebar");
-  if ((await serverNav.getByRole("button", { name: "PM2", exact: true }).count()) !== 0) {
-    throw new Error("PM2 should be managed inside Web server, not the sidebar");
-  }
   const terminalState = () =>
     page.evaluate(() => {
       const sessions = [...window.__terminalSessions.values()];
@@ -2603,6 +2600,7 @@ async function run(theme) {
     ["Web server", "web"],
     ["Databases", "databases"],
     ["Runtimes", "runtimes"],
+    ["PM2", "pm2"],
     ["Cron jobs", "cron"],
     ["Processes", "processes"],
     ["Users", "users"],
@@ -2612,9 +2610,9 @@ async function run(theme) {
     await page.waitForTimeout(300);
     await shot(page, `server-${slug}-${theme}`);
     if (label === "Web server") {
-      await page.locator(".ws-server-grid").scrollIntoViewIfNeeded();
+      await page.locator(".ws-available-grid").scrollIntoViewIfNeeded();
       await page.waitForTimeout(200);
-      await shot(page, `server-web-services-${theme}`);
+      await shot(page, `server-web-available-${theme}`);
       await page.getByRole("button", { name: "Add site" }).click();
       await page.waitForSelector('[role="dialog"]');
       await page.getByRole("button", { name: /Show the configuration/ }).click();
@@ -2622,9 +2620,11 @@ async function run(theme) {
       await shot(page, `server-web-add-site-${theme}`);
       await page.getByRole("button", { name: "Cancel" }).click();
       await page.waitForTimeout(200);
-      await page.locator(".ws-pm2-panel").scrollIntoViewIfNeeded();
-      await page.waitForTimeout(250);
-      await shot(page, `server-web-pm2-${theme}`);
+    }
+    if (label === "PM2") {
+      await page.locator(".pm2-table").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await shot(page, `server-pm2-list-${theme}`);
       await page.evaluate(() => {
         window.__pm2Installed = false;
       });
@@ -2633,9 +2633,9 @@ async function run(theme) {
         .getByRole("button", { name: "Refresh and test connection" })
         .click();
       await page.waitForTimeout(450);
-      await page.locator(".ws-pm2-panel").scrollIntoViewIfNeeded();
+      await page.locator(".pm2-install-choices").scrollIntoViewIfNeeded();
       await page.waitForTimeout(200);
-      await shot(page, `server-web-pm2-install-${theme}`);
+      await shot(page, `server-pm2-install-${theme}`);
       await page.evaluate(() => {
         window.__pm2Installed = true;
       });
