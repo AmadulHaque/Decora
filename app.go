@@ -33,6 +33,7 @@ import (
 	"daystack/internal/sshkeys"
 	"daystack/internal/store"
 	"daystack/internal/tasks"
+	"daystack/internal/voice"
 )
 
 type App struct {
@@ -53,6 +54,7 @@ type App struct {
 	sshKeys    *sshkeys.Service
 	studio     *dbstudio.Service
 	finsync    *finsync.Service
+	voice      *voice.Service
 
 	ctx        context.Context
 	openTabs   int
@@ -73,6 +75,7 @@ func newApp(st *store.Store) *App {
 	finsyncSvc := finsync.NewWithKeychain(st.DB, settingsSvc, finsync.Config{
 		BackupDir: filepath.Join(filepath.Dir(st.Path), "backups"),
 	})
+	voiceSvc := voice.New(settingsSvc, filepath.Dir(st.Path))
 	return &App{
 		store:      st,
 		accounts:   accounts.New(st.DB),
@@ -91,6 +94,7 @@ func newApp(st *store.Store) *App {
 		sshKeys:    sshKeySvc,
 		studio:     dbstudio.New(databaseSvc, remoteSvc),
 		finsync:    finsyncSvc,
+		voice:      voiceSvc,
 		terminals:  map[string]*remote.PtySession{},
 	}
 }
@@ -143,6 +147,8 @@ func (a *App) ensureDefaults(ctx context.Context) error {
 		"sync_enabled":         "false",
 		"finance_storage":      "local",
 		"google_sheet_name":    "Daystack Finance",
+		"voice_language":       "auto",
+		"voice_cloud":          "false",
 		"enabled_services":     `["finance"]`,
 		"services_initialized": "true",
 		"onboarding_done":      "true",
@@ -1296,6 +1302,47 @@ func (a *App) DeleteTask(id string) error {
 	return a.tasks.Delete(context.Background(), id)
 }
 
+// ---- Voice ----
+
+func (a *App) GetVoiceStatus() (voice.Status, error) {
+	return a.voice.Status(context.Background())
+}
+
+func (a *App) SetVoiceSetting(key, value string) error {
+	return a.voice.Set(context.Background(), key, value)
+}
+
+// TranscribeVoice runs local whisper.cpp on a 16 kHz mono WAV. Nothing is
+// uploaded; the temporary audio file is deleted immediately.
+func (a *App) TranscribeVoice(audioBase64, language string) (voice.Result, error) {
+	return a.voice.Transcribe(context.Background(), audioBase64, language)
+}
+
+func (a *App) PickVoiceFile(kind string) (string, error) {
+	title := "Choose the whisper.cpp program"
+	filters := []runtime.FileFilter{{DisplayName: "All files", Pattern: "*"}}
+	if kind == "model" {
+		title = "Choose a GGML model"
+		filters = []runtime.FileFilter{{DisplayName: "GGML models", Pattern: "*.bin"}}
+	}
+	file, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title:   title,
+		Filters: filters,
+	})
+	if err != nil || file == "" {
+		return "", err
+	}
+	return file, nil
+}
+
+func (a *App) RevealVoiceFolder() error {
+	dir := filepath.Join(a.DataFolder(), "models")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return openFolder(dir)
+}
+
 // ---- Window lifecycle ----
 
 // SetOpenTabCount lets the shell tell the backend how many closable tabs are
@@ -1429,6 +1476,10 @@ func (a *App) RevealDataFolder() error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	return openFolder(dir)
+}
+
+func openFolder(dir string) error {
 	var cmd *exec.Cmd
 	switch {
 	case isDarwin():

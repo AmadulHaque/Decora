@@ -741,6 +741,26 @@ export interface NoteSearchResult {
   folderPath: string;
 }
 
+/* ---------------- Voice ---------------- */
+
+export interface VoiceStatus {
+  ready: boolean;
+  engine: string;
+  cliPath: string;
+  modelPath: string;
+  language: string;
+  cloudEnabled: boolean;
+  message: string;
+  modelsDir: string;
+}
+
+export interface VoiceResult {
+  text: string;
+  language: string;
+  durationMs: number;
+  engine: string;
+}
+
 /* ---------------- Web server ---------------- */
 
 export interface WebServerInfo {
