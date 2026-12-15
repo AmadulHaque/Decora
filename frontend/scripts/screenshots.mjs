@@ -217,6 +217,76 @@ function mockBackend({ theme, brandName }) {
     { id: "srv-3", name: "Home NAS", host: "192.168.0.18", port: 22, username: "admin", authType: "key", groupName: "Home", sortOrder: 3, hasSecret: true, createdAt: now, updatedAt: now },
   ];
 
+  let sshKeys = [
+    {
+      id: "key-deploy",
+      name: "Laptop deploy",
+      type: "ed25519",
+      fingerprint: "SHA256:8fJ0m8m2vQ1kX9pQ3sT7uW2yZ5aB8cD1eF4gH7iJ0kL",
+      publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL8m2vQ1kX9pQ3sT7uW2yZ5aB8cD1eF4gH owner@laptop",
+      comment: "owner@laptop",
+      hasPrivate: true,
+      passphraseProtected: false,
+      createdAt: now,
+      lastUsedAt: now,
+      installs: [
+        {
+          id: "inst-1",
+          keyId: "key-deploy",
+          serverId: "srv-1",
+          serverName: "Production VPS",
+          remoteUser: "root",
+          installedAt: now,
+          lastVerifiedAt: now,
+        },
+      ],
+    },
+    {
+      id: "key-locked",
+      name: "Backup key",
+      type: "rsa",
+      fingerprint: "SHA256:3cD1eF4gH7iJ0kL8fJ0m8m2vQ1kX9pQ3sT7uW2yZ5aB8cD",
+      publicKey: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQ owner@backup",
+      comment: "Passphrase protected",
+      hasPrivate: true,
+      passphraseProtected: true,
+      createdAt: now,
+      lastUsedAt: "",
+      installs: [],
+    },
+    {
+      id: "key-ci",
+      name: "CI runner (public)",
+      type: "ed25519",
+      fingerprint: "SHA256:7uW2yZ5aB8cD1eF4gH7iJ0kL8fJ0m8m2vQ1kX9pQ3sT7uW2yZ5aB8cD",
+      publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI ci@runner",
+      comment: "",
+      hasPrivate: false,
+      passphraseProtected: false,
+      createdAt: now,
+      lastUsedAt: "",
+      installs: [],
+    },
+  ];
+
+  const cloneKey = (key) => ({ ...key, installs: key.installs.map((install) => ({ ...install })) });
+  window.__clearSshKeys = () => {
+    sshKeys = [];
+  };
+  const makeKey = (input, extra) => ({
+    id: `key-${Math.random().toString(36).slice(2, 8)}`,
+    name: input.name || "New key",
+    type: input.type || "ed25519",
+    fingerprint: "SHA256:9aB8cD1eF4gH7iJ0kL8fJ0m8m2vQ1kX9pQ3sT7uW2yZ5a",
+    publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAInewkey owner@daystack",
+    comment: input.comment || "",
+    hasPrivate: extra?.hasPrivate !== false,
+    passphraseProtected: Boolean(input.passphrase),
+    createdAt: now,
+    lastUsedAt: "",
+    installs: [],
+  });
+
   let databases = [
     { id: "db-1", name: "Prod PostgreSQL", engine: "postgresql", host: "127.0.0.1", port: 5432, username: "app", databaseName: "daystack", serverId: "srv-1", sortOrder: 1, hasSecret: true, createdAt: now, updatedAt: now },
     { id: "db-2", name: "Local SQLite", engine: "sqlite", host: "", port: 0, username: "", databaseName: "", filePath: "~/Projects/daystack/data.db", sortOrder: 2, hasSecret: false, createdAt: now, updatedAt: now },
@@ -1004,6 +1074,79 @@ function mockBackend({ theme, brandName }) {
       servers = servers.filter((server) => server.id !== id);
     },
     ReorderServers: async () => {},
+    GetSshKeys: async () => sshKeys.map(cloneKey),
+    GetSshKey: async (id) => {
+      const key = sshKeys.find((entry) => entry.id === id);
+      return key ? cloneKey(key) : null;
+    },
+    CreateSshKey: async (input) => {
+      const key = makeKey(input);
+      sshKeys.push(key);
+      return cloneKey(key);
+    },
+    ImportSshKey: async (input) => {
+      const key = makeKey(input, { hasPrivate: true });
+      sshKeys.push(key);
+      return cloneKey(key);
+    },
+    ImportSshPublicKey: async (input) => {
+      const key = makeKey(input, { hasPrivate: false });
+      sshKeys.push(key);
+      return cloneKey(key);
+    },
+    RenameSshKey: async (id, name, comment) => {
+      const key = sshKeys.find((entry) => entry.id === id);
+      if (key) {
+        key.name = name;
+        key.comment = comment;
+      }
+      return key ? cloneKey(key) : null;
+    },
+    DeleteSshKey: async (id) => {
+      sshKeys = sshKeys.filter((key) => key.id !== id);
+    },
+    RevealSshKey: async () =>
+      "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACDvQ1kX9pQ3sT7uW2yZ5aB8cD1eF4gH7iJ0kL8fJ0m8m2vQ1kX9pQ==\n-----END OPENSSH PRIVATE KEY-----",
+    UnlockSshKey: async () => {},
+    LockSshKey: async () => {},
+    InstallSshKey: async (keyId, serverId, remoteUser) => {
+      const server = servers.find((entry) => entry.id === serverId);
+      return {
+        serverId,
+        serverName: server?.name || serverId,
+        remoteUser: remoteUser || server?.username || "root",
+        installed: true,
+        removed: false,
+        verified: true,
+      };
+    },
+    RemoveSshKeyInstall: async (keyId, serverId, remoteUser) => ({
+      serverId,
+      serverName: servers.find((entry) => entry.id === serverId)?.name || serverId,
+      remoteUser,
+      installed: false,
+      removed: true,
+      verified: false,
+    }),
+    InstallSshKeyBulk: async (keyId, targets) =>
+      targets.map((target, index) => {
+        const server = servers.find((entry) => entry.id === target.serverId);
+        const result = {
+          serverId: target.serverId,
+          serverName: server?.name || target.serverId,
+          remoteUser: target.remoteUser || server?.username || "root",
+          installed: true,
+          removed: false,
+          verified: true,
+        };
+        (window.__events?.["sshkeys:install"] || []).forEach((handler) =>
+          handler({ keyId, index: index + 1, total: targets.length, result }),
+        );
+        return result;
+      }),
+    PickSshKeyFile: async () =>
+      "-----BEGIN OPENSSH PRIVATE KEY-----\nfile@laptop\n-----END OPENSSH PRIVATE KEY-----",
+    ExportSshPublicKey: async () => "/tmp/daystack-key.pub",
     ServerOverview: async () => overview,
     ServerProbe: async () => ({
       hostname: "prod-01",
@@ -1763,6 +1906,9 @@ async function run(theme) {
   await page
     .locator(".topbar-actions")
     .screenshot({ path: join(OUT, `topbar-actions-${theme}.png`) });
+  if ((await page.getByRole("button", { name: "Upgrade", exact: true }).count()) > 0) {
+    throw new Error("Upgrade button should be removed from the header");
+  }
   if (STOP_AFTER_HOME) {
     await context.close();
     return;
@@ -1957,6 +2103,73 @@ async function run(theme) {
         ? { user: session.user, host: session.host, cwd: session.cwd, line: session.line }
         : null;
     });
+
+  // SSH keys manager: list, create, import, detail, reveal gate, delete,
+  // install flow, plus the animated sidebar collapse.
+  await serverNav.getByRole("button", { name: "SSH keys" }).click();
+  await page.waitForTimeout(350);
+  await shot(page, `ssh-keys-list-${theme}`);
+  if ((await page.getByText("Laptop deploy").count()) === 0) {
+    throw new Error("SSH key list did not render");
+  }
+
+  await page.getByRole("button", { name: "New key", exact: true }).click();
+  await page.waitForTimeout(200);
+  await shot(page, `ssh-keys-create-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.waitForTimeout(200);
+  await shot(page, `ssh-keys-import-${theme}`);
+  await page.getByRole("button", { name: "Public key only", exact: true }).click();
+  await page.waitForTimeout(150);
+  await shot(page, `ssh-keys-import-public-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+
+  await page.locator(".key-name-button").filter({ hasText: "Laptop deploy" }).click();
+  await page.waitForTimeout(250);
+  await shot(page, `ssh-keys-detail-${theme}`);
+  await page.getByRole("button", { name: "Reveal private key" }).click();
+  await page.waitForTimeout(200);
+  await shot(page, `ssh-keys-reveal-warning-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Reveal", exact: true }).click();
+  await page.waitForTimeout(350);
+  await shot(page, `ssh-keys-reveal-visible-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+
+  const deployRow = page.locator("tr").filter({ hasText: "Laptop deploy" });
+  await deployRow.locator('button[title="Delete key"]').click();
+  await page.waitForTimeout(200);
+  await shot(page, `ssh-keys-delete-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+
+  await deployRow.locator('button[title="Install on servers"]').click();
+  await page.waitForTimeout(300);
+  await shot(page, `ssh-keys-install-${theme}`);
+  const installChecks = page.locator(".key-server-list input[type=checkbox]");
+  if ((await installChecks.count()) > 1) await installChecks.nth(1).check();
+  await page.locator(".modal-footer").getByRole("button", { name: /^Install on/ }).click();
+  await page.waitForTimeout(500);
+  await shot(page, `ssh-keys-install-results-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+
+  await page.evaluate(() => window.__clearSshKeys?.());
+  await serverNav.getByRole("button", { name: "Terminal" }).click();
+  await page.waitForTimeout(150);
+  await serverNav.getByRole("button", { name: "SSH keys" }).click();
+  await page.waitForTimeout(700);
+  await shot(page, `ssh-keys-empty-${theme}`);
+
+  await page.locator(".topbar-actions").getByRole("button", { name: "Toggle sidebar" }).click();
+  await page.waitForTimeout(300);
+  await shot(page, `server-sidebar-collapsed-${theme}`);
+  await page.locator(".topbar-actions").getByRole("button", { name: "Toggle sidebar" }).click();
+  await page.waitForTimeout(250);
 
   await serverNav.getByRole("button", { name: "Terminal" }).click();
   await page.waitForTimeout(450);
