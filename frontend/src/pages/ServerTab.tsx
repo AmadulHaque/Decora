@@ -152,6 +152,11 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
     }
   }
 
+  function refreshSection() {
+    setSectionReload((value) => value + 1);
+    void checkConnection();
+  }
+
   async function resetHostKey() {
     if (!server) return;
     try {
@@ -229,13 +234,19 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
               </span>
             )}
             <div className="toolbar-spacer" />
-            {server && (section === "web" || section === "databases" || section === "runtimes" || section === "pm2" || section === "cron" || section === "processes" || section === "users" || section === "firewall") && (
+            {server && (
               <button
                 className="icon-button"
-                title="Refresh"
-                onClick={() => setSectionReload((value) => value + 1)}
+                title="Refresh and test connection"
+                aria-label="Refresh and test connection"
+                disabled={connection === "checking"}
+                onClick={refreshSection}
               >
-                <Icon name="refresh" size={15} />
+                {connection === "checking" ? (
+                  <Spinner size={14} />
+                ) : (
+                  <Icon name="refresh" size={15} />
+                )}
               </button>
             )}
             {server && (
@@ -269,16 +280,6 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
               </span>
             )}
             {notice && <span className="text-small amount-positive">{notice}</span>}
-            {server && (
-              <button
-                className="btn secondary"
-                onClick={checkConnection}
-                disabled={connection === "checking"}
-              >
-                {connection === "checking" ? <Spinner size={13} /> : <Icon name="bolt" size={13} />}{" "}
-                Test connection
-              </button>
-            )}
             {server && connection === "error" && connectionError.includes("host key changed") && (
               <button className="btn danger" onClick={resetHostKey}>
                 Forget host key
