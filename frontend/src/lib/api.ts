@@ -49,6 +49,7 @@ import type {
   CreateSshKeyInput,
   ImportSshKeyInput,
   ImportSshPublicKeyInput,
+  LocalSshKey,
   Summary,
   TableInfo,
   Task,
@@ -293,6 +294,9 @@ export const api = {
   installSshKeyBulk: (keyId: string, targets: SshKeyTarget[]) =>
     call<SshKeyInstallResult[]>("InstallSshKeyBulk", keyId, targets),
   pickSshKeyFile: () => call<string>("PickSshKeyFile"),
+  pickSshKeyFolder: () => call<string>("PickSshKeyFolder"),
+  listLocalSshKeys: (folder = "") => call<LocalSshKey[]>("ListLocalSshKeys", folder),
+  readLocalSshKey: (path: string) => call<string>("ReadLocalSshKey", path),
   exportSshPublicKey: (id: string) => call<string>("ExportSshPublicKey", id),
   serverTest: (id: string) => call<string>("ServerTest", id),
   testServerConnection: (input: ServerInput, existingId = "") =>

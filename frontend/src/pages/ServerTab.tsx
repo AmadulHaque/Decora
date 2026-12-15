@@ -167,9 +167,6 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
   return (
     <div className={`service-shell ${props.sidebarCollapsed ? "is-sidebar-collapsed" : ""}`}>
       <aside className="service-sidebar">
-        <div className="service-sidebar-title">{title}</div>
-        <div className="service-sidebar-sub">{subtitle}</div>
-        {server && probe?.os && <div className="service-sidebar-os">{probe.os}</div>}
         <nav className="sidebar-nav" aria-label="Server workspace">
           {nav.map((item) => (
             <button
@@ -185,6 +182,11 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
             </button>
           ))}
         </nav>
+        <div className="service-sidebar-id">
+          <div className="service-sidebar-title">{title}</div>
+          <div className="service-sidebar-sub">{subtitle}</div>
+          {server && probe?.os && <div className="service-sidebar-os">{probe.os}</div>}
+        </div>
       </aside>
 
       <div className="service-main">
