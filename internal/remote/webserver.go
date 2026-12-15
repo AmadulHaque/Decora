@@ -806,6 +806,65 @@ func (s *Service) AddWebServerSite(ctx context.Context, serverID string, in WebS
 	return result, nil
 }
 
+func buildUpdateWebServerSiteScript(name string, in WebServerAddSiteInput) (string, string, error) {
+	name = strings.TrimSpace(name)
+	if !safeSiteName.MatchString(name) {
+		return "", "", fmt.Errorf("invalid site name %q", name)
+	}
+	in, _, err := normalizeAddSiteInput(in)
+	if err != nil {
+		return "", "", err
+	}
+
+	configPath := "/etc/nginx/sites-available/" + name
+	enabledPath := "/etc/nginx/sites-enabled/" + name
+	config := nginxSiteConfig(in.Domain, in.Kind, in.Folder, in.Target)
+
+	var b strings.Builder
+	b.WriteString(sudoPreamble)
+	if in.Kind != "proxy" {
+		welcome := welcomePage(in.Domain)
+		b.WriteString("$SUDO mkdir -p " + quote(in.Folder) + "\n")
+		b.WriteString("if [ ! -e " + quote(in.Folder+"/index.html") + " ]; then printf '%s' " + quote(welcome) + " | $SUDO tee " + quote(in.Folder+"/index.html") + " >/dev/null; fi\n")
+	}
+	b.WriteString("BACKUP=/tmp/daystack-site-backup-$$\n")
+	b.WriteString("if [ -e " + quote(configPath) + " ]; then $SUDO cp " + quote(configPath) + " \"$BACKUP\"; had_config=1; else had_config=0; fi\n")
+	b.WriteString("if [ -e " + quote(enabledPath) + " ]; then was_enabled=1; else was_enabled=0; fi\n")
+	b.WriteString("cat > /tmp/daystack-site-$$.conf <<'DAYSTACK_SITE_EOF'\n" + config + "\nDAYSTACK_SITE_EOF\n")
+	b.WriteString("$SUDO cp /tmp/daystack-site-$$.conf " + quote(configPath) + "\n")
+	b.WriteString("rm -f /tmp/daystack-site-$$.conf\n")
+	b.WriteString("if $SUDO nginx -t >/tmp/daystack-nginx-test 2>&1; then\n")
+	b.WriteString("  if [ \"$was_enabled\" = \"1\" ]; then $SUDO systemctl reload nginx 2>/dev/null || $SUDO service nginx reload 2>/dev/null || true; fi\n")
+	b.WriteString("  cat /tmp/daystack-nginx-test\n")
+	b.WriteString("  rm -f /tmp/daystack-nginx-test \"$BACKUP\"\n")
+	b.WriteString("  echo " + quote("Site "+in.Domain+" updated.") + "\n")
+	b.WriteString("else\n")
+	b.WriteString("  cat /tmp/daystack-nginx-test\n")
+	b.WriteString("  rm -f /tmp/daystack-nginx-test\n")
+	b.WriteString("  if [ \"$had_config\" = \"1\" ]; then $SUDO cp \"$BACKUP\" " + quote(configPath) + "; else $SUDO rm -f " + quote(configPath) + "; fi\n")
+	b.WriteString("  rm -f \"$BACKUP\"\n")
+	b.WriteString("  echo 'The configuration test failed, so the site was not changed.' >&2\n")
+	b.WriteString("  exit 1\n")
+	b.WriteString("fi")
+	return b.String(), "Site " + in.Domain + " updated", nil
+}
+
+func (s *Service) UpdateWebServerSite(ctx context.Context, serverID, name string, in WebServerAddSiteInput) (WebServerActionResult, error) {
+	script, message, err := buildUpdateWebServerSiteScript(name, in)
+	if err != nil {
+		return WebServerActionResult{}, err
+	}
+	out, code, err := s.run(ctx, serverID, script)
+	if err != nil {
+		return WebServerActionResult{}, err
+	}
+	result := WebServerActionResult{Output: strings.TrimSpace(out), Message: message, ExitCode: code}
+	if code != 0 {
+		return result, errors.New(outputTail(out))
+	}
+	return result, nil
+}
+
 func (s *Service) DeleteWebServerSite(ctx context.Context, serverID, name string) (WebServerActionResult, error) {
 	name = strings.TrimSpace(name)
 	if !safeSiteName.MatchString(name) {

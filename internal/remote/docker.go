@@ -149,6 +149,22 @@ if command -v systemctl >/dev/null 2>&1; then
 fi
 echo 'Docker installed.'`
 
+const dockerUninstallScript = `if command -v systemctl >/dev/null 2>&1; then
+  $SUDO systemctl disable --now docker docker.socket containerd >/dev/null 2>&1 || true
+fi
+if command -v apt-get >/dev/null 2>&1; then
+  $SUDO apt-get purge -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin docker.io docker-doc docker-compose docker-compose-v2 podman-docker containerd runc >/dev/null 2>&1 || true
+  $SUDO apt-get autoremove -y >/dev/null 2>&1 || true
+elif command -v dnf >/dev/null 2>&1; then
+  $SUDO dnf remove -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin docker docker-client docker-client-latest docker-common docker-latest docker-latest-logrotate docker-logrotate docker-engine podman-docker containerd runc >/dev/null 2>&1 || true
+elif command -v yum >/dev/null 2>&1; then
+  $SUDO yum remove -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin docker docker-client docker-client-latest docker-common docker-latest docker-latest-logrotate docker-logrotate docker-engine podman-docker containerd runc >/dev/null 2>&1 || true
+elif command -v apk >/dev/null 2>&1; then
+  $SUDO apk del docker docker-cli containerd >/dev/null 2>&1 || true
+fi
+$SUDO rm -rf /var/lib/docker /var/lib/containerd /etc/docker
+echo 'Docker removed.'`
+
 const dockerPreamble = `if docker info >/dev/null 2>&1; then DOCKER="docker"; elif [ "$(id -u)" = "0" ]; then DOCKER="docker"; elif command -v sudo >/dev/null 2>&1 && sudo -n docker info >/dev/null 2>&1; then DOCKER="sudo -n docker"; else echo "Docker is not reachable. Start the daemon or grant the SSH user access to Docker." >&2; exit 77; fi
 `
 
@@ -303,6 +319,8 @@ func buildDockerActionScript(in DockerActionInput) (string, string, error) {
 	switch action {
 	case "install":
 		return sudoPreamble + dockerInstallScript, "Docker installed", nil
+	case "uninstall":
+		return sudoPreamble + dockerUninstallScript, "Docker removed", nil
 	case "daemon-start":
 		return sudoPreamble + `if command -v systemctl >/dev/null 2>&1; then
   $SUDO systemctl enable --now docker

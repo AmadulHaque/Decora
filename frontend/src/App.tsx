@@ -426,9 +426,9 @@ export default function App() {
         onSelect={setActiveId}
         onClose={closeTab}
         newTabItems={newTabItems}
+        onHome={focusHome}
         onSettings={() => openSettings("general")}
         onUpdates={() => openSettings("updates")}
-        onUpgrade={() => openSettings("services")}
         onVoice={() => setVoiceOpen(true)}
         sidebarCollapsed={sidebarCollapsed}
         onToggleSidebar={() => setSidebarCollapsed((value) => !value)}
@@ -493,6 +493,7 @@ export default function App() {
         {activeTab.kind === "notes" && (
           <NotesTab
             i18n={i18n}
+            refreshKey={refreshKey}
             notes={notes}
             selectedId={notesSelectedId}
             onSelect={setNotesSelectedId}

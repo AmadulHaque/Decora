@@ -423,6 +423,7 @@ export interface ServerRecord {
   username: string;
   authType: ServerAuthType;
   keyPath?: string;
+  sshKeyId?: string;
   useAgent: boolean;
   groupName?: string;
   sortOrder: number;
@@ -440,9 +441,76 @@ export interface ServerInput {
   authType: ServerAuthType;
   password?: string;
   keyPath?: string;
+  sshKeyId?: string;
   keyPassphrase?: string;
   useAgent?: boolean;
   groupName?: string;
+}
+
+export interface SshKeyInstall {
+  id: string;
+  keyId: string;
+  serverId: string;
+  serverName?: string;
+  remoteUser: string;
+  installedAt: string;
+  lastVerifiedAt?: string;
+}
+
+export interface SshKeyInfo {
+  id: string;
+  name: string;
+  type: string;
+  fingerprint: string;
+  publicKey: string;
+  comment?: string;
+  hasPrivate: boolean;
+  passphraseProtected: boolean;
+  createdAt: string;
+  lastUsedAt?: string;
+  installs: SshKeyInstall[];
+}
+
+export interface CreateSshKeyInput {
+  name: string;
+  type: string;
+  comment?: string;
+  passphrase?: string;
+}
+
+export interface ImportSshKeyInput {
+  name: string;
+  privateKey: string;
+  passphrase?: string;
+  comment?: string;
+}
+
+export interface ImportSshPublicKeyInput {
+  name: string;
+  publicKey: string;
+  comment?: string;
+}
+
+export interface LocalSshKey {
+  name: string;
+  path: string;
+  type: string;
+  kind: "private" | "public" | string;
+}
+
+export interface SshKeyTarget {
+  serverId: string;
+  remoteUser: string;
+}
+
+export interface SshKeyInstallResult {
+  serverId: string;
+  serverName?: string;
+  remoteUser: string;
+  installed: boolean;
+  removed: boolean;
+  verified: boolean;
+  error?: string;
 }
 
 export interface DiskInfo {
@@ -637,6 +705,7 @@ export interface NoteMeta {
   title: string;
   icon?: string;
   parentId?: string;
+  folderId?: string;
   preview: string;
   createdAt: string;
   updatedAt: string;
@@ -648,8 +717,28 @@ export interface Note {
   content: string;
   icon?: string;
   parentId?: string;
+  folderId?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface NoteFolder {
+  id: string;
+  parentId?: string;
+  name: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+  pageCount: number;
+  folderCount: number;
+}
+
+export interface NoteSearchResult {
+  id: string;
+  title: string;
+  preview: string;
+  folderId?: string;
+  folderPath: string;
 }
 
 /* ---------------- Voice ---------------- */
@@ -1065,6 +1154,44 @@ export interface ListeningPortInfo {
   address: string;
   process: string;
   pid: number;
+}
+
+/* ---------------- PM2 ---------------- */
+
+export interface Pm2Process {
+  id: number;
+  name: string;
+  pid: number;
+  status: string;
+  cpu: number;
+  memory: string;
+  memoryBytes: number;
+  uptime: string;
+  restarts: number;
+  unstableRestarts: number;
+  mode: string;
+  interpreter: string;
+  script: string;
+  cwd: string;
+  args: string;
+  namespace: string;
+  watch: boolean;
+}
+
+export interface Pm2Status {
+  installed: boolean;
+  version: string;
+  saved: boolean;
+  processes: Pm2Process[];
+}
+
+export interface Pm2ActionInput {
+  action: string;
+  name?: string;
+  runner?: string;
+  script?: string;
+  args?: string;
+  cwd?: string;
 }
 
 /* ---------------- Users & groups ---------------- */
