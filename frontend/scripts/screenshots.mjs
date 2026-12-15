@@ -559,7 +559,14 @@ function mockBackend({ theme, brandName }) {
     } else if (head === "ls") {
       terminalLs(session, args.includes("-la") || args.includes("-l") || args.includes("-al"));
     } else if (head === "cd") {
-      const target = args[0] || "~";
+      let target = args[0] || "~";
+      if (target === "--") target = args[1] || "~";
+      if (
+        (target.startsWith("'") && target.endsWith("'")) ||
+        (target.startsWith('"') && target.endsWith('"'))
+      ) {
+        target = target.slice(1, -1);
+      }
       if (target === "~" || target === "-") session.cwd = "~";
       else if (target === "..") {
         session.cwd =
@@ -696,6 +703,68 @@ function mockBackend({ theme, brandName }) {
     }, 30);
     return session;
   }
+
+  function modeSymbolic(mode, isDir) {
+    const bits = Number.parseInt(String(mode).slice(-3), 8);
+    let out = isDir ? "d" : "-";
+    for (const shift of [6, 3, 0]) {
+      out += bits & (1 << (shift + 2)) ? "r" : "-";
+      out += bits & (1 << (shift + 1)) ? "w" : "-";
+      out += bits & (1 << shift) ? "x" : "-";
+    }
+    return out;
+  }
+
+  const rootFileEntries = [
+    { name: ".bun", path: "/root/.bun", isDir: true, size: 0, modTime: "2026-12-12T18:18:00Z", mode: "drwxr-xr-x", modeOctal: "0755", owner: "root", group: "root" },
+    { name: ".cache", path: "/root/.cache", isDir: true, size: 0, modTime: "2026-12-05T04:44:00Z", mode: "drwx------", modeOctal: "0700", owner: "root", group: "root" },
+    { name: ".config", path: "/root/.config", isDir: true, size: 0, modTime: "2026-12-11T16:12:00Z", mode: "drwx------", modeOctal: "0700", owner: "root", group: "root" },
+    { name: ".local", path: "/root/.local", isDir: true, size: 0, modTime: "2026-12-05T08:38:00Z", mode: "drwx------", modeOctal: "0700", owner: "root", group: "root" },
+    { name: ".ssh", path: "/root/.ssh", isDir: true, size: 0, modTime: "2026-12-05T04:30:00Z", mode: "drwx------", modeOctal: "0700", owner: "root", group: "root" },
+    { name: ".step", path: "/root/.step", isDir: true, size: 0, modTime: "2026-12-12T13:09:00Z", mode: "drwx------", modeOctal: "0700", owner: "root", group: "root" },
+    { name: ".bash_history", path: "/root/.bash_history", isDir: false, size: 2765, modTime: "2026-12-13T15:19:00Z", mode: "-rw-------", modeOctal: "0600", owner: "root", group: "root" },
+    { name: ".bashrc", path: "/root/.bashrc", isDir: false, size: 3072, modTime: "2024-04-22T13:04:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "root", group: "root" },
+    { name: ".lesshst", path: "/root/.lesshst", isDir: false, size: 20, modTime: "2026-12-10T13:09:00Z", mode: "-rw-------", modeOctal: "0600", owner: "root", group: "root" },
+    { name: ".profile", path: "/root/.profile", isDir: false, size: 161, modTime: "2024-04-22T13:04:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "root", group: "root" },
+  ];
+  const serverFilesData = {
+    "/root": rootFileEntries,
+    "/root/Documents": [
+      { name: "projects", path: "/root/Documents/projects", isDir: true, size: 0, modTime: "2026-12-12T12:20:00Z", mode: "drwxr-xr-x", modeOctal: "0755", owner: "root", group: "root" },
+      { name: "backups", path: "/root/Documents/backups", isDir: true, size: 0, modTime: "2026-12-11T09:10:00Z", mode: "drwxr-xr-x", modeOctal: "0755", owner: "root", group: "root" },
+      { name: "runbook.md", path: "/root/Documents/runbook.md", isDir: false, size: 1480, modTime: "2026-12-12T10:24:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "root", group: "root" },
+      { name: "deploy.sh", path: "/root/Documents/deploy.sh", isDir: false, size: 2048, modTime: "2026-12-12T10:05:00Z", mode: "-rwxr-xr-x", modeOctal: "0755", owner: "root", group: "root" },
+      { name: "notes.txt", path: "/root/Documents/notes.txt", isDir: false, size: 640, modTime: "2026-12-10T16:12:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "root", group: "root" },
+      { name: "settings.json", path: "/root/Documents/settings.json", isDir: false, size: 420, modTime: "2026-12-11T14:30:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "root", group: "root" },
+    ],
+    "/var/www": [
+      { name: "api", path: "/var/www/api", isDir: true, size: 0, modTime: "2026-12-12T12:41:00Z", mode: "drwxr-xr-x", modeOctal: "0755", owner: "deploy", group: "www-data" },
+      { name: "html", path: "/var/www/html", isDir: true, size: 0, modTime: "2026-12-12T14:22:00Z", mode: "drwxr-xr-x", modeOctal: "0755", owner: "deploy", group: "www-data" },
+      { name: "README.md", path: "/var/www/README.md", isDir: false, size: 348, modTime: "2026-12-11T12:22:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "root", group: "root" },
+      { name: "deploy.sh", path: "/var/www/deploy.sh", isDir: false, size: 2048, modTime: "2026-12-12T10:05:00Z", mode: "-rwxr-xr-x", modeOctal: "0755", owner: "deploy", group: "www-data" },
+    ],
+    "/var/www/html": [
+      { name: "assets", path: "/var/www/html/assets", isDir: true, size: 0, modTime: "2026-12-12T13:10:00Z", mode: "drwxr-xr-x", modeOctal: "0755", owner: "deploy", group: "www-data" },
+      { name: "index.html", path: "/var/www/html/index.html", isDir: false, size: 1240, modTime: "2026-12-12T14:22:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "deploy", group: "www-data" },
+      { name: "styles.css", path: "/var/www/html/styles.css", isDir: false, size: 892, modTime: "2026-12-12T13:35:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "deploy", group: "www-data" },
+      { name: "app.js", path: "/var/www/html/app.js", isDir: false, size: 512, modTime: "2026-12-12T13:36:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "deploy", group: "www-data" },
+      { name: ".env", path: "/var/www/html/.env", isDir: false, size: 320, modTime: "2026-12-11T09:15:00Z", mode: "-rw-------", modeOctal: "0600", owner: "deploy", group: "www-data" },
+    ],
+    "/var/www/html/assets": [
+      { name: "logo.svg", path: "/var/www/html/assets/logo.svg", isDir: false, size: 2140, modTime: "2026-12-10T11:05:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "deploy", group: "www-data" },
+      { name: "app.js", path: "/var/www/html/assets/app.js", isDir: false, size: 1024, modTime: "2026-12-12T13:36:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "deploy", group: "www-data" },
+    ],
+  };
+  const serverFileContents = {
+    "/root/.bashrc": "# ~/.bashrc\n\nexport EDITOR=vim\nalias ll='ls -alF'\n",
+    "/root/.profile": "# ~/.profile\n\nsource ~/.bashrc\n",
+    "/var/www/README.md": "# Production site\n\nBuilt assets live in html/. Deploy with deploy.sh.\n",
+    "/var/www/deploy.sh": "#!/usr/bin/env bash\nset -euo pipefail\nrsync -az ./ html/\n",
+    "/var/www/html/index.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\" />\n  <title>Production</title>\n  <link rel=\"stylesheet\" href=\"/styles.css\" />\n</head>\n<body>\n  <main>\n    <h1>Production is healthy</h1>\n    <p>Served by nginx on Ubuntu.</p>\n  </main>\n  <script src=\"/app.js\"></script>\n</body>\n</html>\n",
+    "/var/www/html/styles.css": "body {\n  margin: 0;\n  font-family: system-ui, sans-serif;\n  background: #f8fafc;\n}\n",
+    "/var/www/html/app.js": "console.log('ready');\n",
+    "/var/www/html/.env": "APP_ENV=production\n",
+  };
 
   const httpGo = {
     GetVersion: async () => "0.2.0",
@@ -1444,23 +1513,39 @@ function mockBackend({ theme, brandName }) {
       if (session) session.closed = true;
       terminalSessions.delete(sessionId);
     },
-    ServerFiles: async () => [
-      { name: ".bun", path: "/root/.bun", isDir: true, size: 0, modTime: "2026-12-12T18:18:00Z", mode: "drwxr-xr-x", modeOctal: "0755", owner: "root", group: "root" },
-      { name: ".cache", path: "/root/.cache", isDir: true, size: 0, modTime: "2026-12-05T04:44:00Z", mode: "drwx------", modeOctal: "0700", owner: "root", group: "root" },
-      { name: ".config", path: "/root/.config", isDir: true, size: 0, modTime: "2026-12-11T16:12:00Z", mode: "drwx------", modeOctal: "0700", owner: "root", group: "root" },
-      { name: ".local", path: "/root/.local", isDir: true, size: 0, modTime: "2026-12-05T08:38:00Z", mode: "drwx------", modeOctal: "0700", owner: "root", group: "root" },
-      { name: ".ssh", path: "/root/.ssh", isDir: true, size: 0, modTime: "2026-12-05T04:30:00Z", mode: "drwx------", modeOctal: "0700", owner: "root", group: "root" },
-      { name: ".step", path: "/root/.step", isDir: true, size: 0, modTime: "2026-12-12T13:09:00Z", mode: "drwx------", modeOctal: "0700", owner: "root", group: "root" },
-      { name: ".bash_history", path: "/root/.bash_history", isDir: false, size: 2765, modTime: "2026-12-13T15:19:00Z", mode: "-rw-------", modeOctal: "0600", owner: "root", group: "root" },
-      { name: ".bashrc", path: "/root/.bashrc", isDir: false, size: 3072, modTime: "2024-04-22T13:04:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "root", group: "root" },
-      { name: ".lesshst", path: "/root/.lesshst", isDir: false, size: 20, modTime: "2026-12-10T13:09:00Z", mode: "-rw-------", modeOctal: "0600", owner: "root", group: "root" },
-      { name: ".profile", path: "/root/.profile", isDir: false, size: 161, modTime: "2024-04-22T13:04:00Z", mode: "-rw-r--r--", modeOctal: "0644", owner: "root", group: "root" },
-    ],
+    ServerFiles: async (serverId, dir) => {
+      const target =
+        !dir || dir === "~"
+          ? "/root"
+          : dir.startsWith("~/")
+            ? `/root/${dir.slice(2)}`
+            : dir;
+      return (serverFilesData[target] || []).map((entry) => ({ ...entry }));
+    },
+    ChmodServerFile: async (serverId, path, mode) => {
+      let normalized = String(mode).trim().replace(/[^0-7]/g, "");
+      if (normalized.length === 4 && normalized.startsWith("0")) normalized = normalized.slice(1);
+      if (normalized.length === 3) normalized = `0${normalized}`;
+      window.__lastChmod = { path, mode: normalized };
+      for (const list of Object.values(serverFilesData)) {
+        const entry = list.find((item) => item.path === path);
+        if (entry) {
+          entry.modeOctal = normalized;
+          entry.mode = modeSymbolic(normalized, entry.isDir);
+        }
+      }
+    },
     CopyServerFile: async () => "",
     MoveServerFile: async () => "",
     UploadServerFolder: async () => "",
-    ServerReadFile: async () => "# Production notes\n\nService is healthy.\n",
-    ServerWriteFile: async () => {},
+    ServerReadFile: async (serverId, file) => {
+      if (!(file in serverFileContents)) throw new Error(`could not read ${file}`);
+      return serverFileContents[file];
+    },
+    ServerWriteFile: async (serverId, file, content) => {
+      serverFileContents[file] = String(content);
+      window.__lastWrittenFile = { file, content: String(content) };
+    },
     LocalOverview: async () => ({
       ...overview,
       hostname: "amaduls-macbook",
@@ -2075,6 +2160,8 @@ function mockBackend({ theme, brandName }) {
     return true;
   };
   window.__terminalSessions = terminalSessions;
+  window.__serverFileContents = serverFileContents;
+  window.__serverFilesData = serverFilesData;
   try {
     localStorage.setItem("daystack.theme", theme);
   } catch {}
@@ -2342,6 +2429,13 @@ async function run(theme) {
         : null;
     });
 
+  const clearToasts = async () => {
+    await page.evaluate(() => {
+      document.querySelectorAll(".toast-close").forEach((button) => button.click());
+    });
+    await page.waitForTimeout(300);
+  };
+
   // SSH keys manager: list, create, import, detail, reveal gate, delete,
   // install flow, plus the animated sidebar collapse.
   await serverNav.getByRole("button", { name: "SSH keys" }).click();
@@ -2525,21 +2619,107 @@ async function run(theme) {
   await page.keyboard.press("Control+c");
   await page.waitForTimeout(200);
 
-  await page.getByRole("button", { name: "Highlight output", exact: true }).click();
-  await page.waitForTimeout(250);
-  const pressed = await page
-    .getByRole("button", { name: "Highlight output", exact: true })
-    .getAttribute("aria-pressed");
-  if (pressed !== "true") {
-    throw new Error(`Highlight output did not activate: ${pressed}`);
+  if ((await page.getByRole("button", { name: "Highlight output", exact: true }).count()) !== 0) {
+    throw new Error("Highlight output button should be removed");
   }
-  await shot(page, `server-terminal-highlight-${theme}`);
-  await page.keyboard.press("Meta+c");
-  await page.waitForTimeout(250);
+  const copyButton = page
+    .locator(".terminal-actions")
+    .getByRole("button", { name: "Copy terminal output", exact: true });
+  await copyButton.click();
+  await page.waitForTimeout(300);
   const copied = await page.evaluate(() => window.runtime.ClipboardGetText());
-  if (typeof copied !== "string" || !copied.includes("README.md")) {
-    throw new Error(`copy did not capture terminal output: ${String(copied).slice(0, 120)}`);
+  if (typeof copied !== "string" || !copied.includes("README.md") || !copied.includes("whoami")) {
+    throw new Error(`Copy button did not copy terminal output: ${String(copied).slice(0, 160)}`);
   }
+  if ((await page.locator(".terminal-pane.active .xterm-selection > div").count()) !== 0) {
+    throw new Error("terminal selection stayed stuck after copying");
+  }
+  await shot(page, `server-terminal-copy-${theme}`);
+  await clearToasts();
+
+  await page.locator(".terminal-actions").getByRole("button", { name: "Files", exact: true }).click();
+  await page.waitForSelector(".terminal-files");
+  await page.waitForTimeout(250);
+  await shot(page, `server-terminal-files-${theme}`);
+  let filesPanel = page.locator(".terminal-files");
+  await filesPanel.getByRole("textbox", { name: "Folder path" }).fill("/var/www");
+  await filesPanel.getByRole("button", { name: "Go to folder", exact: true }).click();
+  await filesPanel.locator(".tf-row").filter({ hasText: "html" }).waitFor();
+  await filesPanel.locator(".tf-row").filter({ hasText: "html" }).click();
+  await filesPanel.locator(".tf-row").filter({ hasText: "index.html" }).waitFor();
+  await page.waitForTimeout(200);
+  if ((await filesPanel.locator(".tf-kind-icon").count()) < 3) {
+    throw new Error("file/folder icons missing from terminal file list");
+  }
+  await shot(page, `server-terminal-folder-switch-${theme}`);
+  await filesPanel.getByRole("button", { name: "cd here", exact: true }).click();
+  await page.waitForTimeout(450);
+  terminal = await terminalState();
+  if (!terminal || terminal.cwd !== "/var/www/html") {
+    throw new Error(`cd here did not switch terminal folder: ${JSON.stringify(terminal)}`);
+  }
+  await shot(page, `server-terminal-folder-cd-${theme}`);
+
+  await page.locator(".terminal-actions").getByRole("button", { name: "Files", exact: true }).click();
+  await page.waitForSelector(".terminal-files");
+  filesPanel = page.locator(".terminal-files");
+  await filesPanel.locator(".tf-row").filter({ hasText: "index.html" }).waitFor();
+  await filesPanel.locator(".tf-row").filter({ hasText: "index.html" }).click();
+  await page.waitForTimeout(150);
+  await shot(page, `server-terminal-file-selected-${theme}`);
+
+  await filesPanel.getByRole("button", { name: "Permissions", exact: true }).click();
+  await page.waitForSelector('[role="dialog"][aria-label^="Permissions"]');
+  const permsDialog = page.locator('[role="dialog"][aria-label^="Permissions"]');
+  await permsDialog.getByRole("checkbox", { name: "Group Execute" }).check({ force: true });
+  await page.waitForTimeout(250);
+  const permMode = await permsDialog.locator('[aria-label="Numeric permission mode"]').textContent();
+  if (permMode !== "0654") {
+    throw new Error(`permission dialog showed unexpected mode: ${permMode}`);
+  }
+  await shot(page, `server-terminal-permissions-${theme}`);
+  await permsDialog.getByRole("button", { name: "Review permissions", exact: true }).click();
+  await page.waitForTimeout(150);
+  await shot(page, `server-terminal-permissions-confirm-${theme}`);
+  await permsDialog.getByRole("button", { name: "Apply permissions", exact: true }).click();
+  await page.waitForTimeout(400);
+  const chmod = await page.evaluate(() => window.__lastChmod);
+  if (!chmod || chmod.path !== "/var/www/html/index.html" || chmod.mode !== "0654") {
+    throw new Error(`permissions were not applied: ${JSON.stringify(chmod)}`);
+  }
+
+  await filesPanel.locator(".tf-row").filter({ hasText: "index.html" }).click();
+  await filesPanel.getByRole("button", { name: "Edit file", exact: true }).click();
+  await page.waitForSelector('[role="dialog"][aria-label^="Edit"]');
+  await page.locator(".tf-editor-area").waitFor();
+  await page.waitForTimeout(200);
+  await shot(page, `server-terminal-editor-${theme}`);
+  const editor = page.locator(".tf-editor-area");
+  const initialContent = await editor.inputValue();
+  if (!initialContent.includes("Production is healthy")) {
+    throw new Error(`editor did not load selected file: ${initialContent.slice(0, 80)}`);
+  }
+  await editor.fill(`${initialContent}\n<!-- edited from the Daystack terminal -->\n`);
+  await shot(page, `server-terminal-editor-dirty-${theme}`);
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await page.waitForTimeout(400);
+  const savedFile = await page.evaluate(() => window.__lastWrittenFile);
+  if (
+    !savedFile ||
+    savedFile.file !== "/var/www/html/index.html" ||
+    !savedFile.content.includes("edited from the Daystack terminal")
+  ) {
+    throw new Error(`editor did not save back: ${JSON.stringify(savedFile).slice(0, 200)}`);
+  }
+  await shot(page, `server-terminal-editor-saved-${theme}`);
+  await page
+    .locator(".tf-editor-modal .modal-footer")
+    .getByRole("button", { name: "Close", exact: true })
+    .click();
+  await page.waitForTimeout(300);
+  await filesPanel.getByRole("button", { name: "Close terminal files", exact: true }).click();
+  await page.waitForTimeout(250);
+  await clearToasts();
 
   await serverNav.getByRole("button", { name: "Files" }).click();
   await page.waitForTimeout(350);
@@ -2576,6 +2756,24 @@ async function run(theme) {
   await page.waitForTimeout(250);
   await shot(page, `server-file-editor-${theme}`);
   await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+
+  await page.locator(".fm-table tr").filter({ hasText: ".bashrc" }).first().click();
+  await page.locator(".fm-tool").filter({ hasText: "Permissions" }).click();
+  await page.waitForSelector('[role="dialog"][aria-label^="Permissions"]');
+  const filePerms = page.locator('[role="dialog"][aria-label^="Permissions"]');
+  await page.waitForTimeout(300);
+  await shot(page, `server-files-permissions-${theme}`);
+  await filePerms.getByRole("checkbox", { name: "Group Read" }).uncheck({ force: true });
+  await filePerms.getByRole("button", { name: "Review permissions", exact: true }).click();
+  await page.waitForTimeout(150);
+  await shot(page, `server-files-permissions-confirm-${theme}`);
+  await filePerms.getByRole("button", { name: "Apply permissions", exact: true }).click();
+  await page.waitForTimeout(400);
+  const fileChmod = await page.evaluate(() => window.__lastChmod);
+  if (!fileChmod || fileChmod.path !== "/root/.bashrc" || fileChmod.mode !== "0604") {
+    throw new Error(`Files page chmod failed: ${JSON.stringify(fileChmod)}`);
+  }
 
   await serverNav.getByRole("button", { name: "Quick actions" }).click();
   await page.waitForTimeout(300);
