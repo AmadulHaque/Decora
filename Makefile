@@ -1,4 +1,4 @@
-WAILS ?= wails
+WAILS ?= $(shell if command -v wails >/dev/null 2>&1; then command -v wails; else printf '%s/bin/wails' "$$(go env GOPATH)"; fi)
 
 .PHONY: dev build test lint fmt release-macos screenshots
 
