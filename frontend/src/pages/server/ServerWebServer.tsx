@@ -389,19 +389,22 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
               />
             </div>
           ) : (
-            <div className="ws-site-grid">
+            <div className="ws-site-list">
               {sites.map((site) => {
                 const canEdit = site.domains.length > 0;
                 const certDays = site.certificate?.days ?? 0;
                 const certExpiring = certDays > 0 && certDays <= 30;
+                const targetValue =
+                  site.kind === "proxy" && site.proxyTarget ? site.proxyTarget : site.folder;
+                const targetLabel = site.kind === "proxy" ? "Forwards to" : "Folder";
                 return (
-                  <article className="ws-site-card" key={site.configPath + site.name}>
-                    <div className="ws-site-card-top">
-                      <div className="ws-site-identity">
+                  <article className="ws-site-list-item" key={site.configPath + site.name}>
+                    <div className="ws-site-row-top">
+                      <div className="ws-site-row-main">
                         <span className={`ws-site-icon ${site.kind}`}>
                           <Icon name={kindIcon(site.kind)} size={17} />
                         </span>
-                        <div className="ws-site-identity-text">
+                        <div className="ws-site-row-title">
                           <div className="ws-site-domain-row">
                             <span className="ws-site-domain" title={siteTitle(site)}>
                               {siteTitle(site)}
@@ -412,8 +415,6 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                             ) : (
                               <span className="ws-chip off">Disabled</span>
                             )}
-                          </div>
-                          <div className="ws-site-badges">
                             <span className={`ws-chip ws-kind-chip ${site.kind}`}>
                               <Icon name={kindIcon(site.kind)} size={11} /> {kindLabel(site.kind)}
                             </span>
@@ -422,8 +423,37 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                                 <Icon name="lock" size={11} /> HTTPS
                               </span>
                             )}
+                          </div>
+                          <div className="ws-site-row-facts">
+                            {targetValue && (
+                              <div className="ws-site-row-fact">
+                                <span>{targetLabel}</span>
+                                <strong title={targetValue}>{targetValue}</strong>
+                              </div>
+                            )}
                             {site.domains.length > 1 && (
-                              <span className="ws-chip">{site.domains.length} domains</span>
+                              <div className="ws-site-row-fact">
+                                <span>Domains</span>
+                                <strong title={site.domains.join(", ")}>
+                                  {site.domains.join(", ")}
+                                </strong>
+                              </div>
+                            )}
+                            {site.certificate && (
+                              <div className="ws-site-row-fact cert">
+                                <span>Certificate</span>
+                                <strong
+                                  title={site.certificate.subject || site.certificate.path}
+                                >
+                                  {site.certificate.subject || site.certificate.path}
+                                </strong>
+                                {site.certificate.expires && (
+                                  <em className={certExpiring ? "ws-cert-warn" : "ws-cert-ok"}>
+                                    {site.certificate.expires}
+                                    {site.certificate.days ? ` · ${site.certificate.days}d` : ""}
+                                  </em>
+                                )}
+                              </div>
                             )}
                           </div>
                         </div>
@@ -461,63 +491,13 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                       </div>
                     </div>
 
-                    <div className="ws-site-facts">
-                      {site.domains.length > 1 && (
-                        <div className="ws-site-fact">
-                          <span className="ws-site-fact-label">Domains</span>
-                          <div className="ws-site-fact-value">
-                            <strong className="mono">{site.domains.join(", ")}</strong>
-                          </div>
-                        </div>
-                      )}
-                      {site.kind === "proxy" && site.proxyTarget && (
-                        <div className="ws-site-fact">
-                          <span className="ws-site-fact-label">Forwards to</span>
-                          <div className="ws-site-fact-value">
-                            <strong className="mono">{site.proxyTarget}</strong>
-                          </div>
-                        </div>
-                      )}
-                      {site.folder && (
-                        <div className="ws-site-fact">
-                          <span className="ws-site-fact-label">Folder</span>
-                          <div className="ws-site-fact-value">
-                            <strong className="mono">{site.folder}</strong>
-                          </div>
-                        </div>
-                      )}
-                      {site.certificate && (
-                        <div className="ws-site-fact">
-                          <span className="ws-site-fact-label">Certificate</span>
-                          <div className="ws-site-fact-value">
-                            <strong
-                              className="mono ws-site-cert-subject"
-                              title={site.certificate.subject || site.certificate.path}
-                            >
-                              {site.certificate.subject || site.certificate.path}
-                            </strong>
-                            {site.certificate.expires && (
-                              <span className={certExpiring ? "ws-cert-warn" : "ws-cert-ok"}>
-                                Expires {site.certificate.expires}
-                                {site.certificate.days
-                                  ? ` · ${site.certificate.days} days`
-                                  : ""}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="ws-site-foot">
+                    <div className="ws-site-row-foot">
                       <div className="ws-site-config-row">
                         <Icon name="file" size={12} />
                         <span className="ws-site-config mono" title={site.configPath}>
                           {site.configPath}
                         </span>
-                        {site.lines && (
-                          <span className="ws-site-lines">· lines {site.lines}</span>
-                        )}
+                        {site.lines && <span className="ws-site-lines">· lines {site.lines}</span>}
                       </div>
                       <div className="ws-site-foot-links">
                         <button
