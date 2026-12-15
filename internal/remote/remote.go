@@ -18,12 +18,25 @@ import (
 	"daystack/internal/servers"
 )
 
+// KeyProvider resolves private keys stored by the SSH keys manager.
+type KeyProvider interface {
+	PrivateKey(ctx context.Context, id string) ([]byte, string, error)
+	MarkUsed(ctx context.Context, id string) error
+}
+
 type Service struct {
 	servers *servers.Service
+	keys    KeyProvider
 }
 
 func New(serverSvc *servers.Service) *Service {
 	return &Service{servers: serverSvc}
+}
+
+// SetKeyProvider lets key authentication resolve managed keys instead of a
+// file path. It is optional so existing callers and tests keep working.
+func (s *Service) SetKeyProvider(keys KeyProvider) {
+	s.keys = keys
 }
 
 // dial opens an SSH connection using the saved credentials. Unknown host keys
@@ -34,7 +47,7 @@ func (s *Service) dial(ctx context.Context, serverID string) (*ssh.Client, error
 	if err != nil {
 		return nil, err
 	}
-	auth, cleanup, err := authMethods(creds)
+	auth, cleanup, err := s.authMethods(ctx, creds)
 	if err != nil {
 		return nil, err
 	}
@@ -49,6 +62,9 @@ func (s *Service) dial(ctx context.Context, serverID string) (*ssh.Client, error
 	client, err := ssh.Dial("tcp", addr, config)
 	if err != nil {
 		return nil, fmt.Errorf("connect %s: %w", addr, err)
+	}
+	if creds.SSHKeyID != "" && s.keys != nil {
+		_ = s.keys.MarkUsed(ctx, creds.SSHKeyID)
 	}
 	return client, nil
 }
@@ -122,6 +138,7 @@ func (s *Service) Test(ctx context.Context, in servers.Input, existingID string)
 		AuthType:      in.AuthType,
 		Password:      in.Password,
 		KeyPath:       strings.TrimSpace(in.KeyPath),
+		SSHKeyID:      strings.TrimSpace(in.SSHKeyID),
 		KeyPassphrase: in.KeyPassphrase,
 		UseAgent:      in.UseAgent,
 	}
@@ -146,7 +163,7 @@ func (s *Service) Test(ctx context.Context, in servers.Input, existingID string)
 		}
 	}
 
-	auth, cleanup, err := authMethods(creds)
+	auth, cleanup, err := s.authMethods(ctx, creds)
 	if err != nil {
 		return TestResult{}, err
 	}
@@ -209,7 +226,7 @@ func identity(client *ssh.Client) (hostname, osName, kernel string, err error) {
 	return hostname, osName, kernel, nil
 }
 
-func authMethods(creds servers.Credentials) ([]ssh.AuthMethod, func(), error) {
+func (s *Service) authMethods(ctx context.Context, creds servers.Credentials) ([]ssh.AuthMethod, func(), error) {
 	if creds.UseAgent {
 		socket := strings.TrimSpace(os.Getenv("SSH_AUTH_SOCK"))
 		if socket == "" {
@@ -229,17 +246,30 @@ func authMethods(creds servers.Credentials) ([]ssh.AuthMethod, func(), error) {
 		return []ssh.AuthMethod{ssh.Password(creds.Password)}, func() {}, nil
 	}
 
-	path, err := expandPath(creds.KeyPath)
-	if err != nil {
-		return nil, func() {}, err
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, func() {}, fmt.Errorf("read private key %s: %w", path, err)
+	var raw []byte
+	var err error
+	passphrase := creds.KeyPassphrase
+	if creds.SSHKeyID != "" {
+		if s.keys == nil {
+			return nil, func() {}, errors.New("managed SSH keys are not available")
+		}
+		raw, passphrase, err = s.keys.PrivateKey(ctx, creds.SSHKeyID)
+		if err != nil {
+			return nil, func() {}, err
+		}
+	} else {
+		path, pathErr := expandPath(creds.KeyPath)
+		if pathErr != nil {
+			return nil, func() {}, pathErr
+		}
+		raw, err = os.ReadFile(path)
+		if err != nil {
+			return nil, func() {}, fmt.Errorf("read private key %s: %w", path, err)
+		}
 	}
 	var signer ssh.Signer
-	if creds.KeyPassphrase != "" {
-		signer, err = ssh.ParsePrivateKeyWithPassphrase(raw, []byte(creds.KeyPassphrase))
+	if passphrase != "" {
+		signer, err = ssh.ParsePrivateKeyWithPassphrase(raw, []byte(passphrase))
 	} else {
 		signer, err = ssh.ParsePrivateKey(raw)
 	}

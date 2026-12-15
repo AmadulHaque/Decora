@@ -13,8 +13,10 @@ import ServerRuntimes from "./server/ServerRuntimes";
 import ServerCron from "./server/ServerCron";
 import ServerProcesses from "./server/ServerProcesses";
 import ServerUsers from "./server/ServerUsers";
+import ServerSshKeys from "./server/ServerSshKeys";
 import ServerFirewall from "./server/ServerFirewall";
 import ServerDocker from "./server/ServerDocker";
+import ServerPm2 from "./server/ServerPm2";
 
 type Section =
   | "overview"
@@ -25,9 +27,11 @@ type Section =
   | "web"
   | "databases"
   | "runtimes"
+  | "pm2"
   | "cron"
   | "processes"
   | "users"
+  | "sshkeys"
   | "firewall";
 
 interface NavItem {
@@ -41,11 +45,13 @@ const NAV: NavItem[] = [
   { id: "overview", label: "Overview", icon: "dashboard" },
   { id: "quick", label: "Quick actions", icon: "bolt" },
   { id: "terminal", label: "Terminal", icon: "terminal" },
+  { id: "sshkeys", label: "SSH keys", icon: "key" },
   { id: "files", label: "Files", icon: "folder", serverOnly: true },
   { id: "docker", label: "Docker", icon: "docker", serverOnly: true },
   { id: "web", label: "Web server", icon: "globe", serverOnly: true },
   { id: "databases", label: "Databases", icon: "database", serverOnly: true },
   { id: "runtimes", label: "Runtimes", icon: "code", serverOnly: true },
+  { id: "pm2", label: "PM2", icon: "bolt", serverOnly: true },
   { id: "cron", label: "Cron jobs", icon: "clock", serverOnly: true },
   { id: "processes", label: "Processes", icon: "activity", serverOnly: true },
   { id: "users", label: "Users", icon: "users", serverOnly: true },
@@ -68,6 +74,10 @@ const SECTION_META: Record<string, { title: string; description: string }> = {
   runtimes: {
     title: "Runtimes",
     description: "Installed language runtimes and container tooling.",
+  },
+  pm2: {
+    title: "PM2",
+    description: "Node.js processes managed by PM2.",
   },
   cron: {
     title: "Cron jobs",
@@ -142,6 +152,11 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
     }
   }
 
+  function refreshSection() {
+    setSectionReload((value) => value + 1);
+    void checkConnection();
+  }
+
   async function resetHostKey() {
     if (!server) return;
     try {
@@ -164,9 +179,6 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
   return (
     <div className={`service-shell ${props.sidebarCollapsed ? "is-sidebar-collapsed" : ""}`}>
       <aside className="service-sidebar">
-        <div className="service-sidebar-title">{title}</div>
-        <div className="service-sidebar-sub">{subtitle}</div>
-        {server && probe?.os && <div className="service-sidebar-os">{probe.os}</div>}
         <nav className="sidebar-nav" aria-label="Server workspace">
           {nav.map((item) => (
             <button
@@ -182,6 +194,11 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
             </button>
           ))}
         </nav>
+        <div className="service-sidebar-id">
+          <div className="service-sidebar-title">{title}</div>
+          <div className="service-sidebar-sub">{subtitle}</div>
+          {server && probe?.os && <div className="service-sidebar-os">{probe.os}</div>}
+        </div>
       </aside>
 
       <div className="service-main">
@@ -217,13 +234,19 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
               </span>
             )}
             <div className="toolbar-spacer" />
-            {server && (section === "web" || section === "databases" || section === "runtimes" || section === "cron" || section === "processes" || section === "users" || section === "firewall") && (
+            {server && (
               <button
                 className="icon-button"
-                title="Refresh"
-                onClick={() => setSectionReload((value) => value + 1)}
+                title="Refresh and test connection"
+                aria-label="Refresh and test connection"
+                disabled={connection === "checking"}
+                onClick={refreshSection}
               >
-                <Icon name="refresh" size={15} />
+                {connection === "checking" ? (
+                  <Spinner size={14} />
+                ) : (
+                  <Icon name="refresh" size={15} />
+                )}
               </button>
             )}
             {server && (
@@ -257,16 +280,6 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
               </span>
             )}
             {notice && <span className="text-small amount-positive">{notice}</span>}
-            {server && (
-              <button
-                className="btn secondary"
-                onClick={checkConnection}
-                disabled={connection === "checking"}
-              >
-                {connection === "checking" ? <Spinner size={13} /> : <Icon name="bolt" size={13} />}{" "}
-                Test connection
-              </button>
-            )}
             {server && connection === "error" && connectionError.includes("host key changed") && (
               <button className="btn danger" onClick={resetHostKey}>
                 Forget host key
@@ -299,6 +312,9 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
             {section === "runtimes" && server && (
               <ServerRuntimes key={server.id} serverId={server.id} reloadKey={sectionReload} />
             )}
+            {section === "pm2" && server && (
+              <ServerPm2 key={server.id} serverId={server.id} reloadKey={sectionReload} />
+            )}
             {section === "cron" && server && (
               <ServerCron key={server.id} serverId={server.id} reloadKey={sectionReload} />
             )}
@@ -308,6 +324,7 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
             {section === "users" && server && (
               <ServerUsers key={server.id} serverId={server.id} reloadKey={sectionReload} />
             )}
+            {section === "sshkeys" && <ServerSshKeys serverId={server?.id} />}
             {section === "firewall" && server && (
               <ServerFirewall
                 key={server.id}
@@ -322,9 +339,11 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
               section !== "web" &&
               section !== "databases" &&
               section !== "runtimes" &&
+              section !== "pm2" &&
               section !== "cron" &&
               section !== "processes" &&
               section !== "users" &&
+              section !== "sshkeys" &&
               section !== "firewall" &&
               meta &&
               server && (

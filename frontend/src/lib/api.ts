@@ -30,8 +30,12 @@ import type {
   LoanPaymentInput,
   LoanView,
   Note,
+  NoteFolder,
   NoteMeta,
+  NoteSearchResult,
   Person,
+  Pm2ActionInput,
+  Pm2Status,
   QueryResult,
   QuickActionResult,
   QuickActionsStatus,
@@ -41,6 +45,13 @@ import type {
   ServerRecord,
   ServerTestResult,
   SettingsMap,
+  SshKeyInfo,
+  SshKeyInstallResult,
+  SshKeyTarget,
+  CreateSshKeyInput,
+  ImportSshKeyInput,
+  ImportSshPublicKeyInput,
+  LocalSshKey,
   Summary,
   TableInfo,
   Task,
@@ -144,6 +155,21 @@ const WRITE_METHODS = new Set([
   "UpdateNote",
   "DeleteNote",
   "SetVoiceSetting",
+  "CreateNoteIn",
+  "MoveNote",
+  "CreateNoteFolder",
+  "RenameNoteFolder",
+  "MoveNoteFolder",
+  "DeleteNoteFolder",
+  "CreateSshKey",
+  "ImportSshKey",
+  "ImportSshPublicKey",
+  "RenameSshKey",
+  "DeleteSshKey",
+  "UnlockSshKey",
+  "InstallSshKey",
+  "RemoveSshKeyInstall",
+  "InstallSshKeyBulk",
   "BackupNow",
 ]);
 
@@ -259,6 +285,32 @@ export const api = {
   deleteServer: (id: string) => call<void>("DeleteServer", id),
   reorderServers: (ids: string[]) => call<void>("ReorderServers", ids),
   resetHostKey: (id: string) => call<void>("ResetHostKey", id),
+  getSshKeys: () => call<SshKeyInfo[]>("GetSshKeys"),
+  getSshKey: (id: string) => call<SshKeyInfo>("GetSshKey", id),
+  createSshKey: (input: CreateSshKeyInput) =>
+    call<SshKeyInfo>("CreateSshKey", input),
+  importSshKey: (input: ImportSshKeyInput) =>
+    call<SshKeyInfo>("ImportSshKey", input),
+  importSshPublicKey: (input: ImportSshPublicKeyInput) =>
+    call<SshKeyInfo>("ImportSshPublicKey", input),
+  renameSshKey: (id: string, name: string, comment: string) =>
+    call<SshKeyInfo>("RenameSshKey", id, name, comment),
+  deleteSshKey: (id: string) => call<void>("DeleteSshKey", id),
+  revealSshKey: (id: string) => call<string>("RevealSshKey", id),
+  unlockSshKey: (id: string, passphrase: string) =>
+    call<void>("UnlockSshKey", id, passphrase),
+  lockSshKey: (id: string) => call<void>("LockSshKey", id),
+  installSshKey: (keyId: string, serverId: string, remoteUser: string) =>
+    call<SshKeyInstallResult>("InstallSshKey", keyId, serverId, remoteUser),
+  removeSshKeyInstall: (keyId: string, serverId: string, remoteUser: string) =>
+    call<SshKeyInstallResult>("RemoveSshKeyInstall", keyId, serverId, remoteUser),
+  installSshKeyBulk: (keyId: string, targets: SshKeyTarget[]) =>
+    call<SshKeyInstallResult[]>("InstallSshKeyBulk", keyId, targets),
+  pickSshKeyFile: () => call<string>("PickSshKeyFile"),
+  pickSshKeyFolder: () => call<string>("PickSshKeyFolder"),
+  listLocalSshKeys: (folder = "") => call<LocalSshKey[]>("ListLocalSshKeys", folder),
+  readLocalSshKey: (path: string) => call<string>("ReadLocalSshKey", path),
+  exportSshPublicKey: (id: string) => call<string>("ExportSshPublicKey", id),
   serverTest: (id: string) => call<string>("ServerTest", id),
   testServerConnection: (input: ServerInput, existingId = "") =>
     call<ServerTestResult>("TestServerConnection", input, existingId),
@@ -290,6 +342,8 @@ export const api = {
     call<string>("WebServerLogs", serverId, name, kind),
   addWebServerSite: (serverId: string, input: WebServerAddSiteInput) =>
     call<WebServerActionResult>("AddWebServerSite", serverId, input),
+  updateWebServerSite: (serverId: string, name: string, input: WebServerAddSiteInput) =>
+    call<WebServerActionResult>("UpdateWebServerSite", serverId, name, input),
   deleteWebServerSite: (serverId: string, name: string) =>
     call<WebServerActionResult>("DeleteWebServerSite", serverId, name),
   webServerSitePreview: (input: WebServerAddSiteInput) =>
@@ -362,6 +416,9 @@ export const api = {
     call<SystemActionResult>("ServiceAction", serverId, name, action),
   listeningPorts: (serverId: string) =>
     call<ListeningPortInfo[]>("ListeningPorts", serverId),
+  pm2Status: (serverId: string) => call<Pm2Status>("Pm2Status", serverId),
+  pm2Action: (serverId: string, input: Pm2ActionInput) =>
+    call<SystemActionResult>("Pm2Action", serverId, input),
 
   usersStatus: (serverId: string) =>
     call<UsersStatus>("UsersStatus", serverId),
@@ -474,6 +531,19 @@ export const api = {
   updateNote: (id: string, title: string, content: string, icon = "") =>
     call<Note>("UpdateNote", id, title, content, icon),
   deleteNote: (id: string) => call<void>("DeleteNote", id),
+  createNoteIn: (folderId: string, title = "Untitled", content = "", icon = "notes") =>
+    call<Note>("CreateNoteIn", folderId, title, content, icon),
+  moveNote: (id: string, folderId: string) => call<void>("MoveNote", id, folderId),
+  searchNotes: (query: string) => call<NoteSearchResult[]>("SearchNotes", query),
+  getNoteFolders: () => call<NoteFolder[]>("GetNoteFolders"),
+  createNoteFolder: (name: string, parentId = "") =>
+    call<NoteFolder>("CreateNoteFolder", name, parentId),
+  renameNoteFolder: (id: string, name: string) =>
+    call<NoteFolder>("RenameNoteFolder", id, name),
+  moveNoteFolder: (id: string, parentId: string) =>
+    call<void>("MoveNoteFolder", id, parentId),
+  deleteNoteFolder: (id: string, mode: "move" | "delete") =>
+    call<void>("DeleteNoteFolder", id, mode),
 
   setOpenTabCount: (count: number) => call<void>("SetOpenTabCount", count),
   logClientError: (message: string, stack = "") =>

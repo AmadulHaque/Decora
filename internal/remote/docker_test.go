@@ -91,6 +91,19 @@ func TestDockerInstallScript(t *testing.T) {
 	}
 }
 
+func TestDockerUninstallScript(t *testing.T) {
+	script, message, err := buildDockerActionScript(DockerActionInput{Action: "uninstall"})
+	if err != nil {
+		t.Fatalf("uninstall: %v", err)
+	}
+	if message != "Docker removed" {
+		t.Fatalf("message = %q", message)
+	}
+	if !strings.Contains(script, "apt-get purge") || !strings.Contains(script, "/var/lib/docker") {
+		t.Fatalf("uninstall script = %s", script)
+	}
+}
+
 func TestDockerContainerActions(t *testing.T) {
 	script, _, err := buildDockerActionScript(DockerActionInput{Action: "stop", ID: "web-1"})
 	if err != nil {

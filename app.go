@@ -30,6 +30,7 @@ import (
 	"daystack/internal/remote"
 	"daystack/internal/servers"
 	"daystack/internal/settings"
+	"daystack/internal/sshkeys"
 	"daystack/internal/store"
 	"daystack/internal/tasks"
 	"daystack/internal/voice"
@@ -50,6 +51,7 @@ type App struct {
 	loans      *loans.Service
 	tasks      *tasks.Service
 	remote     *remote.Service
+	sshKeys    *sshkeys.Service
 	studio     *dbstudio.Service
 	finsync    *finsync.Service
 	voice      *voice.Service
@@ -66,6 +68,9 @@ func newApp(st *store.Store) *App {
 	serverSvc := servers.New(st.DB)
 	databaseSvc := databases.New(st.DB)
 	remoteSvc := remote.New(serverSvc)
+	sshKeySvc := sshkeys.New(st.DB)
+	sshKeySvc.SetRemote(remoteSvc)
+	remoteSvc.SetKeyProvider(sshKeySvc)
 	settingsSvc := settings.New(st.DB)
 	finsyncSvc := finsync.NewWithKeychain(st.DB, settingsSvc, finsync.Config{
 		BackupDir: filepath.Join(filepath.Dir(st.Path), "backups"),
@@ -86,6 +91,7 @@ func newApp(st *store.Store) *App {
 		loans:      loans.New(st.DB),
 		tasks:      tasks.New(st.DB),
 		remote:     remoteSvc,
+		sshKeys:    sshKeySvc,
 		studio:     dbstudio.New(databaseSvc, remoteSvc),
 		finsync:    finsyncSvc,
 		voice:      voiceSvc,
@@ -106,6 +112,7 @@ func (a *App) startup(ctx context.Context) {
 
 func (a *App) shutdown(ctx context.Context) {
 	a.finsync.Stop()
+	a.sshKeys.LockAll()
 	a.closeTerminals()
 	_ = a.store.Close()
 }
@@ -413,6 +420,147 @@ func (a *App) ResetHostKey(id string) error {
 	return a.servers.ClearHostKey(context.Background(), id)
 }
 
+// ---- SSH keys ----
+
+func (a *App) GetSshKeys() ([]sshkeys.Key, error) {
+	return a.sshKeys.List(context.Background())
+}
+
+func (a *App) GetSshKey(id string) (sshkeys.Key, error) {
+	return a.sshKeys.Get(context.Background(), id)
+}
+
+func (a *App) CreateSshKey(in sshkeys.CreateInput) (sshkeys.Key, error) {
+	return a.sshKeys.Create(context.Background(), in)
+}
+
+func (a *App) ImportSshKey(in sshkeys.ImportInput) (sshkeys.Key, error) {
+	return a.sshKeys.ImportPrivate(context.Background(), in)
+}
+
+func (a *App) ImportSshPublicKey(in sshkeys.PublicInput) (sshkeys.Key, error) {
+	return a.sshKeys.ImportPublic(context.Background(), in)
+}
+
+func (a *App) RenameSshKey(id, name, comment string) (sshkeys.Key, error) {
+	return a.sshKeys.Rename(context.Background(), id, name, comment)
+}
+
+func (a *App) DeleteSshKey(id string) error {
+	return a.sshKeys.Delete(context.Background(), id)
+}
+
+func (a *App) RevealSshKey(id string) (string, error) {
+	return a.sshKeys.RevealPrivate(context.Background(), id)
+}
+
+func (a *App) UnlockSshKey(id, passphrase string) error {
+	return a.sshKeys.Unlock(context.Background(), id, passphrase)
+}
+
+func (a *App) LockSshKey(id string) {
+	a.sshKeys.Lock(id)
+}
+
+func (a *App) InstallSshKey(keyID, serverID, remoteUser string) (sshkeys.InstallResult, error) {
+	return a.sshKeys.Install(context.Background(), keyID, serverID, remoteUser)
+}
+
+func (a *App) RemoveSshKeyInstall(keyID, serverID, remoteUser string) (sshkeys.InstallResult, error) {
+	return a.sshKeys.Remove(context.Background(), keyID, serverID, remoteUser)
+}
+
+// InstallSshKeyBulk installs one key on many servers and emits a progress
+// event per target. One failing server never stops the rest.
+func (a *App) InstallSshKeyBulk(keyID string, targets []sshkeys.Target) ([]sshkeys.InstallResult, error) {
+	out := make([]sshkeys.InstallResult, 0, len(targets))
+	for i, target := range targets {
+		result, err := a.sshKeys.Install(context.Background(), keyID, target.ServerID, target.RemoteUser)
+		if err != nil {
+			result = sshkeys.InstallResult{
+				ServerID:   target.ServerID,
+				RemoteUser: target.RemoteUser,
+				Error:      err.Error(),
+			}
+		}
+		out = append(out, result)
+		if a.ctx != nil {
+			runtime.EventsEmit(a.ctx, "sshkeys:install", map[string]any{
+				"keyId":  keyID,
+				"index":  i + 1,
+				"total":  len(targets),
+				"result": result,
+			})
+		}
+	}
+	return out, nil
+}
+
+// PickSshKeyFile opens the native file picker and returns the file contents.
+// The private key stays in the app process; it is never logged.
+func (a *App) PickSshKeyFile() (string, error) {
+	options := runtime.OpenDialogOptions{Title: "Choose a private key file"}
+	if dir := sshkeys.DefaultSSHDir(); dir != "" {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			options.DefaultDirectory = dir
+		}
+	}
+	file, err := runtime.OpenFileDialog(a.ctx, options)
+	if err != nil || file == "" {
+		return "", err
+	}
+	return sshkeys.ReadLocal(file)
+}
+
+// PickSshKeyFolder lets the user pick a folder that contains SSH key files.
+func (a *App) PickSshKeyFolder() (string, error) {
+	options := runtime.OpenDialogOptions{Title: "Choose a folder with SSH keys"}
+	if dir := sshkeys.DefaultSSHDir(); dir != "" {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			options.DefaultDirectory = dir
+		}
+	}
+	return runtime.OpenDirectoryDialog(a.ctx, options)
+}
+
+// ListLocalSshKeys scans a local folder for SSH keys. An empty folder scans
+// the user's ~/.ssh directory.
+func (a *App) ListLocalSshKeys(folder string) ([]sshkeys.LocalKey, error) {
+	return sshkeys.ListLocal(folder)
+}
+
+// ReadLocalSshKey reads a key file selected from the local key list.
+func (a *App) ReadLocalSshKey(path string) (string, error) {
+	return sshkeys.ReadLocal(path)
+}
+
+// ExportSshPublicKey saves a .pub file for the key.
+func (a *App) ExportSshPublicKey(id string) (string, error) {
+	key, err := a.sshKeys.Get(context.Background(), id)
+	if err != nil {
+		return "", err
+	}
+	target, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Save public key",
+		DefaultFilename: keyFileBase(key.Name) + ".pub",
+	})
+	if err != nil || target == "" {
+		return "", err
+	}
+	if err := os.WriteFile(target, []byte(strings.TrimSpace(key.PublicKey)+"\n"), 0o644); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
+func keyFileBase(name string) string {
+	base := strings.NewReplacer(" ", "-", "/", "-", "\\", "-", ":", "-").Replace(strings.TrimSpace(name))
+	if base == "" {
+		return "ssh-key"
+	}
+	return base
+}
+
 func (a *App) ServerTest(id string) (string, error) {
 	result, err := a.remote.Exec(context.Background(), id, `echo connected; uname -a`)
 	if err != nil {
@@ -491,6 +639,10 @@ func (a *App) WebServerLogs(serverID, name, kind string) (string, error) {
 
 func (a *App) AddWebServerSite(serverID string, in remote.WebServerAddSiteInput) (remote.WebServerActionResult, error) {
 	return a.remote.AddWebServerSite(context.Background(), serverID, in)
+}
+
+func (a *App) UpdateWebServerSite(serverID, name string, in remote.WebServerAddSiteInput) (remote.WebServerActionResult, error) {
+	return a.remote.UpdateWebServerSite(context.Background(), serverID, name, in)
 }
 
 func (a *App) DeleteWebServerSite(serverID, name string) (remote.WebServerActionResult, error) {
@@ -635,6 +787,16 @@ func (a *App) ServiceAction(serverID, name, action string) (remote.SystemActionR
 
 func (a *App) ListeningPorts(serverID string) ([]remote.ListeningPortInfo, error) {
 	return a.remote.ListeningPorts(context.Background(), serverID)
+}
+
+// ---- PM2 ----
+
+func (a *App) Pm2Status(serverID string) (remote.Pm2Status, error) {
+	return a.remote.Pm2Status(context.Background(), serverID)
+}
+
+func (a *App) Pm2Action(serverID string, in remote.Pm2ActionInput) (remote.SystemActionResult, error) {
+	return a.remote.Pm2Action(context.Background(), serverID, in)
 }
 
 // ---- Users & groups ----
@@ -976,6 +1138,38 @@ func (a *App) UpdateNote(id, title, content, icon string) (notes.Note, error) {
 
 func (a *App) DeleteNote(id string) error {
 	return a.notes.Delete(context.Background(), id)
+}
+
+func (a *App) CreateNoteIn(folderID, title, content, icon string) (notes.Note, error) {
+	return a.notes.CreateIn(context.Background(), folderID, title, content, icon)
+}
+
+func (a *App) MoveNote(id, folderID string) error {
+	return a.notes.MoveNote(context.Background(), id, folderID)
+}
+
+func (a *App) SearchNotes(query string) ([]notes.SearchResult, error) {
+	return a.notes.Search(context.Background(), query)
+}
+
+func (a *App) GetNoteFolders() ([]notes.Folder, error) {
+	return a.notes.ListFolders(context.Background())
+}
+
+func (a *App) CreateNoteFolder(name, parentID string) (notes.Folder, error) {
+	return a.notes.CreateFolder(context.Background(), name, parentID)
+}
+
+func (a *App) RenameNoteFolder(id, name string) (notes.Folder, error) {
+	return a.notes.RenameFolder(context.Background(), id, name)
+}
+
+func (a *App) MoveNoteFolder(id, parentID string) error {
+	return a.notes.MoveFolder(context.Background(), id, parentID)
+}
+
+func (a *App) DeleteNoteFolder(id, mode string) error {
+	return a.notes.DeleteFolder(context.Background(), id, mode)
 }
 
 // ---- Budgets ----
