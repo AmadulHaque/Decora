@@ -30,6 +30,7 @@ import (
 	"daystack/internal/remote"
 	"daystack/internal/servers"
 	"daystack/internal/settings"
+	"daystack/internal/sshkeys"
 	"daystack/internal/store"
 	"daystack/internal/tasks"
 )
@@ -49,6 +50,7 @@ type App struct {
 	loans      *loans.Service
 	tasks      *tasks.Service
 	remote     *remote.Service
+	sshKeys    *sshkeys.Service
 	studio     *dbstudio.Service
 	finsync    *finsync.Service
 
@@ -64,6 +66,9 @@ func newApp(st *store.Store) *App {
 	serverSvc := servers.New(st.DB)
 	databaseSvc := databases.New(st.DB)
 	remoteSvc := remote.New(serverSvc)
+	sshKeySvc := sshkeys.New(st.DB)
+	sshKeySvc.SetRemote(remoteSvc)
+	remoteSvc.SetKeyProvider(sshKeySvc)
 	settingsSvc := settings.New(st.DB)
 	finsyncSvc := finsync.NewWithKeychain(st.DB, settingsSvc, finsync.Config{
 		BackupDir: filepath.Join(filepath.Dir(st.Path), "backups"),
@@ -83,6 +88,7 @@ func newApp(st *store.Store) *App {
 		loans:      loans.New(st.DB),
 		tasks:      tasks.New(st.DB),
 		remote:     remoteSvc,
+		sshKeys:    sshKeySvc,
 		studio:     dbstudio.New(databaseSvc, remoteSvc),
 		finsync:    finsyncSvc,
 		terminals:  map[string]*remote.PtySession{},
@@ -102,6 +108,7 @@ func (a *App) startup(ctx context.Context) {
 
 func (a *App) shutdown(ctx context.Context) {
 	a.finsync.Stop()
+	a.sshKeys.LockAll()
 	a.closeTerminals()
 	_ = a.store.Close()
 }
@@ -405,6 +412,132 @@ func (a *App) ReorderServers(ids []string) error {
 
 func (a *App) ResetHostKey(id string) error {
 	return a.servers.ClearHostKey(context.Background(), id)
+}
+
+// ---- SSH keys ----
+
+func (a *App) GetSshKeys() ([]sshkeys.Key, error) {
+	return a.sshKeys.List(context.Background())
+}
+
+func (a *App) GetSshKey(id string) (sshkeys.Key, error) {
+	return a.sshKeys.Get(context.Background(), id)
+}
+
+func (a *App) CreateSshKey(in sshkeys.CreateInput) (sshkeys.Key, error) {
+	return a.sshKeys.Create(context.Background(), in)
+}
+
+func (a *App) ImportSshKey(in sshkeys.ImportInput) (sshkeys.Key, error) {
+	return a.sshKeys.ImportPrivate(context.Background(), in)
+}
+
+func (a *App) ImportSshPublicKey(in sshkeys.PublicInput) (sshkeys.Key, error) {
+	return a.sshKeys.ImportPublic(context.Background(), in)
+}
+
+func (a *App) RenameSshKey(id, name, comment string) (sshkeys.Key, error) {
+	return a.sshKeys.Rename(context.Background(), id, name, comment)
+}
+
+func (a *App) DeleteSshKey(id string) error {
+	return a.sshKeys.Delete(context.Background(), id)
+}
+
+func (a *App) RevealSshKey(id string) (string, error) {
+	return a.sshKeys.RevealPrivate(context.Background(), id)
+}
+
+func (a *App) UnlockSshKey(id, passphrase string) error {
+	return a.sshKeys.Unlock(context.Background(), id, passphrase)
+}
+
+func (a *App) LockSshKey(id string) {
+	a.sshKeys.Lock(id)
+}
+
+func (a *App) InstallSshKey(keyID, serverID, remoteUser string) (sshkeys.InstallResult, error) {
+	return a.sshKeys.Install(context.Background(), keyID, serverID, remoteUser)
+}
+
+func (a *App) RemoveSshKeyInstall(keyID, serverID, remoteUser string) (sshkeys.InstallResult, error) {
+	return a.sshKeys.Remove(context.Background(), keyID, serverID, remoteUser)
+}
+
+// InstallSshKeyBulk installs one key on many servers and emits a progress
+// event per target. One failing server never stops the rest.
+func (a *App) InstallSshKeyBulk(keyID string, targets []sshkeys.Target) ([]sshkeys.InstallResult, error) {
+	out := make([]sshkeys.InstallResult, 0, len(targets))
+	for i, target := range targets {
+		result, err := a.sshKeys.Install(context.Background(), keyID, target.ServerID, target.RemoteUser)
+		if err != nil {
+			result = sshkeys.InstallResult{
+				ServerID:   target.ServerID,
+				RemoteUser: target.RemoteUser,
+				Error:      err.Error(),
+			}
+		}
+		out = append(out, result)
+		if a.ctx != nil {
+			runtime.EventsEmit(a.ctx, "sshkeys:install", map[string]any{
+				"keyId":  keyID,
+				"index":  i + 1,
+				"total":  len(targets),
+				"result": result,
+			})
+		}
+	}
+	return out, nil
+}
+
+// PickSshKeyFile opens the native file picker and returns the file contents.
+// The private key stays in the app process; it is never logged.
+func (a *App) PickSshKeyFile() (string, error) {
+	file, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "Choose a private key file",
+	})
+	if err != nil || file == "" {
+		return "", err
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		return "", err
+	}
+	if info.Size() > 256*1024 {
+		return "", fmt.Errorf("key file is larger than 256 KB")
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+// ExportSshPublicKey saves a .pub file for the key.
+func (a *App) ExportSshPublicKey(id string) (string, error) {
+	key, err := a.sshKeys.Get(context.Background(), id)
+	if err != nil {
+		return "", err
+	}
+	target, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Save public key",
+		DefaultFilename: keyFileBase(key.Name) + ".pub",
+	})
+	if err != nil || target == "" {
+		return "", err
+	}
+	if err := os.WriteFile(target, []byte(strings.TrimSpace(key.PublicKey)+"\n"), 0o644); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
+func keyFileBase(name string) string {
+	base := strings.NewReplacer(" ", "-", "/", "-", "\\", "-", ":", "-").Replace(strings.TrimSpace(name))
+	if base == "" {
+		return "ssh-key"
+	}
+	return base
 }
 
 func (a *App) ServerTest(id string) (string, error) {

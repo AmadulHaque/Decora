@@ -413,7 +413,6 @@ export default function App() {
         newTabItems={newTabItems}
         onSettings={() => openSettings("general")}
         onUpdates={() => openSettings("updates")}
-        onUpgrade={() => openSettings("services")}
         sidebarCollapsed={sidebarCollapsed}
         onToggleSidebar={() => setSidebarCollapsed((value) => !value)}
       />
