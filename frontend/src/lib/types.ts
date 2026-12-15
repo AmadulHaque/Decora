@@ -498,6 +498,24 @@ export interface LocalSshKey {
   kind: "private" | "public" | string;
 }
 
+export interface SshKeySource {
+  serverId: string;
+  username: string;
+  folder: string;
+  updatedAt: string;
+}
+
+export interface ServerSshKey {
+  name: string;
+  path: string;
+  type: string;
+  kind: "private" | "public" | string;
+  fingerprint: string;
+  publicKey: string;
+  comment: string;
+  passphraseProtected: boolean;
+}
+
 export interface SshKeyTarget {
   serverId: string;
   remoteUser: string;
