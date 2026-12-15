@@ -10,7 +10,7 @@ export interface NewTabItem {
   onSelect: () => void;
 }
 
-type Menu = "services" | "newtab" | null;
+type Menu = "newtab" | null;
 
 export default function TabBar(props: {
   tabs: ShellTab[];
@@ -18,6 +18,7 @@ export default function TabBar(props: {
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   newTabItems: NewTabItem[];
+  onHome: () => void;
   onSettings: () => void;
   onUpdates: () => void;
   sidebarCollapsed: boolean;
@@ -115,15 +116,16 @@ export default function TabBar(props: {
     <header className={`topbar ${isMac ? "is-macos" : ""}`}>
       <button
         ref={gridRef}
-        className={`topbar-grid ${homeActive ? "active" : ""} ${menu === "services" ? "open" : ""}`}
+        className={`topbar-grid ${homeActive ? "active" : ""}`}
         type="button"
-        title="All services"
-        aria-label="All services"
-        aria-haspopup="menu"
-        aria-expanded={menu === "services"}
-        onClick={() => toggleMenu("services", gridRef.current)}
+        title={homeActive ? "Home" : "Go to Home"}
+        aria-label={homeActive ? "Home" : "Go to Home"}
+        onClick={() => {
+          setMenu(null);
+          props.onHome();
+        }}
       >
-        <Icon name="grid" size={17} />
+        <Icon name={homeActive ? "home" : "grid"} size={16} />
       </button>
 
       <div className="tab-strip">
@@ -222,9 +224,7 @@ export default function TabBar(props: {
           style={{ top: anchor.top, left: anchor.left }}
           role="menu"
         >
-          <div className="popover-title">
-            {menu === "services" ? "All services" : "New tab"}
-          </div>
+          <div className="popover-title">{menu === "newtab" ? "New tab" : ""}</div>
           {props.newTabItems.map((item) => (
             <button
               key={item.key}
