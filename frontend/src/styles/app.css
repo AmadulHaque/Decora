@@ -9727,3 +9727,83 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------------- PM2 ---------------- */
+
+.svc-card-title .ws-chip,
+.svc-card-title .svc-tab-count {
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+.pm2-table th:nth-child(1) {
+  width: 190px;
+}
+
+.pm2-table th:nth-child(2) {
+  width: 100px;
+}
+
+.pm2-table th:nth-child(3),
+.pm2-table th:nth-child(4) {
+  width: 82px;
+}
+
+.pm2-table th:nth-child(5) {
+  width: 82px;
+}
+
+.pm2-table th:nth-child(6) {
+  width: 88px;
+}
+
+.pm2-table th:last-child {
+  width: 132px;
+}
+
+.pm2-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--fs-base);
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm2-meta {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm2-restarts.warn {
+  color: var(--warning);
+  font-weight: 650;
+}
+
+.pm2-script-cell {
+  overflow: hidden;
+}
+
+.pm2-script {
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm2-script-meta {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

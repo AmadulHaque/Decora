@@ -779,6 +779,16 @@ func (a *App) ListeningPorts(serverID string) ([]remote.ListeningPortInfo, error
 	return a.remote.ListeningPorts(context.Background(), serverID)
 }
 
+// ---- PM2 ----
+
+func (a *App) Pm2Status(serverID string) (remote.Pm2Status, error) {
+	return a.remote.Pm2Status(context.Background(), serverID)
+}
+
+func (a *App) Pm2Action(serverID string, in remote.Pm2ActionInput) (remote.SystemActionResult, error) {
+	return a.remote.Pm2Action(context.Background(), serverID, in)
+}
+
 // ---- Users & groups ----
 
 func (a *App) UsersStatus(serverID string) (remote.UsersStatus, error) {

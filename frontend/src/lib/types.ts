@@ -1136,6 +1136,42 @@ export interface ListeningPortInfo {
   pid: number;
 }
 
+/* ---------------- PM2 ---------------- */
+
+export interface Pm2Process {
+  id: number;
+  name: string;
+  pid: number;
+  status: string;
+  cpu: number;
+  memory: string;
+  memoryBytes: number;
+  uptime: string;
+  restarts: number;
+  unstableRestarts: number;
+  mode: string;
+  script: string;
+  cwd: string;
+  args: string;
+  namespace: string;
+  watch: boolean;
+}
+
+export interface Pm2Status {
+  installed: boolean;
+  version: string;
+  saved: boolean;
+  processes: Pm2Process[];
+}
+
+export interface Pm2ActionInput {
+  action: string;
+  name?: string;
+  script?: string;
+  args?: string;
+  cwd?: string;
+}
+
 /* ---------------- Users & groups ---------------- */
 
 export interface SystemUser {

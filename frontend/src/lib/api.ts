@@ -34,6 +34,8 @@ import type {
   NoteMeta,
   NoteSearchResult,
   Person,
+  Pm2ActionInput,
+  Pm2Status,
   QueryResult,
   QuickActionResult,
   QuickActionsStatus,
@@ -401,6 +403,9 @@ export const api = {
     call<SystemActionResult>("ServiceAction", serverId, name, action),
   listeningPorts: (serverId: string) =>
     call<ListeningPortInfo[]>("ListeningPorts", serverId),
+  pm2Status: (serverId: string) => call<Pm2Status>("Pm2Status", serverId),
+  pm2Action: (serverId: string, input: Pm2ActionInput) =>
+    call<SystemActionResult>("Pm2Action", serverId, input),
 
   usersStatus: (serverId: string) =>
     call<UsersStatus>("UsersStatus", serverId),
