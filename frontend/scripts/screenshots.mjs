@@ -2857,6 +2857,7 @@ async function run(theme) {
     throw new Error(`Files page chmod failed: ${JSON.stringify(fileChmod)}`);
   }
 
+  await clearToasts();
   await serverNav.getByRole("button", { name: "Quick actions" }).click();
   await page.waitForTimeout(300);
   if ((await page.locator(".qa-group").count()) !== 5) {
@@ -3451,6 +3452,7 @@ async function run(theme) {
 
   await page.locator(".finance-sidebar").getByRole("button", { name: "Dashboard" }).click();
   await page.waitForTimeout(250);
+  await clearToasts();
   await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();
   await page.waitForTimeout(250);
   await shot(page, `settings-general-${theme}`);
