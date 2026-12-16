@@ -92,6 +92,14 @@ import type {
   DeployTemplateInput,
   DeployTemplateResult,
   DeployKeyResult,
+  DeployHome,
+  DeployProject,
+  DeployJob,
+  DeployRecord,
+  DeployServiceConfig,
+  DeployServiceStatus,
+  DeployScriptSuggestion,
+  DeployRepoScan,
   GitHubStatus,
   GitHubTestResult,
 } from "./types";
@@ -182,6 +190,10 @@ const WRITE_METHODS = new Set([
   "BackupNow",
   "DeployZip",
   "DeployRollback",
+  "SaveDeployProject",
+  "DeleteDeployProject",
+  "StartDeploy",
+  "RedeployProject",
   "ConnectGitHub",
   "DisconnectGitHub",
   "AddGitHubDeployKey",
@@ -560,6 +572,28 @@ export const api = {
     call<void>("DeleteNoteFolder", id, mode),
 
   deployStatus: (serverId: string) => call<DeployStatus>("DeployStatus", serverId),
+  deployHome: (serverId: string) => call<DeployHome>("DeployHome", serverId),
+  deployRepositoryScan: (repository: string, branch = "") =>
+    call<DeployRepoScan>("DeployRepositoryScan", repository, branch),
+  saveDeployProject: (project: DeployProject) =>
+    call<DeployProject>("SaveDeployProject", project),
+  getDeployProject: (id: string) => call<DeployProject>("GetDeployProject", id),
+  deleteDeployProject: (id: string, deleteServerFiles = false) =>
+    call<void>("DeleteDeployProject", id, deleteServerFiles),
+  startDeploy: (project: DeployProject) => call<DeployJob>("StartDeploy", project),
+  redeployProject: (projectId: string) =>
+    call<DeployJob>("RedeployProject", projectId),
+  deployJob: (jobId: string) => call<DeployJob>("DeployJob", jobId),
+  serverActiveDeployJob: (serverId: string) =>
+    call<DeployJob>("ServerActiveDeployJob", serverId),
+  deployHistory: (projectId: string, limit = 50, offset = 0) =>
+    call<DeployRecord[]>("DeployHistory", projectId, limit, offset),
+  testDeployService: (serverId: string, service: DeployServiceConfig) =>
+    call<DeployServiceStatus>("TestDeployService", serverId, service),
+  deployServiceStatuses: (serverId: string, services: DeployServiceConfig[]) =>
+    call<DeployServiceStatus[]>("DeployServiceStatuses", serverId, services),
+  deployScriptSuggestion: (stack: string) =>
+    call<DeployScriptSuggestion>("DeployScriptSuggestion", stack),
   pickDeployZip: () => call<DeployZipScan>("PickDeployZip"),
   scanDeployZip: (path: string) => call<DeployZipScan>("ScanDeployZip", path),
   deployZip: (serverId: string, input: DeployZipInput) =>

@@ -604,10 +604,10 @@ const ICONS: Record<string, ReactNode> = {
 
 export type IconName = keyof typeof ICONS;
 
-export function Icon(props: { name: IconName | string; size?: number }) {
+export function Icon(props: { name: IconName | string; size?: number; className?: string }) {
   return (
     <svg
-      className="icon"
+      className={`icon ${props.className ?? ""}`}
       width={props.size ?? 16}
       height={props.size ?? 16}
       viewBox="0 0 24 24"
