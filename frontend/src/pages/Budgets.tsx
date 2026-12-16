@@ -93,7 +93,6 @@ export default function Budgets(props: {
       <header className="page-header">
         <div>
           <h1 className="page-title">{t("nav.budgets")}</h1>
-          <p className="page-subtitle">{t("budgets.subtitle")}</p>
         </div>
         <div className="page-actions">
           <button className="btn primary" onClick={openCreate}>
@@ -115,7 +114,6 @@ export default function Budgets(props: {
       ) : budgets.length === 0 ? (
         <EmptyState
           title={t("budgets.empty")}
-          hint={t("budgets.emptyHint")}
           mark={<Icon name="chart" size={20} />}
           action={
             <button className="btn primary" onClick={openCreate}>

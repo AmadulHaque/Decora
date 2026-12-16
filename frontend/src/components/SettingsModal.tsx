@@ -100,7 +100,6 @@ function General(props: {
   onChange: (key: string, value: string) => Promise<void>;
   onThemeChange: (mode: ThemeMode) => void;
 }) {
-  const { t } = props.i18n;
   const settings = props.settings;
   const brandName = settings.brand_name || "Daystack";
   const brandIcon = settings.brand_icon || "";
@@ -158,9 +157,6 @@ function General(props: {
   return (
     <>
       <h3 className="settings-section-title">Appearance</h3>
-      <p className="settings-section-hint">
-        Choose how {brandName} looks. Match system follows your operating system.
-      </p>
       <div className="theme-cards">
         {(
           [
@@ -188,10 +184,6 @@ function General(props: {
       <div className="divider" />
 
       <h3 className="settings-section-title">Branding</h3>
-      <p className="settings-section-hint">
-        Name and icon are yours. They are used in the window title, Home, Settings and the
-        favicon.
-      </p>
       <div className="brand-row">
         <span className="brand-preview" style={{ width: 48, height: 48 }}>
           {brandIcon ? <img src={brandIcon} alt="" /> : <Icon name="layers" size={20} />}
@@ -244,9 +236,6 @@ function General(props: {
       <div className="setting-row">
         <div>
           <div className="setting-label">Ask before quitting while tabs are open</div>
-          <div className="setting-hint">
-            Shows a confirmation when closing the window with service tabs open.
-          </div>
         </div>
         <label className="switch">
           <input
@@ -261,7 +250,6 @@ function General(props: {
       <div className="setting-row">
         <div>
           <div className="setting-label">Number format</div>
-          <div className="setting-hint">How amounts are displayed. Currency stays ৳ BDT.</div>
         </div>
         <div className="segmented">
           <button
@@ -282,22 +270,14 @@ function General(props: {
       <div className="setting-row">
         <div>
           <div className="setting-label">About</div>
-          <div className="setting-hint">
-            {brandName} · {t("settings.version")} {props.version || "—"} · SQLite · local-first
-          </div>
         </div>
       </div>
       <div className="setting-row">
-        <div className="setting-hint">{t("settings.dataNote")}</div>
       </div>
 
       <div className="divider" />
 
       <h3 className="settings-section-title">Data & saving</h3>
-      <p className="settings-section-hint">
-        Every action writes straight to SQLite before its toast appears. Notes autosave 700
-        ms after you stop typing, and also on blur.
-      </p>
       <div className="card saving-card">
         <div className="kv-list">
           <dt>Database</dt>
@@ -348,10 +328,6 @@ function Services(props: {
   return (
     <>
       <h3 className="settings-section-title">Your services</h3>
-      <p className="settings-section-hint">
-        Choose which services appear on Home and in the tab menu. Only enabled services show
-        up; you can change this at any time.
-      </p>
 
       <div className="service-settings-list">
         {SERVICE_META.map((service) => {
@@ -364,7 +340,6 @@ function Services(props: {
               </span>
               <div className="service-settings-main">
                 <div className="setting-label">{service.label}</div>
-                <div className="setting-hint">{service.description}</div>
               </div>
               {busy === service.id ? (
                 <Spinner size={14} />
@@ -389,11 +364,6 @@ function Services(props: {
           );
         })}
       </div>
-
-      <p className="form-note" style={{ marginTop: 10 }}>
-        At least one service must stay enabled. Disabled services are hidden from Home and
-        their tabs close immediately; re-enabling brings them back.
-      </p>
       {error && <div className="form-error">{error}</div>}
     </>
   );
@@ -421,10 +391,6 @@ function Security() {
   return (
     <>
       <h3 className="settings-section-title">Security</h3>
-      <p className="settings-section-hint">
-        Finance data stays on this computer by default. If you enable Google Sheets in
-        Connection, only the Daystack Finance spreadsheet is mirrored to your Google Drive.
-      </p>
 
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="panel-title">Local-first storage</div>
@@ -680,10 +646,6 @@ function Connection() {
   return (
     <>
       <h3 className="settings-section-title">Connection</h3>
-      <p className="settings-section-hint">
-        Choose where Finance stores its data. This device is the default. Google Sheets is
-        opt-in and mirrors only the finance spreadsheet.
-      </p>
 
       {error && <div className="form-error" style={{ marginBottom: 12 }}>{error}</div>}
       {message && <p className="text-small amount-positive" style={{ marginBottom: 12 }}>{message}</p>}
@@ -700,7 +662,6 @@ function Connection() {
           </span>
           <span className="conn-choice-main">
             <span className="conn-choice-title">This device</span>
-            <span className="conn-choice-hint">SQLite · default · works offline</span>
           </span>
         </button>
         <button
@@ -715,7 +676,6 @@ function Connection() {
           </span>
           <span className="conn-choice-main">
             <span className="conn-choice-title">Google Sheets</span>
-            <span className="conn-choice-hint">Mirrors finance data to your Google Drive</span>
           </span>
         </button>
       </div>
@@ -796,12 +756,6 @@ function Connection() {
           />
         </label>
 
-        <div className="form-note">
-          Daystack creates its own spreadsheet and only ever touches that file. Your local
-          SQLite database is backed up before the first sync. The client secret and refresh
-          token are stored in the macOS Keychain, never in SQLite.
-        </div>
-
         <div className="conn-actions">
           <button type="button" className="btn secondary" onClick={() => void saveConfig()} disabled={busy !== ""}>
             {busy === "save" && <Spinner size={13} />} Save config
@@ -870,9 +824,6 @@ function Updates(props: { i18n: I18n; version: string }) {
   return (
     <>
       <h3 className="settings-section-title">Updates</h3>
-      <p className="settings-section-hint">
-        This is a local desktop build. There is no automatic update feed configured.
-      </p>
 
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="kv-list">
@@ -952,9 +903,6 @@ function Backup(props: { i18n: I18n }) {
   return (
     <>
       <h3 className="settings-section-title">Backup</h3>
-      <p className="settings-section-hint">
-        Backups are consistent SQLite snapshots stored next to your database.
-      </p>
 
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="card-head">

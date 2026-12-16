@@ -98,7 +98,6 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
   const configFiles = status?.configFiles ?? [];
   const activeInstalled = installed.filter((server) => server.active).length;
   const httpsSites = sites.filter((site) => site.https).length;
-  const enabledSites = sites.filter((site) => site.enabled).length;
   const WEB_SERVER_ORDER = ["nginx", "apache2", "httpd", "caddy", "openlitespeed", "lighttpd"];
   const orderOf = (name: string) => {
     const index = WEB_SERVER_ORDER.indexOf(name);
@@ -211,11 +210,6 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                   </span>
                 )}
               </div>
-              <p className="wsp-hero-sub">
-                {primaryServer
-                  ? `${installedServers.length} enabled · ${activeInstalled} running · ${availableCount} available to enable`
-                  : "Choose a web server below to start serving sites and reverse proxies."}
-              </p>
             </div>
           </div>
           <div className="wsp-hero-stats">
@@ -289,7 +283,6 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
             <h3>
               Enabled on this server <span className="ws-count">{installedServers.length}</span>
             </h3>
-            <p>Installed web servers, their current state, version and service controls.</p>
           </div>
           <div className="wsp-section-tools">
             {loading && <Spinner size={14} />}
@@ -309,8 +302,7 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
             <EmptyState
               mark={<Icon name="globe" size={20} />}
               title="No web server enabled yet"
-              hint="Choose one from Available to enable below."
-            />
+                    />
           </div>
         ) : (
           <div className="wsp-enabled-list">
@@ -337,9 +329,6 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                           {server.bootEnabled ? "Starts on boot" : "Manual start"}
                         </span>
                       </div>
-                      <p className="wsp-server-desc">
-                        {server.description || `Service ${server.name}`}
-                      </p>
                     </div>
                   </div>
                   <dl className="wsp-facts">
@@ -508,11 +497,6 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
             <h3>
               Available to enable <span className="ws-count">{availableServers.length}</span>
             </h3>
-            <p>
-              {availableServers.length === 0
-                ? "All supported web servers are already enabled on this server."
-                : "Install a supported server below; it moves to Enabled on this server with its own controls."}
-            </p>
           </div>
         </div>
 
@@ -544,7 +528,6 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                           {blocked ? "Prerequisite missing" : "Available"}
                         </span>
                       </div>
-                      <p>{server.description || `Install ${server.label} on this server.`}</p>
                     </div>
                   </div>
 
@@ -579,11 +562,6 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                   )}
 
                   <div className="wsp-available-foot">
-                    <span className="wsp-install-note">
-                      {blocked
-                        ? "Resolve the missing prerequisite before installing."
-                        : "Installs, enables at boot and starts the service."}
-                    </span>
                     <button
                       type="button"
                       className="btn primary small"
@@ -616,14 +594,6 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
               <h3>
                 Nginx sites <span className="ws-count">{sites.length}</span>
               </h3>
-              <p>
-                {sites.length === 0
-                  ? "Add a static site, a PHP app or a reverse proxy."
-                  : `${enabledSites} enabled site${enabledSites === 1 ? "" : "s"}${
-                      httpsSites > 0 ? ` · ${httpsSites} with HTTPS` : ""
-                    }`}
-                {!nginx.active && " · Nginx is stopped — start it to serve these sites."}
-              </p>
             </div>
             <div className="wsp-section-tools">
               <button
@@ -650,7 +620,6 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
               <EmptyState
                 mark={<Icon name="globe" size={20} />}
                 title="No sites yet"
-                hint="Add a static site, a PHP app or a reverse proxy."
                 action={
                   <button
                     type="button"
@@ -809,7 +778,6 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
             </span>
             <div className="wsp-section-title">
               <h3>Sites</h3>
-              <p>Nginx site management</p>
             </div>
           </div>
           <div className="wsp-prereq-panel">
@@ -836,7 +804,6 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
             <h3>
               Listening ports <span className="ws-count">{ports.length}</span>
             </h3>
-            <p>Ports 80, 443 and every other web listener on this server.</p>
           </div>
         </div>
         {ports.length === 0 ? (
@@ -1065,7 +1032,7 @@ function SiteDialog(props: {
               >
                 <Icon name={option.icon} size={16} />
                 <strong>{option.label}</strong>
-                <span>{unavailable ? "PHP-FPM prerequisite missing" : option.hint}</span>
+                {unavailable && <span>PHP-FPM prerequisite missing</span>}
               </button>
             );
           })}
@@ -1100,27 +1067,6 @@ function SiteDialog(props: {
           />
         </label>
       )}
-
-      {kind !== "proxy" && (
-        <div className="form-note">
-          Created with a welcome page if it doesn&apos;t exist yet. An existing folder is left as it
-          is.
-        </div>
-      )}
-      <div className="form-note">
-        {editing && props.site ? (
-          <>
-            Saved to <span className="mono">{props.site.configPath}</span>. The site keeps its
-            enabled state, and Nginx&apos;s configuration is tested before it reloads.
-          </>
-        ) : (
-          <>
-            Saved to <span className="mono">/etc/nginx/sites-available/{input.domain || "example.com"}</span>.
-            Nginx&apos;s configuration is tested before it reloads, and nothing changes if the test
-            fails.
-          </>
-        )}
-      </div>
 
       <button type="button" className="link-button" onClick={() => setShowConfig((value) => !value)}>
         {showConfig ? "Hide the configuration" : "Show the configuration"}
@@ -1228,9 +1174,7 @@ function ConfigFilesDialog(props: { serverId: string; files: string[]; onClose: 
       }
     >
       {props.files.length === 0 ? (
-        <p className="text-faint text-small">
-          No configuration files were reported. Run a config test to refresh.
-        </p>
+        <p className="text-faint text-small">No configuration files</p>
       ) : (
         <div className="ws-config">
           <div className="ws-config-list">

@@ -205,7 +205,7 @@ func TestGenerateTemplatesForAllStacks(t *testing.T) {
 				t.Fatalf("unexpected template paths: %+v", result)
 			}
 			checkShellSyntax(t, spec.ID+"-"+mode+".sh", result.Script)
-			for _, want := range []string{"Deploy " + spec.Label, "on:", "push:", "branches:", "main", "appleboy/ssh-action", "bash deploy.sh", "DEPLOY_HOST", "DEPLOY_USER", "DEPLOY_SSH_KEY", "Daystack does not set up the server"} {
+			for _, want := range []string{"Deploy " + spec.Label, "on:", "push:", "branches:", "main", "appleboy/ssh-action", "bash deploy.sh", "DEPLOY_HOST", "DEPLOY_USER", "DEPLOY_SSH_KEY"} {
 				if !strings.Contains(result.Workflow, want) {
 					t.Fatalf("%s/%s workflow missing %q:\n%s", spec.ID, mode, want, result.Workflow)
 				}

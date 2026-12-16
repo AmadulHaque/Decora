@@ -735,13 +735,6 @@ export default function ServerFiles(props: { serverId: string }) {
                     ? "Only hidden entries here"
                     : "This folder is empty"
               }
-              hint={
-                filter.trim()
-                  ? "Try a different filter or clear the search."
-                  : entries.length > 0
-                    ? "Turn on Hidden to show dotfiles in this folder."
-                    : "Nothing to show here. Use Up to browse another directory."
-              }
               mark={<Icon name="folder" size={20} />}
             />
           </div>

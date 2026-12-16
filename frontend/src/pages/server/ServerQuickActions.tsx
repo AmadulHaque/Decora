@@ -227,7 +227,6 @@ export default function ServerQuickActions(props: { server?: ServerRecord }) {
               <span className="ws-chip accent">{GROUPS.length} groups</span>
               {props.server && <span className="ws-chip">{props.server.name}</span>}
             </div>
-            <p>Routine maintenance and safe server changes, organised into one place.</p>
           </div>
         </div>
         <div className="qa-hero-stats">
@@ -255,7 +254,6 @@ export default function ServerQuickActions(props: { server?: ServerRecord }) {
               </span>
               <div className="qa-group-heading">
                 <h3>{group.title}</h3>
-                <p>{group.description}</p>
               </div>
               <span className="qa-group-count">{group.rows.length}</span>
             </div>

@@ -162,7 +162,6 @@ export default function Dashboard(props: {
       <header className="page-header">
         <div>
           <h1 className="page-title">{t("dashboard.title")}</h1>
-          <p className="page-subtitle">A calm overview of where your money is going.</p>
         </div>
       </header>
 
@@ -259,7 +258,6 @@ export default function Dashboard(props: {
                 <span className="bill-reminder-title">
                   {t("bills.reminderTitle").replace("{count}", String(dueBills.length))}
                 </span>
-                <span className="bill-reminder-hint">{t("bills.reminderHint")}</span>
               </span>
               {overdueBills > 0 && (
                 <span className="badge expense">
@@ -288,7 +286,6 @@ export default function Dashboard(props: {
               <div className="stat-value income">
                 <Money amount={data.income} bengali={bengaliNumerals} />
               </div>
-              <div className="stat-hint">Tap to see the income entries</div>
             </button>
 
             <button
@@ -303,7 +300,6 @@ export default function Dashboard(props: {
               <div className="stat-value expense">
                 <Money amount={data.expense} bengali={bengaliNumerals} />
               </div>
-              <div className="stat-hint">Tap to see the expense entries</div>
             </button>
 
             <button
@@ -316,7 +312,6 @@ export default function Dashboard(props: {
               <div className="stat-value">
                 <Money amount={data.savings} bengali={bengaliNumerals} />
               </div>
-              <div className="stat-hint">Income minus expense, in BDT</div>
             </button>
 
             <button
@@ -431,7 +426,6 @@ export default function Dashboard(props: {
               <span className="stat-value expense">
                 <Money amount={data.payable} bengali={bengaliNumerals} />
               </span>
-              <span className="stat-hint">Outstanding now</span>
             </button>
           </div>
 

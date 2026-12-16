@@ -640,7 +640,6 @@ function CreateUserDialog(props: {
           </button>
         </div>
       </div>
-      <div className="form-note">Leave empty for an SSH-key-only account (password login stays disabled).</div>
 
       <div className="user-form-row">
         <label className="field">

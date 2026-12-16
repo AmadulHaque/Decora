@@ -283,43 +283,35 @@ export default function TerminalFiles(props: TerminalFilesProps) {
           </button>
         </form>
 
-        <div className="tf-selection">
-          {selected && selectedKind ? (
-            <>
-              <span className="tf-selected-name" title={selected.path}>
-                <span className={`tf-kind-icon ft-${selectedKind.tone}`}>
-                  <Icon name={selectedKind.icon} size={14} />
-                </span>
-                {selected.path}
+        {selected && selectedKind && (
+          <div className="tf-selection">
+            <span className="tf-selected-name" title={selected.path}>
+              <span className={`tf-kind-icon ft-${selectedKind.tone}`}>
+                <Icon name={selectedKind.icon} size={14} />
               </span>
+              {selected.path}
+            </span>
+            <button
+              type="button"
+              className="tf-action-btn"
+              onClick={() => setPermissionEntry(selected)}
+              title="Change permissions"
+            >
+              <Icon name="lock" size={12} /> Permissions
+            </button>
+            {!selected.isDir && (
               <button
                 type="button"
-                className="tf-action-btn"
-                onClick={() => setPermissionEntry(selected)}
-                title="Change permissions"
+                className="tf-action-btn primary"
+                aria-label="Edit file"
+                title="Edit this file"
+                onClick={() => void openEditor(selected)}
               >
-                <Icon name="lock" size={12} /> Permissions
+                <Icon name="edit" size={12} /> Edit
               </button>
-              {!selected.isDir && (
-                <button
-                  type="button"
-                  className="tf-action-btn primary"
-                  aria-label="Edit file"
-                  title="Edit this file"
-                  onClick={() => void openEditor(selected)}
-                >
-                  <Icon name="edit" size={12} /> Edit
-                </button>
-              )}
-            </>
-          ) : (
-            <span className="tf-selected-hint">
-              {selected && selectedKind
-                ? selected.name
-                : "Select a file to edit, or use the lock icon for permissions"}
-            </span>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
         <div className="terminal-library-list tf-list">
           {loading && entries.length === 0 ? (
@@ -384,15 +376,6 @@ export default function TerminalFiles(props: TerminalFilesProps) {
               );
             })
           )}
-        </div>
-
-        <div className="terminal-library-foot tf-foot">
-          <span>
-            <Icon name="folder" size={11} /> Click a folder to open it
-          </span>
-          <span>
-            <Icon name="edit" size={11} /> Select a file, then Edit
-          </span>
         </div>
       </div>
 

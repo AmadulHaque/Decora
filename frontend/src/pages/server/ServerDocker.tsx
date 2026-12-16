@@ -462,9 +462,6 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
             <Icon name="docker" size={30} />
           </span>
           <p className="docker-empty-title">Docker is not installed</p>
-          <p className="docker-empty-hint">
-            Install Docker Engine using the official installation script.
-          </p>
           <button
             className="btn primary"
             disabled={busy === "install"}
@@ -1513,9 +1510,6 @@ function InstallAppModal(props: {
             onChange={(event) => setPort(event.target.value)}
             placeholder={String(props.app.port)}
           />
-          <small className="form-note">
-            Listens on 127.0.0.1:{port || "…"} only. Open it through SSH or a domain with HTTPS.
-          </small>
         </label>
         {error && <div className="form-error">{error}</div>}
       </form>
@@ -1759,7 +1753,6 @@ function PullImageForm(props: {
             placeholder="nginx:latest"
             spellCheck={false}
           />
-          <small className="form-note">Use registry/repository:tag, for example ghcr.io/acme/web:2.</small>
         </label>
         {error && <div className="form-error">{error}</div>}
       </form>
