@@ -57,6 +57,8 @@ export default function SettingsModal(props: {
             key={item.id}
             type="button"
             className={`nav-item ${section === item.id ? "active" : ""}`}
+            aria-label={item.label}
+            title={item.label}
             onClick={() => setSection(item.id)}
           >
             <Icon name={item.icon} size={15} />
