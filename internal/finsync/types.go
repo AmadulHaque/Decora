@@ -7,9 +7,10 @@ import (
 )
 
 const (
-	KeychainService    = "decora.finance.google"
-	SecretClientSecret = "client_secret"
-	SecretRefreshToken = "refresh_token"
+	KeychainService       = "decora.finance.google"
+	legacyKeychainService = "daystack.finance.google"
+	SecretClientSecret    = "client_secret"
+	SecretRefreshToken    = "refresh_token"
 
 	DriveFileScope = "https://www.googleapis.com/auth/drive.file"
 

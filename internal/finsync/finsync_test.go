@@ -36,6 +36,7 @@ var fixedNow = time.Date(2026, 12, 13, 1, 12, 0, 0, time.UTC)
 type fakeSecrets struct {
 	mu     sync.Mutex
 	values map[string]string
+	getErr error
 }
 
 func newFakeSecrets() *fakeSecrets { return &fakeSecrets{values: map[string]string{}} }
@@ -52,6 +53,9 @@ func (f *fakeSecrets) Set(service, user, secret string) error {
 func (f *fakeSecrets) Get(service, user string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.getErr != nil {
+		return "", f.getErr
+	}
 	value, ok := f.values[secretKey(service, user)]
 	if !ok {
 		return "", keyring.ErrNotFound
@@ -837,5 +841,78 @@ func TestCellStringAndBackoff(t *testing.T) {
 	var apiError *APIError
 	if !errors.As(err, &apiError) || apiError.Status != 403 || apiError.Code != "PERMISSION_DENIED" {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestFinanceKeychainSecretsMigrateFromLegacy(t *testing.T) {
+	env := setup(t)
+	ctx := context.Background()
+	if err := env.settings.Set(ctx, SettingClientID, "client-id.apps.googleusercontent.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.settings.Set(ctx, SettingSheetName, "Daystack Finance"); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.settings.Set(ctx, SettingSheetID, "sheet-1"); err != nil {
+		t.Fatal(err)
+	}
+	legacyClient := secretKey(legacyKeychainService, SecretClientSecret)
+	legacyRefresh := secretKey(legacyKeychainService, SecretRefreshToken)
+	newClient := secretKey(KeychainService, SecretClientSecret)
+	newRefresh := secretKey(KeychainService, SecretRefreshToken)
+	env.secrets.values[legacyClient] = "legacy-client-secret"
+	env.secrets.values[legacyRefresh] = "legacy-refresh-token"
+
+	if err := env.service.MigrateSecrets(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	if env.secrets.values[newClient] != "legacy-client-secret" || env.secrets.values[newRefresh] != "legacy-refresh-token" {
+		t.Fatalf("new keychain entries missing: %+v", env.secrets.values)
+	}
+	if env.secrets.values[legacyClient] != "legacy-client-secret" || env.secrets.values[legacyRefresh] != "legacy-refresh-token" {
+		t.Fatal("legacy keychain entries were changed/removed")
+	}
+	status, err := env.service.Status(ctx)
+	if err != nil || !status.SecretStored || !status.Connected {
+		t.Fatalf("status after migration = %+v (%v)", status, err)
+	}
+	if err := env.service.Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := env.secrets.values[newRefresh]; ok {
+		t.Fatal("new refresh token was not deleted on disconnect")
+	}
+	if _, ok := env.secrets.values[legacyRefresh]; !ok {
+		t.Fatal("legacy refresh token entry was deleted")
+	}
+	if env.service.RefreshTokenStored() {
+		t.Fatal("legacy refresh token was resurrected after disconnect")
+	}
+}
+
+func TestFinanceKeychainDeniedFailsClosed(t *testing.T) {
+	env := setup(t)
+	ctx := context.Background()
+	if err := env.settings.Set(ctx, SettingClientID, "client-id.apps.googleusercontent.com"); err != nil {
+		t.Fatal(err)
+	}
+	env.secrets.values[secretKey(legacyKeychainService, SecretClientSecret)] = "legacy-client-secret"
+	env.secrets.getErr = errors.New("keychain access denied")
+
+	status, err := env.service.Status(ctx)
+	if err == nil || !strings.Contains(err.Error(), "keychain access denied") {
+		t.Fatalf("expected fail-closed keychain error, got %v", err)
+	}
+	if status.SecretStored || status.Connected {
+		t.Fatalf("status was not failed closed: %+v", status)
+	}
+	all, err := env.settings.All(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range all {
+		if strings.Contains(value, "legacy-client-secret") {
+			t.Fatalf("secret written to SQLite settings[%s]", key)
+		}
 	}
 }

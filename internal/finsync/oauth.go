@@ -21,6 +21,7 @@ import (
 
 	"github.com/zalando/go-keyring"
 
+	"decora/internal/keymigrate"
 	"decora/internal/settings"
 )
 
@@ -87,6 +88,42 @@ func NewWithKeychain(db *sql.DB, settingsSvc *settings.Service, cfg Config) *Ser
 	return New(db, settingsSvc, keyringStore{}, cfg)
 }
 
+// getSecret reads the new keychain entry and, before the one-time migration
+// marker is set, migrates a missing entry from the legacy Daystack service.
+func (s *Service) getSecret(account string) (string, error) {
+	if s.secrets == nil {
+		return "", errors.New("secure storage is unavailable")
+	}
+	if keymigrate.IsMigrated(s.db, KeychainService) {
+		return s.secrets.Get(KeychainService, account)
+	}
+	value, found, err := keymigrate.Ensure(s.secrets, legacyKeychainService, KeychainService, account)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", keyring.ErrNotFound
+	}
+	return value, nil
+}
+
+// MigrateSecrets copies Google OAuth secrets from the legacy Daystack keychain
+// service to Decora, verifies read-back, and never deletes the old entries.
+func (s *Service) MigrateSecrets(ctx context.Context) error {
+	if s.db == nil {
+		return nil
+	}
+	if keymigrate.IsMigrated(s.db, KeychainService) {
+		return nil
+	}
+	for _, account := range []string{SecretClientSecret, SecretRefreshToken} {
+		if _, _, err := keymigrate.Ensure(s.secrets, legacyKeychainService, KeychainService, account); err != nil {
+			return fmt.Errorf("could not migrate finance credentials to the OS keychain: %w", err)
+		}
+	}
+	return keymigrate.MarkMigrated(s.db, KeychainService)
+}
+
 func (s *Service) IsConfigured() bool {
 	_, _, err := s.clientCredentials(context.Background())
 	return err == nil
@@ -100,8 +137,14 @@ func (s *Service) clientCredentials(ctx context.Context) (string, string, error)
 	if !ok || strings.TrimSpace(id) == "" {
 		return "", "", ErrClientNotConfigured
 	}
-	secret, err := s.secrets.Get(KeychainService, SecretClientSecret)
-	if err != nil || strings.TrimSpace(secret) == "" {
+	secret, err := s.getSecret(SecretClientSecret)
+	if err != nil {
+		if keymigrate.IsNotFound(err) {
+			return "", "", ErrClientNotConfigured
+		}
+		return "", "", fmt.Errorf("could not read the Google OAuth client secret from the OS keychain: %w", err)
+	}
+	if strings.TrimSpace(secret) == "" {
 		return "", "", ErrClientNotConfigured
 	}
 	return strings.TrimSpace(id), secret, nil
@@ -206,15 +249,23 @@ func (s *Service) oauthConnect(ctx context.Context) (Connection, error) {
 }
 
 func (s *Service) RefreshTokenStored() bool {
-	_, err := s.secrets.Get(KeychainService, SecretRefreshToken)
+	_, err := s.getSecret(SecretRefreshToken)
 	return err == nil
 }
 
 func (s *Service) Disconnect() error {
 	s.invalidateAccess()
+	if s.secrets == nil {
+		return errors.New("secure storage is unavailable")
+	}
 	err := s.secrets.Delete(KeychainService, SecretRefreshToken)
-	if err != nil && !errors.Is(err, keyring.ErrNotFound) && !strings.Contains(strings.ToLower(err.Error()), "not found") {
-		return err
+	if err != nil && !keymigrate.IsNotFound(err) {
+		return fmt.Errorf("could not remove the Google refresh token from the OS keychain: %w", err)
+	}
+	if s.db != nil {
+		if err := keymigrate.MarkMigrated(s.db, KeychainService); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -282,8 +333,14 @@ func (s *Service) AccessToken(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	refreshToken, err := s.secrets.Get(KeychainService, SecretRefreshToken)
-	if err != nil || strings.TrimSpace(refreshToken) == "" {
+	refreshToken, err := s.getSecret(SecretRefreshToken)
+	if err != nil {
+		if keymigrate.IsNotFound(err) {
+			return "", ErrNotConnected
+		}
+		return "", fmt.Errorf("could not read the Google refresh token from the OS keychain: %w", err)
+	}
+	if strings.TrimSpace(refreshToken) == "" {
 		return "", ErrNotConnected
 	}
 	form := url.Values{}

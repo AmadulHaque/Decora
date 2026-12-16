@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,7 @@ import (
 
 type memorySecrets struct {
 	values map[string]string
+	getErr error
 }
 
 func (m *memorySecrets) Set(service, user, secret string) error {
@@ -30,6 +32,9 @@ func (m *memorySecrets) Set(service, user, secret string) error {
 }
 
 func (m *memorySecrets) Get(service, user string) (string, error) {
+	if m.getErr != nil {
+		return "", m.getErr
+	}
 	value, ok := m.values[service+":"+user]
 	if !ok {
 		return "", os.ErrNotExist
@@ -505,5 +510,61 @@ func TestManagedDeployHealthCheckFailureRollsBack(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(base, "releases", "20260101-000002-bb")); !os.IsNotExist(err) {
 		t.Fatalf("failed release folder should be removed, stat error = %v", err)
+	}
+}
+
+func TestDeployGitHubTokenMigratesFromLegacyKeychain(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "deploy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	secrets := &memorySecrets{values: map[string]string{
+		"daystack.deploy:github.token": "legacy-token",
+	}}
+	svc := New(st.DB, nil, settings.New(st.DB), secrets)
+	if err := svc.MigrateSecrets(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	if secrets.values["decora.deploy:github.token"] != "legacy-token" {
+		t.Fatalf("new token = %q", secrets.values["decora.deploy:github.token"])
+	}
+	if secrets.values["daystack.deploy:github.token"] != "legacy-token" {
+		t.Fatal("legacy token entry was removed or changed")
+	}
+	status, err := svc.GitHubStatus(ctx)
+	if err != nil || !status.Connected {
+		t.Fatalf("status = %+v (%v)", status, err)
+	}
+	if err := svc.DisconnectGitHub(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := secrets.values["decora.deploy:github.token"]; ok {
+		t.Fatal("new token was not deleted on disconnect")
+	}
+	if _, ok := secrets.values["daystack.deploy:github.token"]; !ok {
+		t.Fatal("legacy token entry was deleted")
+	}
+	status, err = svc.GitHubStatus(ctx)
+	if err != nil || status.Connected {
+		t.Fatalf("legacy token was resurrected: %+v (%v)", status, err)
+	}
+}
+
+func TestDeployKeychainDeniedFailsClosed(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "deploy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	secrets := &memorySecrets{
+		values: map[string]string{"daystack.deploy:github.token": "legacy-token"},
+		getErr: errors.New("keychain access denied"),
+	}
+	svc := New(st.DB, nil, settings.New(st.DB), secrets)
+	_, err = svc.GitHubStatus(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "denied") {
+		t.Fatalf("expected fail-closed keychain error, got %v", err)
 	}
 }

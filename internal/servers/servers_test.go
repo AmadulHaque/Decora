@@ -18,6 +18,7 @@ import (
 
 type fakeSecrets struct {
 	values map[string]string
+	getErr error
 }
 
 func newFakeSecrets() *fakeSecrets {
@@ -34,6 +35,9 @@ func (f *fakeSecrets) Set(service, user, secret string) error {
 }
 
 func (f *fakeSecrets) Get(service, user string) (string, error) {
+	if f.getErr != nil {
+		return "", f.getErr
+	}
 	value, ok := f.values[f.key(service, user)]
 	if !ok {
 		return "", fmt.Errorf("secret not found")
@@ -302,5 +306,85 @@ func TestServerValidationAndReorder(t *testing.T) {
 	}
 	if list[0].ID != b.ID {
 		t.Errorf("first server = %s, want %s", list[0].ID, b.ID)
+	}
+}
+
+func TestLegacyKeychainSecretMigratesAndNeverResurrects(t *testing.T) {
+	svc, _, secrets, closeStore := newService(t)
+	defer closeStore()
+	ctx := context.Background()
+	created, err := svc.Create(ctx, servers.Input{
+		Name: "Legacy", Host: "127.0.0.1", Port: 22, Username: "root",
+		AuthType: "password", Password: "legacy-secret",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	newKey := secrets.key("decora.servers", "server:"+created.ID+":password")
+	oldKey := secrets.key("daystack.servers", "server:"+created.ID+":password")
+	secrets.values[oldKey] = secrets.values[newKey]
+	delete(secrets.values, newKey)
+
+	if err := svc.MigrateSecrets(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	if got := secrets.values[newKey]; got != "legacy-secret" {
+		t.Fatalf("new keychain entry = %q", got)
+	}
+	if got := secrets.values[oldKey]; got != "legacy-secret" {
+		t.Fatalf("legacy keychain entry was changed/removed: %q", got)
+	}
+	if err := svc.MigrateSecrets(ctx); err != nil {
+		t.Fatalf("idempotent migrate: %v", err)
+	}
+	creds, err := svc.Credentials(ctx, created.ID)
+	if err != nil || creds.Password != "legacy-secret" {
+		t.Fatalf("credentials = %+v, err = %v", creds, err)
+	}
+
+	// After the one-time migration, an intentionally removed new entry must not
+	// be resurrected from the untouched legacy entry.
+	delete(secrets.values, newKey)
+	creds, err = svc.Credentials(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("credentials after removal: %v", err)
+	}
+	if creds.Password != "" {
+		t.Fatalf("legacy secret was resurrected: %q", creds.Password)
+	}
+	if _, ok := secrets.values[oldKey]; !ok {
+		t.Fatal("legacy entry was deleted")
+	}
+}
+
+func TestKeychainDeniedFailsClosedWithoutSQLitePlaintext(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	secrets := newFakeSecrets()
+	secrets.getErr = errors.New("keychain access denied")
+	svc := servers.NewWithSecrets(st.DB, secrets)
+	ctx := context.Background()
+	now := "2026-12-11T00:00:00Z"
+	if _, err := st.DB.Exec(`INSERT INTO servers
+		(id, name, host, port, username, auth_type, password, key_passphrase,
+		 has_secret, sort_order, created_at, updated_at)
+		VALUES ('denied', 'Prod', 'host', 22, 'root', 'password', NULL, NULL, 1, 0, ?, ?)`,
+		now, now); err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.Credentials(ctx, "denied")
+	if err == nil || !strings.Contains(err.Error(), "keychain access denied") {
+		t.Fatalf("expected fail-closed keychain error, got %v", err)
+	}
+	var password, passphrase string
+	if err := st.DB.QueryRow(`SELECT COALESCE(password,''), COALESCE(key_passphrase,'')
+		FROM servers WHERE id = 'denied'`).Scan(&password, &passphrase); err != nil {
+		t.Fatal(err)
+	}
+	if password != "" || passphrase != "" {
+		t.Fatalf("secret written to SQLite: password=%q passphrase=%q", password, passphrase)
 	}
 }

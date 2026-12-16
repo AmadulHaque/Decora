@@ -107,6 +107,15 @@ func (a *App) startup(ctx context.Context) {
 	if err := a.servers.MigrateSecrets(ctx); err != nil {
 		println("server secret migration:", err.Error())
 	}
+	if err := a.sshKeys.MigrateSecrets(ctx); err != nil {
+		println("ssh key secret migration:", err.Error())
+	}
+	if err := a.deploy.MigrateSecrets(ctx); err != nil {
+		println("deploy secret migration:", err.Error())
+	}
+	if err := a.finsync.MigrateSecrets(ctx); err != nil {
+		println("finance secret migration:", err.Error())
+	}
 	a.finsync.Start(ctx)
 }
 
