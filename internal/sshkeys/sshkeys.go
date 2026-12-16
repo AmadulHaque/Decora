@@ -13,9 +13,13 @@ import (
 	"github.com/zalando/go-keyring"
 
 	"decora/internal/apperr"
+	"decora/internal/keymigrate"
 )
 
-const keyringService = "decora.sshkeys"
+const (
+	keyringService       = "decora.sshkeys"
+	legacyKeyringService = "daystack.sshkeys"
+)
 
 // Key is the metadata stored in SQLite. It never contains private key
 // material or a passphrase.
@@ -322,12 +326,13 @@ func (s *Service) RevealPrivate(ctx context.Context, id string) (string, error) 
 	if !key.HasPrivate {
 		return "", apperr.New("ssh_key_no_private", "this entry only has a public key")
 	}
-	secret, err := s.secrets.Get(keyringService, secretAccount(id))
+	secret, err := s.getSecret(secretAccount(id))
 	if err != nil {
 		if errors.Is(err, keyring.ErrNotFound) {
 			return "", apperr.New("ssh_key_private_missing", "the private key is missing from the OS keychain")
 		}
-		return "", apperr.New("keychain_error", "could not read the private key from the OS keychain")
+		return "", apperr.New("keychain_error",
+			"could not read the private key from the OS keychain: "+err.Error())
 	}
 	return secret, nil
 }
@@ -339,12 +344,13 @@ func (s *Service) PrivateKey(ctx context.Context, id string) ([]byte, string, er
 	passphrase, unlocked := s.passphrases[id]
 	s.mu.Unlock()
 
-	secret, err := s.secrets.Get(keyringService, secretAccount(id))
+	secret, err := s.getSecret(secretAccount(id))
 	if err != nil {
 		if errors.Is(err, keyring.ErrNotFound) {
 			return nil, "", apperr.New("ssh_key_private_missing", "the private key is missing from the OS keychain")
 		}
-		return nil, "", apperr.New("keychain_error", "could not read the private key from the OS keychain")
+		return nil, "", apperr.New("keychain_error",
+			"could not read the private key from the OS keychain: "+err.Error())
 	}
 
 	var key Key
@@ -371,9 +377,10 @@ func (s *Service) Unlock(ctx context.Context, id, passphrase string) error {
 	if !key.PassphraseProtected {
 		return nil
 	}
-	secret, err := s.secrets.Get(keyringService, secretAccount(id))
+	secret, err := s.getSecret(secretAccount(id))
 	if err != nil {
-		return apperr.New("keychain_error", "could not read the private key from the OS keychain")
+		return apperr.New("keychain_error",
+			"could not read the private key from the OS keychain: "+err.Error())
 	}
 	if _, err := parsePrivate([]byte(secret), key.Comment, passphrase); err != nil {
 		return apperr.New("ssh_key_passphrase_invalid", "the passphrase did not unlock this key")
@@ -425,6 +432,63 @@ func (s *Service) dropInstall(ctx context.Context, keyID, serverID, remoteUser s
 	_, err := s.db.ExecContext(ctx, `DELETE FROM ssh_key_installs
 		WHERE key_id = ? AND server_id = ? AND remote_user = ?`, keyID, serverID, remoteUser)
 	return err
+}
+
+// getSecret reads the new keychain entry and, before the one-time migration
+// marker is set, migrates a missing entry from the legacy Daystack service.
+func (s *Service) getSecret(account string) (string, error) {
+	if s.secrets == nil {
+		return "", errors.New("secure storage is unavailable")
+	}
+	if keymigrate.IsMigrated(s.db, keyringService) {
+		value, err := s.secrets.Get(keyringService, account)
+		if err != nil && keymigrate.IsNotFound(err) {
+			return "", keyring.ErrNotFound
+		}
+		return value, err
+	}
+	value, found, err := keymigrate.Ensure(s.secrets, legacyKeyringService, keyringService, account)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", keyring.ErrNotFound
+	}
+	return value, nil
+}
+
+// MigrateSecrets copies existing private keys from the legacy Daystack keychain
+// service to Decora, verifies each read-back, and never deletes the old entry.
+func (s *Service) MigrateSecrets(ctx context.Context) error {
+	if keymigrate.IsMigrated(s.db, keyringService) {
+		return nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM ssh_keys WHERE has_private = 1`)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, id := range ids {
+		if _, _, err := keymigrate.Ensure(s.secrets, legacyKeyringService, keyringService,
+			secretAccount(id)); err != nil {
+			return apperr.New("keychain_error",
+				"could not migrate an SSH key to the OS keychain: "+err.Error())
+		}
+	}
+	return keymigrate.MarkMigrated(s.db, keyringService)
 }
 
 func secretAccount(id string) string {

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"decora/internal/keymigrate"
 )
 
 type Status struct {
@@ -45,7 +47,10 @@ func (s *Service) Configure(ctx context.Context, clientID, clientSecret, sheetNa
 	if !strings.HasSuffix(clientID, ".apps.googleusercontent.com") {
 		return s.statusOrZero(ctx), errors.New("the Google OAuth Client ID should end with .apps.googleusercontent.com")
 	}
-	existingSecret, _ := s.secrets.Get(KeychainService, SecretClientSecret)
+	existingSecret, secretErr := s.getSecret(SecretClientSecret)
+	if secretErr != nil && !keymigrate.IsNotFound(secretErr) {
+		return s.statusOrZero(ctx), fmt.Errorf("could not read the Google OAuth client secret from the OS keychain: %w", secretErr)
+	}
 	if clientSecret == "" && strings.TrimSpace(existingSecret) == "" {
 		return s.statusOrZero(ctx), errors.New("enter the Google OAuth Client secret")
 	}
@@ -109,9 +114,15 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	}
 	status.LastSyncedAt = s.stateValue(ctx, StateLastSynced)
 	status.Pending = s.pendingCount(ctx)
-	_, secretErr := s.secrets.Get(KeychainService, SecretClientSecret)
+	_, secretErr := s.getSecret(SecretClientSecret)
+	if secretErr != nil && !keymigrate.IsNotFound(secretErr) {
+		return status, fmt.Errorf("could not read the Google OAuth client secret from the OS keychain: %w", secretErr)
+	}
 	status.SecretStored = secretErr == nil
-	_, refreshErr := s.secrets.Get(KeychainService, SecretRefreshToken)
+	_, refreshErr := s.getSecret(SecretRefreshToken)
+	if refreshErr != nil && !keymigrate.IsNotFound(refreshErr) {
+		return status, fmt.Errorf("could not read the Google refresh token from the OS keychain: %w", refreshErr)
+	}
 	status.Connected = refreshErr == nil && status.SheetID != ""
 	status.Configured = status.ClientID != "" && status.SecretStored
 	status.Error = s.stateValue(ctx, "last_error")

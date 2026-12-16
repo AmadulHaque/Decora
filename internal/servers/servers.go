@@ -11,9 +11,13 @@ import (
 	"github.com/zalando/go-keyring"
 
 	"decora/internal/apperr"
+	"decora/internal/keymigrate"
 )
 
-const keyringService = "decora.servers"
+const (
+	keyringService       = "decora.servers"
+	legacyKeyringService = "daystack.servers"
+)
 
 type Server struct {
 	ID                 string `json:"id"`
@@ -256,7 +260,9 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 }
 
 // MigrateSecrets moves any legacy plaintext credentials into the OS keychain
-// and nulls the SQLite columns. It is idempotent and never logs a secret.
+// and nulls the SQLite columns. It also migrates old Daystack keychain entries
+// to the Decora service: read old, write new, verify read-back, never delete
+// the old entry. It is idempotent and never logs a secret.
 func (s *Service) MigrateSecrets(ctx context.Context) error {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, COALESCE(password,''), COALESCE(key_passphrase,'')
 		FROM servers WHERE COALESCE(password,'') <> '' OR COALESCE(key_passphrase,'') <> ''`)
@@ -299,7 +305,38 @@ func (s *Service) MigrateSecrets(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+
+	if keymigrate.IsMigrated(s.db, keyringService) {
+		return nil
+	}
+	rows, err = s.db.QueryContext(ctx, `SELECT id FROM servers WHERE has_secret = 1`)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, id := range ids {
+		for _, kind := range []string{"password", "passphrase"} {
+			if _, _, err := keymigrate.Ensure(s.secrets, legacyKeyringService, keyringService,
+				secretAccount(id, kind)); err != nil {
+				return apperr.New("keychain_error",
+					"could not migrate a server credential to the OS keychain: "+err.Error())
+			}
+		}
+	}
+	return keymigrate.MarkMigrated(s.db, keyringService)
 }
 
 func (s *Service) Reorder(ctx context.Context, ids []string) error {
@@ -335,20 +372,45 @@ func (s *Service) Credentials(ctx context.Context, id string) (Credentials, erro
 	c.UseAgent = useAgent == 1
 
 	if c.AuthType == "password" && hasSecret == 1 {
-		secret, err := s.secrets.Get(keyringService, secretAccount(id, "password"))
+		secret, err := s.getSecret(secretAccount(id, "password"))
 		if err != nil && !errors.Is(err, keyring.ErrNotFound) {
-			return c, apperr.New("keychain_error", "could not read the server password from the OS keychain")
+			return c, apperr.New("keychain_error",
+				"could not read the server password from the OS keychain: "+err.Error())
 		}
 		c.Password = secret
 	}
 	if c.AuthType == "key" && !c.UseAgent && hasSecret == 1 {
-		secret, err := s.secrets.Get(keyringService, secretAccount(id, "passphrase"))
+		secret, err := s.getSecret(secretAccount(id, "passphrase"))
 		if err != nil && !errors.Is(err, keyring.ErrNotFound) {
-			return c, apperr.New("keychain_error", "could not read the key passphrase from the OS keychain")
+			return c, apperr.New("keychain_error",
+				"could not read the key passphrase from the OS keychain: "+err.Error())
 		}
 		c.KeyPassphrase = secret
 	}
 	return c, nil
+}
+
+// getSecret reads the new keychain entry and, before the one-time migration
+// marker is set, migrates a missing entry from the legacy Daystack service.
+func (s *Service) getSecret(account string) (string, error) {
+	if s.secrets == nil {
+		return "", errors.New("secure storage is unavailable")
+	}
+	if keymigrate.IsMigrated(s.db, keyringService) {
+		value, err := s.secrets.Get(keyringService, account)
+		if err != nil && keymigrate.IsNotFound(err) {
+			return "", keyring.ErrNotFound
+		}
+		return value, err
+	}
+	value, found, err := keymigrate.Ensure(s.secrets, legacyKeyringService, keyringService, account)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", keyring.ErrNotFound
+	}
+	return value, nil
 }
 
 // SaveHostKey stores the first-seen SSH host key fingerprint (trust on first use).

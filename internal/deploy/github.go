@@ -16,12 +16,15 @@ import (
 
 	"github.com/zalando/go-keyring"
 	"golang.org/x/crypto/ssh"
+
+	"decora/internal/keymigrate"
 )
 
 const (
-	deployKeyringService = "decora.deploy"
-	githubTokenAccount   = "github.token"
-	githubLoginSetting   = "github_login"
+	deployKeyringService       = "decora.deploy"
+	legacyDeployKeyringService = "daystack.deploy"
+	githubTokenAccount         = "github.token"
+	githubLoginSetting         = "github_login"
 )
 
 type SecretStore interface {
@@ -58,19 +61,51 @@ func (s *Service) client() *http.Client {
 	return &http.Client{Timeout: 20 * time.Second}
 }
 
-func (s *Service) storedGitHubToken() string {
+func (s *Service) getSecret(account string) (string, error) {
 	if s.secrets == nil {
-		return ""
+		return "", errors.New("secure storage is unavailable")
 	}
-	token, err := s.secrets.Get(deployKeyringService, githubTokenAccount)
+	if keymigrate.IsMigrated(s.db, deployKeyringService) {
+		return s.secrets.Get(deployKeyringService, account)
+	}
+	value, found, err := keymigrate.Ensure(s.secrets, legacyDeployKeyringService, deployKeyringService, account)
 	if err != nil {
-		return ""
+		return "", err
 	}
-	return strings.TrimSpace(token)
+	if !found {
+		return "", keyring.ErrNotFound
+	}
+	return value, nil
+}
+
+func (s *Service) storedGitHubToken() (string, error) {
+	token, err := s.getSecret(githubTokenAccount)
+	if err != nil {
+		if keymigrate.IsNotFound(err) {
+			return "", nil
+		}
+		return "", fmt.Errorf("could not read the GitHub token from the OS keychain: %w", err)
+	}
+	return strings.TrimSpace(token), nil
+}
+
+// MigrateSecrets copies the GitHub token from the legacy Daystack keychain
+// service to Decora, verifies read-back, and never deletes the old entry.
+func (s *Service) MigrateSecrets(ctx context.Context) error {
+	if keymigrate.IsMigrated(s.db, deployKeyringService) {
+		return nil
+	}
+	if _, _, err := keymigrate.Ensure(s.secrets, legacyDeployKeyringService, deployKeyringService, githubTokenAccount); err != nil {
+		return fmt.Errorf("could not migrate the GitHub token to the OS keychain: %w", err)
+	}
+	return keymigrate.MarkMigrated(s.db, deployKeyringService)
 }
 
 func (s *Service) GitHubStatus(ctx context.Context) (GitHubStatus, error) {
-	token := s.storedGitHubToken()
+	token, err := s.storedGitHubToken()
+	if err != nil {
+		return GitHubStatus{}, err
+	}
 	if token == "" {
 		return GitHubStatus{Connected: false}, nil
 	}
@@ -159,6 +194,9 @@ func (s *Service) ConnectGitHub(ctx context.Context, token string) (GitHubStatus
 	if err := s.secrets.Set(deployKeyringService, githubTokenAccount, token); err != nil {
 		return GitHubStatus{}, fmt.Errorf("save GitHub token securely: %w", err)
 	}
+	if err := keymigrate.MarkMigrated(s.db, deployKeyringService); err != nil {
+		return GitHubStatus{}, err
+	}
 	if s.settings != nil {
 		_ = s.settings.Set(ctx, githubLoginSetting, user.Login)
 	}
@@ -166,11 +204,14 @@ func (s *Service) ConnectGitHub(ctx context.Context, token string) (GitHubStatus
 }
 
 func (s *Service) DisconnectGitHub(ctx context.Context) error {
-	if s.secrets != nil {
-		err := s.secrets.Delete(deployKeyringService, githubTokenAccount)
-		if err != nil && !errors.Is(err, keyring.ErrNotFound) && !strings.Contains(strings.ToLower(err.Error()), "not found") {
-			return err
-		}
+	if s.secrets == nil {
+		return errors.New("secure storage is unavailable")
+	}
+	if err := s.secrets.Delete(deployKeyringService, githubTokenAccount); err != nil && !keymigrate.IsNotFound(err) {
+		return fmt.Errorf("could not remove the GitHub token from the OS keychain: %w", err)
+	}
+	if err := keymigrate.MarkMigrated(s.db, deployKeyringService); err != nil {
+		return err
 	}
 	if s.settings != nil {
 		_ = s.settings.Set(ctx, githubLoginSetting, "")
@@ -199,7 +240,10 @@ func (s *Service) AddGitHubDeployKey(ctx context.Context, repository, publicKey,
 	if title == "" {
 		title = "Decora deploy key"
 	}
-	token := s.storedGitHubToken()
+	token, err := s.storedGitHubToken()
+	if err != nil {
+		return err
+	}
 	if token == "" {
 		return errors.New("connect GitHub first, or add the deploy key manually in repository Settings → Deploy keys")
 	}
@@ -225,7 +269,10 @@ func (s *Service) TestGitHubConnection(ctx context.Context, repository, publicKe
 	if !safeRepoName.MatchString(repository) {
 		return GitHubTestResult{}, errors.New("repository must look like owner/repo")
 	}
-	token := s.storedGitHubToken()
+	token, err := s.storedGitHubToken()
+	if err != nil {
+		return GitHubTestResult{OK: false, Connected: false, Message: err.Error()}, nil
+	}
 	connected := token != ""
 	status, data, err := s.githubRequest(ctx, http.MethodGet, "/repos/"+repository, token, nil)
 	if err != nil {

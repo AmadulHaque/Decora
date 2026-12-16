@@ -20,6 +20,20 @@ import (
 	"decora/internal/store"
 )
 
+type failingSecrets struct{}
+
+func (failingSecrets) Set(string, string, string) error {
+	return errors.New("keychain access denied")
+}
+
+func (failingSecrets) Get(string, string) (string, error) {
+	return "", errors.New("keychain access denied")
+}
+
+func (failingSecrets) Delete(string, string) error {
+	return errors.New("keychain access denied")
+}
+
 type fakeSecrets map[string]string
 
 func secretKey(service, user string) string { return service + "\x00" + user }
@@ -341,5 +355,57 @@ func TestInstallTrackingAndKeyDelete(t *testing.T) {
 	}
 	if installs != 0 {
 		t.Errorf("install rows = %d after key delete, want 0", installs)
+	}
+}
+
+func TestLegacyKeychainPrivateKeyMigratesFromDaystack(t *testing.T) {
+	svc, _, secrets := newService(t)
+	ctx := context.Background()
+	key, err := svc.Create(ctx, sshkeys.CreateInput{Name: "Legacy", Type: "ed25519"})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	newKey := secretKey("decora.sshkeys", "key:"+key.ID)
+	oldKey := secretKey("daystack.sshkeys", "key:"+key.ID)
+	secrets[oldKey] = secrets[newKey]
+	delete(secrets, newKey)
+
+	if err := svc.MigrateSecrets(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	if secrets[newKey] == "" {
+		t.Fatal("new keychain entry missing after migration")
+	}
+	if secrets[oldKey] == "" {
+		t.Fatal("legacy keychain entry was removed")
+	}
+	if err := svc.MigrateSecrets(ctx); err != nil {
+		t.Fatalf("idempotent migrate: %v", err)
+	}
+	secret, err := svc.RevealPrivate(ctx, key.ID)
+	if err != nil || !strings.Contains(secret, "PRIVATE KEY") {
+		t.Fatalf("reveal migrated key: %q (%v)", secret, err)
+	}
+}
+
+func TestKeychainUnavailableFailsClosedForSSHKey(t *testing.T) {
+	svc, st, secrets := newService(t)
+	ctx := context.Background()
+	key, err := svc.Create(ctx, sshkeys.CreateInput{Name: "Legacy", Type: "ed25519"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	newKey := secretKey("decora.sshkeys", "key:"+key.ID)
+	oldKey := secretKey("daystack.sshkeys", "key:"+key.ID)
+	secrets[oldKey] = secrets[newKey]
+	delete(secrets, newKey)
+
+	failing := sshkeys.NewWithSecrets(st.DB, failingSecrets{})
+	_, err = failing.RevealPrivate(ctx, key.ID)
+	if codeOf(err) != "keychain_error" || !strings.Contains(err.Error(), "denied") {
+		t.Fatalf("expected keychain_error, got code=%q err=%v", codeOf(err), err)
+	}
+	if secrets[oldKey] == "" {
+		t.Fatal("legacy keychain entry was deleted on failure")
 	}
 }
