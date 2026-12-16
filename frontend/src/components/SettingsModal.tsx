@@ -5,6 +5,7 @@ import { formatDate } from "../lib/money";
 import type { BackupInfo, FinanceSyncStatus, SettingsMap } from "../lib/types";
 import type { ThemeMode } from "../lib/theme";
 import { ALL_SERVICES, SERVICE_META, type ServiceId } from "../lib/services";
+import { HAS_FINANCE } from "../lib/edition";
 import { formatSavedTime, getSavedAt, subscribeSaved } from "../lib/saved";
 import { DEFAULT_BRAND_ICON } from "../lib/brand";
 import { Icon, Modal, Spinner } from "./ui";
@@ -20,7 +21,9 @@ export type SettingsSection =
 
 const SECTIONS: { id: SettingsSection; label: string; icon: string }[] = [
   { id: "general", label: "General", icon: "gear" },
-  { id: "connection", label: "Connection", icon: "link" },
+  ...(HAS_FINANCE
+    ? [{ id: "connection" as const, label: "Connection", icon: "link" }]
+    : []),
   { id: "services", label: "Services", icon: "layers" },
   { id: "security", label: "Security", icon: "shield" },
   { id: "updates", label: "Updates", icon: "download" },

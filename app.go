@@ -113,10 +113,12 @@ func (a *App) startup(ctx context.Context) {
 	if err := a.deploy.MigrateSecrets(ctx); err != nil {
 		println("deploy secret migration:", err.Error())
 	}
-	if err := a.finsync.MigrateSecrets(ctx); err != nil {
-		println("finance secret migration:", err.Error())
+	if financeEnabled() {
+		if err := a.finsync.MigrateSecrets(ctx); err != nil {
+			println("finance secret migration:", err.Error())
+		}
+		a.finsync.Start(ctx)
 	}
-	a.finsync.Start(ctx)
 }
 
 func (a *App) shutdown(ctx context.Context) {
@@ -153,12 +155,14 @@ func (a *App) ensureDefaults(ctx context.Context) error {
 		"lock_timeout":         "15",
 		"backup_enabled":       "true",
 		"backup_keep":          "30",
-		"sync_enabled":         "false",
-		"finance_storage":      "local",
-		"google_sheet_name":    defaultSheetName,
-		"enabled_services":     `["finance"]`,
+		"enabled_services":     encodeEnabledServices(defaultEnabledServices()),
 		"services_initialized": "true",
 		"onboarding_done":      "true",
+	}
+	if financeEnabled() {
+		defaults["sync_enabled"] = "false"
+		defaults["finance_storage"] = "local"
+		defaults["google_sheet_name"] = defaultSheetName
 	}
 	for k, v := range defaults {
 		if _, ok, err := a.settings.Get(ctx, k); err != nil {
@@ -191,10 +195,16 @@ func (a *App) migrateSettings(ctx context.Context) error {
 	if _, ok, err := a.settings.Get(ctx, "services_initialized"); err != nil {
 		return err
 	} else if ok {
+		if !financeEnabled() {
+			return a.normalizePublicServices(ctx)
+		}
 		return nil
 	}
 
-	enabled := map[string]bool{"finance": true}
+	enabled := map[string]bool{}
+	if financeEnabled() {
+		enabled["finance"] = true
+	}
 	if raw, ok, err := a.settings.Get(ctx, "enabled_services"); err != nil {
 		return err
 	} else if ok {
@@ -218,9 +228,12 @@ func (a *App) migrateSettings(ctx context.Context) error {
 	}
 	list := []string{}
 	for _, id := range []string{"finance", "servers", "databases", "notes"} {
-		if enabled[id] {
+		if enabled[id] && validService(id) {
 			list = append(list, id)
 		}
+	}
+	if len(list) == 0 {
+		list = defaultEnabledServices()
 	}
 	raw, err := json.Marshal(list)
 	if err != nil {
@@ -232,10 +245,77 @@ func (a *App) migrateSettings(ctx context.Context) error {
 	return a.settings.Set(ctx, "services_initialized", "true")
 }
 
+// normalizePublicServices removes Finance from existing settings when the
+// public edition starts with data that was created by the personal edition.
+func (a *App) normalizePublicServices(ctx context.Context) error {
+	list := []string{}
+	raw, ok, err := a.settings.Get(ctx, "enabled_services")
+	if err != nil {
+		return err
+	}
+	if ok {
+		var parsed []string
+		if json.Unmarshal([]byte(raw), &parsed) == nil {
+			for _, id := range parsed {
+				if validService(id) && !containsString(list, id) {
+					list = append(list, id)
+				}
+			}
+		}
+	}
+	ordered := []string{}
+	for _, id := range []string{"servers", "databases", "notes"} {
+		if containsString(list, id) {
+			ordered = append(ordered, id)
+		}
+	}
+	if len(ordered) == 0 {
+		ordered = defaultEnabledServices()
+	}
+	encoded, err := json.Marshal(ordered)
+	if err != nil {
+		return err
+	}
+	return a.settings.Set(ctx, "enabled_services", string(encoded))
+}
+
+func containsString(list []string, want string) bool {
+	for _, item := range list {
+		if item == want {
+			return true
+		}
+	}
+	return false
+}
+
+// financeEnabled reports whether this build includes Finance. The personal
+// edition (default) includes it; the public edition excludes it.
+func financeEnabled() bool {
+	return edition != "public"
+}
+
+func defaultEnabledServices() []string {
+	if financeEnabled() {
+		return []string{"finance"}
+	}
+	return []string{"servers", "databases", "notes"}
+}
+
+func encodeEnabledServices(list []string) string {
+	raw, _ := json.Marshal(list)
+	return string(raw)
+}
+
+func errFinanceUnavailable() error {
+	return fmt.Errorf("Finance is not available in the public Decora build")
+}
+
 func validService(id string) bool {
 	switch id {
-	case "finance", "servers", "databases", "notes":
+	case "servers", "databases", "notes":
 		return true
+	case "finance":
+		return financeEnabled()
 	}
 	return false
 }
@@ -280,10 +360,18 @@ func (a *App) GetVersion() string {
 }
 
 func (a *App) GetAccounts(includeArchived bool) ([]accounts.Account, error) {
+	if !financeEnabled() {
+		var zero []accounts.Account
+		return zero, errFinanceUnavailable()
+	}
 	return a.accounts.List(context.Background(), includeArchived)
 }
 
 func (a *App) GetAccountViews(includeArchived bool) ([]ledger.AccountView, error) {
+	if !financeEnabled() {
+		var zero []ledger.AccountView
+		return zero, errFinanceUnavailable()
+	}
 	ctx := context.Background()
 	list, err := a.accounts.List(ctx, includeArchived)
 	if err != nil {
@@ -311,97 +399,178 @@ func (a *App) GetAccountViews(includeArchived bool) ([]ledger.AccountView, error
 }
 
 func (a *App) CreateAccount(in accounts.Input) (accounts.Account, error) {
+	if !financeEnabled() {
+		var zero accounts.Account
+		return zero, errFinanceUnavailable()
+	}
 	return a.accounts.Create(context.Background(), in)
 }
 
 func (a *App) UpdateAccount(id string, in accounts.Input) (accounts.Account, error) {
+	if !financeEnabled() {
+		var zero accounts.Account
+		return zero, errFinanceUnavailable()
+	}
 	return a.accounts.Update(context.Background(), id, in)
 }
 
 func (a *App) SetAccountArchived(id string, archived bool) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.accounts.SetArchived(context.Background(), id, archived)
 }
 
 func (a *App) DeleteAccount(id string) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.accounts.Delete(context.Background(), id)
 }
 
 func (a *App) GetCategories(kind string) ([]categories.Category, error) {
+	if !financeEnabled() {
+		var zero []categories.Category
+		return zero, errFinanceUnavailable()
+	}
 	return a.categories.List(context.Background(), kind)
 }
 
 func (a *App) CreateCategory(in categories.Input) (categories.Category, error) {
+	if !financeEnabled() {
+		var zero categories.Category
+		return zero, errFinanceUnavailable()
+	}
 	return a.categories.Create(context.Background(), in)
 }
 
 func (a *App) DeleteCategory(id string) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.categories.Delete(context.Background(), id)
 }
 
 func (a *App) ArchiveCategory(id string) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.categories.SetArchived(context.Background(), id, true)
 }
 
 func (a *App) CreateTransaction(in ledger.Input) (ledger.Transaction, error) {
+	if !financeEnabled() {
+		var zero ledger.Transaction
+		return zero, errFinanceUnavailable()
+	}
 	return a.ledger.Create(context.Background(), in)
 }
 
 func (a *App) UpdateTransaction(id string, in ledger.Input) (ledger.Transaction, error) {
+	if !financeEnabled() {
+		var zero ledger.Transaction
+		return zero, errFinanceUnavailable()
+	}
 	return a.ledger.Update(context.Background(), id, in)
 }
 
 func (a *App) DeleteTransaction(id string) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.ledger.Delete(context.Background(), id)
 }
 
 func (a *App) DeleteTransactions(ids []string) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.ledger.DeleteMany(context.Background(), ids)
 }
 
 func (a *App) RestoreTransaction(id string) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.ledger.Restore(context.Background(), id)
 }
 
 func (a *App) RestoreTransactions(ids []string) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.ledger.RestoreMany(context.Background(), ids)
 }
 
 func (a *App) PurgeTransaction(id string) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.ledger.Purge(context.Background(), id)
 }
 
 func (a *App) PurgeTransactions(ids []string) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.ledger.PurgeMany(context.Background(), ids)
 }
 
 func (a *App) GetTransactions(f ledger.Filter) ([]ledger.Transaction, error) {
+	if !financeEnabled() {
+		var zero []ledger.Transaction
+		return zero, errFinanceUnavailable()
+	}
 	return a.ledger.List(context.Background(), f)
 }
 
 func (a *App) GetDashboard() (ledger.Dashboard, error) {
+	if !financeEnabled() {
+		var zero ledger.Dashboard
+		return zero, errFinanceUnavailable()
+	}
 	return a.ledger.Dashboard(context.Background())
 }
 
 // FinanceDashboard returns period-scoped income, expense, savings, and an
 // account overview. Period is today, month or all; Month is YYYY-MM.
 func (a *App) FinanceDashboard(q ledger.DashboardQuery) (ledger.PeriodDashboard, error) {
+	if !financeEnabled() {
+		var zero ledger.PeriodDashboard
+		return zero, errFinanceUnavailable()
+	}
 	return a.ledger.DashboardFor(context.Background(), q)
 }
 
 // FinanceToday returns today's date in Asia/Dhaka as YYYY-MM-DD.
 func (a *App) FinanceToday() string {
+	if !financeEnabled() {
+		return ""
+	}
 	return ledger.Today()
 }
 
 func (a *App) GetCashFlow(months int) ([]ledger.CashFlowPoint, error) {
+	if !financeEnabled() {
+		var zero []ledger.CashFlowPoint
+		return zero, errFinanceUnavailable()
+	}
 	return a.ledger.CashFlow(context.Background(), months)
 }
 
 func (a *App) GetMonthlySummary(year, month int) (ledger.Summary, error) {
+	if !financeEnabled() {
+		var zero ledger.Summary
+		return zero, errFinanceUnavailable()
+	}
 	return a.ledger.MonthlySummary(context.Background(), year, time.Month(month))
 }
 
 func (a *App) GetAccountSummary(year, month int) ([]ledger.AccountSummary, error) {
+	if !financeEnabled() {
+		var zero []ledger.AccountSummary
+		return zero, errFinanceUnavailable()
+	}
 	return a.ledger.AccountSummary(context.Background(), year, time.Month(month))
 }
 
@@ -900,34 +1069,66 @@ func (a *App) DeleteGroup(serverID, name string) (remote.SystemActionResult, err
 // ---- Finance storage (Google Sheets) ----
 
 func (a *App) FinanceStatus() (finsync.Status, error) {
+	if !financeEnabled() {
+		var zero finsync.Status
+		return zero, errFinanceUnavailable()
+	}
 	return a.finsync.Status(context.Background())
 }
 
 func (a *App) FinanceConfigure(clientID, clientSecret, sheetName string) (finsync.Status, error) {
+	if !financeEnabled() {
+		var zero finsync.Status
+		return zero, errFinanceUnavailable()
+	}
 	return a.finsync.Configure(context.Background(), clientID, clientSecret, sheetName)
 }
 
 func (a *App) FinanceConnect() (finsync.Status, error) {
+	if !financeEnabled() {
+		var zero finsync.Status
+		return zero, errFinanceUnavailable()
+	}
 	return a.finsync.Connect(context.Background())
 }
 
 func (a *App) FinanceDisconnect() (finsync.Status, error) {
+	if !financeEnabled() {
+		var zero finsync.Status
+		return zero, errFinanceUnavailable()
+	}
 	return a.finsync.DisconnectGoogle(context.Background())
 }
 
 func (a *App) FinanceTestConnection() (string, error) {
+	if !financeEnabled() {
+		var zero string
+		return zero, errFinanceUnavailable()
+	}
 	return a.finsync.TestConnection(context.Background())
 }
 
 func (a *App) FinanceSyncNow() (finsync.Status, error) {
+	if !financeEnabled() {
+		var zero finsync.Status
+		return zero, errFinanceUnavailable()
+	}
 	return a.finsync.RunOnce(context.Background())
 }
 
 func (a *App) FinanceSetStorage(mode string) (finsync.Status, error) {
+	if !financeEnabled() {
+		var zero finsync.Status
+		return zero, errFinanceUnavailable()
+	}
 	return a.finsync.SetStorage(context.Background(), mode)
 }
 
 func (a *App) FinanceSyncLog() ([]finsync.LogEntry, error) {
+	if !financeEnabled() {
+		var zero []finsync.LogEntry
+		return zero, errFinanceUnavailable()
+	}
 	return a.finsync.Log(context.Background())
 }
 
@@ -1231,130 +1432,242 @@ func (a *App) DeleteNoteFolder(id, mode string) error {
 // ---- Budgets ----
 
 func (a *App) GetBudgets() ([]budgets.Budget, error) {
+	if !financeEnabled() {
+		var zero []budgets.Budget
+		return zero, errFinanceUnavailable()
+	}
 	return a.budgets.List(context.Background())
 }
 
 func (a *App) CreateBudget(in budgets.Input) (budgets.Budget, error) {
+	if !financeEnabled() {
+		var zero budgets.Budget
+		return zero, errFinanceUnavailable()
+	}
 	return a.budgets.Create(context.Background(), in)
 }
 
 func (a *App) UpdateBudget(id string, in budgets.Input) (budgets.Budget, error) {
+	if !financeEnabled() {
+		var zero budgets.Budget
+		return zero, errFinanceUnavailable()
+	}
 	return a.budgets.Update(context.Background(), id, in)
 }
 
 func (a *App) DeleteBudget(id string) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.budgets.Delete(context.Background(), id)
 }
 
 func (a *App) RestoreBudget(id string) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.budgets.Restore(context.Background(), id)
 }
 
 // ---- Bills & reminders ----
 
 func (a *App) GetBills() ([]bills.Bill, error) {
+	if !financeEnabled() {
+		var zero []bills.Bill
+		return zero, errFinanceUnavailable()
+	}
 	return a.bills.List(context.Background())
 }
 
 func (a *App) CreateBill(in bills.Input) (bills.Bill, error) {
+	if !financeEnabled() {
+		var zero bills.Bill
+		return zero, errFinanceUnavailable()
+	}
 	return a.bills.Create(context.Background(), in)
 }
 
 func (a *App) UpdateBill(id string, in bills.Input) (bills.Bill, error) {
+	if !financeEnabled() {
+		var zero bills.Bill
+		return zero, errFinanceUnavailable()
+	}
 	return a.bills.Update(context.Background(), id, in)
 }
 
 func (a *App) DeleteBill(id string) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.bills.Delete(context.Background(), id)
 }
 
 func (a *App) PayBill(id string) (bills.Bill, error) {
+	if !financeEnabled() {
+		var zero bills.Bill
+		return zero, errFinanceUnavailable()
+	}
 	return a.bills.Pay(context.Background(), id)
 }
 
 // ---- Savings goals ----
 
 func (a *App) GetGoals() ([]goals.Goal, error) {
+	if !financeEnabled() {
+		var zero []goals.Goal
+		return zero, errFinanceUnavailable()
+	}
 	return a.goals.List(context.Background())
 }
 
 func (a *App) GetGoal(id string) (goals.Goal, error) {
+	if !financeEnabled() {
+		var zero goals.Goal
+		return zero, errFinanceUnavailable()
+	}
 	return a.goals.Get(context.Background(), id)
 }
 
 func (a *App) CreateGoal(in goals.Input) (goals.Goal, error) {
+	if !financeEnabled() {
+		var zero goals.Goal
+		return zero, errFinanceUnavailable()
+	}
 	return a.goals.Create(context.Background(), in)
 }
 
 func (a *App) UpdateGoal(id string, in goals.Input) (goals.Goal, error) {
+	if !financeEnabled() {
+		var zero goals.Goal
+		return zero, errFinanceUnavailable()
+	}
 	return a.goals.Update(context.Background(), id, in)
 }
 
 func (a *App) DeleteGoal(id string) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.goals.Delete(context.Background(), id)
 }
 
 func (a *App) AddGoalContribution(in goals.ContributionInput) (goals.Goal, error) {
+	if !financeEnabled() {
+		var zero goals.Goal
+		return zero, errFinanceUnavailable()
+	}
 	return a.goals.AddContribution(context.Background(), in)
 }
 
 func (a *App) WithdrawGoalContribution(id string) (goals.Goal, error) {
+	if !financeEnabled() {
+		var zero goals.Goal
+		return zero, errFinanceUnavailable()
+	}
 	return a.goals.WithdrawContribution(context.Background(), id)
 }
 
 // ---- Loans ----
 
 func (a *App) GetLoans() ([]loans.Loan, error) {
+	if !financeEnabled() {
+		var zero []loans.Loan
+		return zero, errFinanceUnavailable()
+	}
 	return a.loans.List(context.Background())
 }
 
 func (a *App) GetLoan(id string) (loans.Detail, error) {
+	if !financeEnabled() {
+		var zero loans.Detail
+		return zero, errFinanceUnavailable()
+	}
 	return a.loans.Get(context.Background(), id)
 }
 
 func (a *App) GetPeople(search string) ([]loans.Person, error) {
+	if !financeEnabled() {
+		var zero []loans.Person
+		return zero, errFinanceUnavailable()
+	}
 	return a.loans.ListPeople(context.Background(), search)
 }
 
 func (a *App) CreatePerson(name, phone, note string) (loans.Person, error) {
+	if !financeEnabled() {
+		var zero loans.Person
+		return zero, errFinanceUnavailable()
+	}
 	return a.loans.CreatePerson(context.Background(), name, phone, note)
 }
 
 func (a *App) CreateLoan(in loans.Input) (loans.Loan, error) {
+	if !financeEnabled() {
+		var zero loans.Loan
+		return zero, errFinanceUnavailable()
+	}
 	return a.loans.Create(context.Background(), in)
 }
 
 func (a *App) UpdateLoan(id string, in loans.Input) (loans.Loan, error) {
+	if !financeEnabled() {
+		var zero loans.Loan
+		return zero, errFinanceUnavailable()
+	}
 	return a.loans.Update(context.Background(), id, in)
 }
 
 func (a *App) AddLoanPayment(in loans.PaymentInput) (loans.Loan, error) {
+	if !financeEnabled() {
+		var zero loans.Loan
+		return zero, errFinanceUnavailable()
+	}
 	return a.loans.AddPayment(context.Background(), in)
 }
 
 func (a *App) WriteOffLoan(id, reason string) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.loans.WriteOff(context.Background(), id, reason)
 }
 
 func (a *App) DeleteLoan(id string) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.loans.Delete(context.Background(), id)
 }
 
 // ---- Tasks ----
 
 func (a *App) GetTasks() ([]tasks.Task, error) {
+	if !financeEnabled() {
+		var zero []tasks.Task
+		return zero, errFinanceUnavailable()
+	}
 	return a.tasks.List(context.Background())
 }
 
 func (a *App) CreateTask(title string) (tasks.Task, error) {
+	if !financeEnabled() {
+		var zero tasks.Task
+		return zero, errFinanceUnavailable()
+	}
 	return a.tasks.Create(context.Background(), title)
 }
 
 func (a *App) SetTaskDone(id string, done bool) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.tasks.SetDone(context.Background(), id, done)
 }
 
 func (a *App) DeleteTask(id string) error {
+	if !financeEnabled() {
+		return errFinanceUnavailable()
+	}
 	return a.tasks.Delete(context.Background(), id)
 }
 
@@ -1517,11 +1830,23 @@ func (a *App) GetEnabledServices() ([]string, error) {
 		return nil, err
 	}
 	if !ok {
-		return []string{"finance", "servers", "databases", "notes"}, nil
+		return defaultEnabledServices(), nil
 	}
 	var ids []string
 	if err := json.Unmarshal([]byte(raw), &ids); err != nil {
-		return []string{"finance", "servers", "databases", "notes"}, nil
+		return defaultEnabledServices(), nil
+	}
+	if !financeEnabled() {
+		filtered := []string{}
+		for _, id := range ids {
+			if validService(id) && !containsString(filtered, id) {
+				filtered = append(filtered, id)
+			}
+		}
+		if len(filtered) == 0 {
+			return defaultEnabledServices(), nil
+		}
+		return filtered, nil
 	}
 	return ids, nil
 }

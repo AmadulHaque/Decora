@@ -7,9 +7,25 @@ cd "$ROOT"
 APP_NAME="Decora"
 PRODUCT_VERSION="$(python3 -c 'import json;print(json.load(open("wails.json"))["info"]["productVersion"])')"
 VERSION="${1:-$PRODUCT_VERSION}"
+EDITION_SPEC="${2:-${EDITION:-all}}"
 APP="build/bin/$APP_NAME.app"
 OUT="release"
-DMG="$OUT/$APP_NAME-$VERSION-macos-universal.dmg"
+
+if [[ "$EDITION_SPEC" == "all" ]]; then
+  "$0" "$VERSION" personal
+  "$0" "$VERSION" public
+  exit 0
+fi
+if [[ "$EDITION_SPEC" != "personal" && "$EDITION_SPEC" != "public" ]]; then
+  echo "error: edition must be personal, public or all" >&2
+  exit 1
+fi
+EDITION="$EDITION_SPEC"
+ARTIFACT_SUFFIX=""
+if [[ "$EDITION" == "public" ]]; then
+  ARTIFACT_SUFFIX="-public"
+fi
+DMG="$OUT/$APP_NAME-$VERSION-macos-universal$ARTIFACT_SUFFIX.dmg"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "error: macOS builds must run on macOS" >&2
@@ -27,9 +43,9 @@ if [[ ! -x "$WAILS" ]]; then
   exit 1
 fi
 
-echo "==> Building $APP_NAME $VERSION for darwin/universal"
-"$WAILS" build -clean -platform darwin/universal -trimpath \
-  -ldflags "-s -w -X main.version=$VERSION"
+echo "==> Building $APP_NAME $VERSION ($EDITION edition) for darwin/universal"
+VITE_EDITION="$EDITION" "$WAILS" build -clean -platform darwin/universal -trimpath \
+  -ldflags "-s -w -X main.version=$VERSION -X main.edition=$EDITION"
 
 if [[ ! -d "$APP" ]]; then
   echo "error: app bundle not found at $APP" >&2
@@ -65,13 +81,17 @@ else
   echo "==> Skipping notarization (APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD not set)"
 fi
 
-echo "==> Creating DMG"
-rm -rf "$OUT"
+echo "==> Creating DMG ($EDITION edition)"
+rm -rf "$OUT/stage"
 mkdir -p "$OUT/stage"
 cp -R "$APP" "$OUT/stage/"
 ln -s /Applications "$OUT/stage/Applications"
+VOLUME="$APP_NAME $VERSION"
+if [[ "$EDITION" == "public" ]]; then
+  VOLUME="$APP_NAME $VERSION Public"
+fi
 hdiutil create \
-  -volname "$APP_NAME $VERSION" \
+  -volname "$VOLUME" \
   -srcfolder "$OUT/stage" \
   -ov -format UDZO \
   "$DMG" >/dev/null
