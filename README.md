@@ -1,9 +1,9 @@
-# Daystack
+# Decora
 
 A calm, local desktop workspace for servers, databases, personal finance and notes — one
 app, one window, one stack.
 
-![Home — light](./docs/screenshots/final/home-light.png)
+![Home — light](./docs/screenshots/decora/home-light.png)
 
 | Finance | Server workspace |
 |---|---|
@@ -12,7 +12,7 @@ app, one window, one stack.
 
 ## What it is
 
-Daystack is a Wails desktop app. Everything is stored in a local SQLite database: no
+Decora is a Wails desktop app. Everything is stored in a local SQLite database: no
 account, no cloud, no network calls unless you explicitly connect to a server or a
 database.
 
@@ -145,9 +145,16 @@ export PATH="$PATH:$(go env GOPATH)/bin"
 
 make dev             # Wails dev (hot reload)
 make test            # Go tests + Vitest
-make build           # production bundle
-make release-macos   # universal DMG -> release/
+make build           # production bundle (personal edition, includes Finance)
+make build-public    # production bundle (public edition, excludes Finance)
+make release-macos   # both universal DMGs -> release/
 ```
+
+Editions: the **personal** build includes Finance exactly as before. The **public**
+build excludes Finance from service metadata, navigation, defaults and Settings →
+Connection, and rejects Finance APIs. Release artifacts are named identically:
+`release/Decora-<version>-macos-universal.dmg` (personal) and
+`release/Decora-<version>-macos-universal-public.dmg` (public).
 
 Frontend-only:
 
@@ -171,14 +178,20 @@ node scripts/screenshots.mjs final
 
 ## Data & privacy
 
-- macOS: `~/Library/Application Support/Daystack/data/hisab.db`
-- Windows: `%APPDATA%\Daystack\data\hisab.db`
-- Linux: `~/.config/Daystack/data/hisab.db`
-- Set `DAYSTACK_DATA_DIR` to use another folder during development.
+- macOS: `~/Library/Application Support/Decora/data/hisab.db`
+- Windows: `%APPDATA%\Decora\data\hisab.db`
+- Linux: `~/.config/Decora/data/hisab.db`
+- Set `DECORA_DATA_DIR` (or legacy `DAYSTACK_DATA_DIR`) to use another folder during development.
 
-On first launch, if a legacy `AmarHisab/data` folder with `hisab.db` exists and the
-Daystack folder does not, the app copies it to `Daystack/data` before opening it. The old
-folder is left untouched. The database filename remains `hisab.db` for compatibility.
+On first launch as Decora, if a `Decora/data` database does not exist, a legacy
+`Daystack/data` (or older `AmarHisab/data`) folder with `hisab.db` is copied — never moved
+or deleted — into `Decora/data` after verifying the SQLite copy opens with matching table
+row counts; partial or stale copies are redone. The database filename remains `hisab.db`
+for compatibility, and old `Daystack-*.db` backups in `backups/` still restore. Saved
+credentials and OAuth secrets migrate from `daystack.*` keychain services to `decora.*`
+(read-old → write-new → verify read-back; old entries are never deleted). The existing
+bundle identifier `com.amadulhaque.daystack` is kept for OS identity across the rename,
+and the GitHub repository name/URL is unchanged pending the owner's decision.
 
 SSH and database credentials are stored in that local SQLite file and are never returned
 by the app API. There is no encryption-at-rest and no PIN lock in this build; the file is

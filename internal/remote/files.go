@@ -95,7 +95,7 @@ func (s *Service) Files(ctx context.Context, serverID, dir string) ([]FileEntry,
 }
 
 func (s *Service) resolveOwners(ctx context.Context, serverID string, uids, gids map[string]bool) (map[string]string, map[string]string) {
-	out, _, err := s.run(ctx, serverID, `getent passwd 2>/dev/null; echo __DAYSTACK_GROUPS__; getent group 2>/dev/null`)
+	out, _, err := s.run(ctx, serverID, `getent passwd 2>/dev/null; echo __DECORA_GROUPS__; getent group 2>/dev/null`)
 	if err != nil {
 		return nil, nil
 	}
@@ -103,7 +103,7 @@ func (s *Service) resolveOwners(ctx context.Context, serverID string, uids, gids
 	groups := map[string]string{}
 	section := "users"
 	for _, line := range strings.Split(out, "\n") {
-		if line == "__DAYSTACK_GROUPS__" {
+		if line == "__DECORA_GROUPS__" {
 			section = "groups"
 			continue
 		}

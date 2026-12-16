@@ -45,11 +45,11 @@ func deployExtractHelpers() string {
   if command -v unzip >/dev/null 2>&1; then
     unzip -q "$ARCHIVE" -d "$work" || { echo 'Could not extract the zip archive.' >&2; return 1; }
   elif command -v python3 >/dev/null 2>&1; then
-    python3 - "$ARCHIVE" "$work" <<'DAYSTACK_UNZIP_PY'
+    python3 - "$ARCHIVE" "$work" <<'DECORA_UNZIP_PY'
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as archive:
     archive.extractall(sys.argv[2])
-DAYSTACK_UNZIP_PY
+DECORA_UNZIP_PY
   elif command -v busybox >/dev/null 2>&1; then
     busybox unzip -q "$ARCHIVE" -d "$work" || { echo 'Could not extract the zip archive.' >&2; return 1; }
   else
@@ -92,10 +92,10 @@ func deployAtomicSymlinkHelper() string {
   if mv --help 2>&1 | grep -q -- '-T'; then
     mv -Tf "$src" "$dest"
   elif command -v python3 >/dev/null 2>&1; then
-    python3 - "$src" "$dest" <<'DAYSTACK_REPLACE_PY'
+    python3 - "$src" "$dest" <<'DECORA_REPLACE_PY'
 import os, sys
 os.replace(sys.argv[1], sys.argv[2])
-DAYSTACK_REPLACE_PY
+DECORA_REPLACE_PY
   else
     ln -sfn "$(readlink "$src")" "$dest" && rm -f "$src"
   fi

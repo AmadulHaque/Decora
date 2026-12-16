@@ -81,12 +81,16 @@ branch until the owner reviews the screenshots and the real-app check.
    period monthly/weekly/yearly budgets with edit; Reports trend, account-wise and loan
    summaries; Dashboard loan cards; transaction search/filters. Also on
    `feature/finance-delete-trash-loans-smoothness`, one commit per item, not merged.
-8. **Daystack shell round** — Daystack rename with safe legacy data copy; Your services
+8. **Decora shell round** — rename to Decora with safe legacy data copy; Your services
    enable/disable with a Home service hub and migration by used data; proper Settings cog;
    blank-app root cause (nil dashboard slices) plus error boundary/recovery and client
    error log; native window title bar/resize/fullscreen options; Saved indicator and
-   saving facts in Settings. On `feature/daystack-name-service-toggles-settings-gear`,
-   one commit per item, awaiting Muse verification.
+   saving facts in Settings. On the earlier shell feature branch, one commit per item.
+9. **Decora rename (2026-12-17)** — Daystack → Decora across UI, packaging, release
+   artifacts, backups, docs and defaults; crash-safe copy-verify data migration from
+   `Daystack/data` and `AmarHisab/data`; keychain service migration `daystack.*` →
+   `decora.*` (fail closed, old entries kept); personal/public finance edition split;
+   bundle ID and `hisab.db` kept. Audit: `docs/verification/rename-decora-audit-2026-12-17.md`.
 
 ## Real and tested
 
@@ -104,8 +108,9 @@ branch until the owner reviews the screenshots and the real-app check.
 - Reports: six-month trend, per-account monthly income/expense/net, loan summary.
 - Transactions: search by note/category/account, kind, category, account, and date range
   (tested).
-- Daystack rename: Wails bundle/app name, default brand, docs and release naming; legacy
-  `AmarHisab/data` is copied (never deleted) and `hisab.db` is retained for compatibility.
+- Decora rename: Wails bundle/app name, default brand, docs and release naming; legacy
+  `Daystack/data` and `AmarHisab/data` are copied (never deleted), old keychain entries
+  are migrated to `decora.*`, and `hisab.db` is retained for compatibility.
 - Your services: enable/disable persisted in settings, last-service guard, Home cards and
   collapsible sections; migration enables Finance plus services with existing data.
 - Blank-app fix: Dashboard nil slices now encode as arrays; React error boundary + global
