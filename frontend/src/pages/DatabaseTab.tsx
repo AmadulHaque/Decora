@@ -368,7 +368,6 @@ export default function DatabaseTab(props: { database: DatabaseRecord }) {
           <div className="db-empty">
             <EmptyState
               title="Could not load this database"
-              hint="Check the connection details, credentials or the SSH server route."
               mark={<Icon name="database" size={20} />}
               action={
                 <button className="btn secondary" onClick={() => void connect()}>
@@ -380,7 +379,7 @@ export default function DatabaseTab(props: { database: DatabaseRecord }) {
         ) : mode === "data" ? (
           <>
             {!selectedTable ? (
-              <div className="db-empty">Select a table from the left to preview its rows.</div>
+              <div className="db-empty">No table selected</div>
             ) : result ? (
               <ResultView result={result} />
             ) : busy ? (
@@ -406,9 +405,6 @@ export default function DatabaseTab(props: { database: DatabaseRecord }) {
                 }}
               />
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span className="text-faint text-small">
-                  ⌘/Ctrl + Enter to run. Statements run against {database}.
-                </span>
                 <div className="spacer" />
                 <button className="btn primary" onClick={() => void runQuery()} disabled={busy}>
                   {busy ? <Spinner size={13} /> : <Icon name="play" size={13} />} Run query
@@ -418,7 +414,7 @@ export default function DatabaseTab(props: { database: DatabaseRecord }) {
             {result ? (
               <ResultView result={result} />
             ) : (
-              <div className="db-empty">Run a query to see results.</div>
+              <div className="db-empty">No results yet</div>
             )}
           </>
         ) : (
@@ -604,11 +600,6 @@ function NewTableModal(props: {
             <Icon name="plus" size={12} /> Add column
           </button>
         </div>
-
-        <p className="form-note">
-          Types are passed to the database as written. The statement is built server-side with
-          quoted identifiers.
-        </p>
 
         {error && <div className="form-error">{error}</div>}
       </form>

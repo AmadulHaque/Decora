@@ -61,46 +61,36 @@ const NAV: NavItem[] = [
   { id: "firewall", label: "Firewall", icon: "shield", serverOnly: true },
 ];
 
-const SECTION_META: Record<string, { title: string; description: string }> = {
+const SECTION_META: Record<string, { title: string }> = {
   docker: {
     title: "Docker",
-    description: "Containers, images and their status, read straight from the Docker CLI.",
   },
   web: {
     title: "Web server",
-    description: "nginx or Apache status, virtual hosts and listen directives.",
   },
   deploy: {
     title: "Deploy",
-    description: "Ship apps from a zip or deploy automatically from GitHub.",
   },
   databases: {
     title: "Databases",
-    description: "Installed database services and client versions.",
   },
   runtimes: {
     title: "Runtimes",
-    description: "Installed language runtimes and container tooling.",
   },
   pm2: {
     title: "PM2",
-    description: "Node.js and Bun processes managed by PM2.",
   },
   cron: {
     title: "Cron jobs",
-    description: "User crontab and system timers.",
   },
   processes: {
     title: "Processes and services",
-    description: "Running processes, systemd services and listening ports.",
   },
   users: {
     title: "Users and groups",
-    description: "Local accounts, groups and active sessions.",
   },
   firewall: {
     title: "Firewall",
-    description: "Active firewall rules (ufw, firewalld, nft or iptables).",
   },
 };
 
@@ -362,7 +352,6 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
                   serverId={server.id}
                   section={section}
                   title={meta.title}
-                  description={meta.description}
                 />
               )}
           </div>

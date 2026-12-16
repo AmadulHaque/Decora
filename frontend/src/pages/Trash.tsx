@@ -124,7 +124,6 @@ export default function Trash(props: {
       <header className="page-header">
         <div>
           <h1 className="page-title">{t("trash.title")}</h1>
-          <p className="page-subtitle">{t("trash.subtitle")}</p>
         </div>
       </header>
 
@@ -141,7 +140,6 @@ export default function Trash(props: {
       ) : transactions.length === 0 ? (
         <EmptyState
           title={t("trash.empty")}
-          hint={t("trash.emptyHint")}
           mark={<Icon name="trash" size={20} />}
         />
       ) : (

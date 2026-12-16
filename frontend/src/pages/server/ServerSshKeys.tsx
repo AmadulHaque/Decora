@@ -449,7 +449,6 @@ export default function ServerSshKeys(props: { serverId?: string; server?: Serve
       {!query.loading && keys.length === 0 ? (
         <EmptyState
           title="No SSH keys yet"
-          hint="Create a key or import one you already use. Private keys live in your OS keychain, never in the database."
           action={
             <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}>
               Create your first SSH key
@@ -712,10 +711,6 @@ function CreateKeyDialog(props: {
           onChange={(event) => setPassphrase(event.target.value)}
         />
       </label>
-      <p className="form-note">
-        The private key is saved to your operating system keychain. Daystack never writes it to
-        the database or logs, and it is only read when a connection needs it.
-      </p>
       {error && <div className="form-error">{error}</div>}
     </Modal>
   );
@@ -870,11 +865,7 @@ function ImportKeyDialog(props: {
 
       <div className="field">
         <span>{prefilled ? "Server key loaded" : "Existing keys on this computer"}</span>
-        {prefilled ? (
-          <div className="form-note">
-            Loaded from the server SSH folder. Add a passphrase below if the key is encrypted.
-          </div>
-        ) : (
+        {prefilled ? null : (
           <div className="key-local">
             <div className="key-local-head">
             <span className="key-local-dir mono" title={localFolder || "~/.ssh"}>
@@ -983,11 +974,6 @@ function ImportKeyDialog(props: {
         </button>
       )}
 
-      <p className="form-note">
-        {mode === "private"
-          ? "The private key is stored in your OS keychain. Duplicate fingerprints are rejected."
-          : "A public-only entry can be installed on servers but cannot be used to log in."}
-      </p>
       {error && <div className="form-error">{error}</div>}
     </Modal>
   );
@@ -1334,9 +1320,6 @@ function UnlockKeyDialog(props: {
           onChange={(event) => setPassphrase(event.target.value)}
         />
       </label>
-      <p className="form-note">
-        The passphrase is kept in memory only, for this app session. It is never saved.
-      </p>
       {error && <div className="form-error">{error}</div>}
     </Modal>
   );

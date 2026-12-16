@@ -243,10 +243,6 @@ function PowerDialog(props: { run: QuickRun; onClose: () => void }) {
           <span>Shut down</span>
         </label>
       </div>
-      <div className="qa-note">
-        The server restarts immediately and this SSH session will disconnect. Services may take
-        a moment to come back.
-      </div>
       <ResultBlock output={output} error={error} />
     </Dialog>
   );
@@ -307,10 +303,6 @@ function SSHLoginDialog(props: {
           <span />
         </label>
       </div>
-      <div className="qa-note">
-        The configuration is validated with <span className="mono">sshd -t</span> before reload.
-        Keep this session open until you confirm a new login works.
-      </div>
       <ResultBlock output={output} error={error} />
     </Dialog>
   );
@@ -350,10 +342,6 @@ function SSHPortDialog(props: {
           onChange={(event) => setPort(event.target.value)}
         />
       </label>
-      <div className="qa-note">
-        ufw and firewalld get an allow rule for the new port automatically. Keep this session
-        open until you confirm the new port works.
-      </div>
       <ResultBlock output={output} error={error} />
     </Dialog>
   );
@@ -459,10 +447,6 @@ function MalwareDialog(props: {
           <span className="text-faint text-small">rkhunter</span>
         </div>
       </div>
-      <div className="qa-note">
-        The first scan installs rkhunter on the server. A scan can take a few minutes; the
-        dialog stays open while it runs.
-      </div>
       <ResultBlock output={output} error={error} />
     </Dialog>
   );
@@ -522,9 +506,6 @@ function SwapDialog(props: {
           </select>
         </label>
       </div>
-      <div className="qa-note">
-        Lower = keep more in RAM. 10–30 suits most servers; the kernel default is 60.
-      </div>
       <ResultBlock output={output} error={error} />
     </Dialog>
   );
@@ -567,7 +548,6 @@ function ChoiceDialog(props: {
           ))}
         </select>
       </label>
-      <div className="qa-note">{props.note}</div>
       <ResultBlock output={props.output} error={props.error} />
     </Dialog>
   );
@@ -778,7 +758,6 @@ function TextDialog(props: {
           onChange={(event) => setValue(event.target.value)}
         />
       </label>
-      <div className="qa-note">{props.note}</div>
       <ResultBlock output={output} error={error} />
     </Dialog>
   );

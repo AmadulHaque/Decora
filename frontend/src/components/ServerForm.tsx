@@ -232,11 +232,6 @@ export default function ServerForm(props: {
                   </option>
                 ))}
               </select>
-              <div className="form-note">
-                {managedKeys.length === 0
-                  ? "No managed keys yet. Create one in Servers › SSH keys."
-                  : "Managed keys stay in your OS keychain. Unlock passphrase-protected keys in Servers › SSH keys."}
-              </div>
             </label>
             {!sshKeyId && (
               <div className="form-row">
@@ -264,16 +259,8 @@ export default function ServerForm(props: {
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>
-        ) : (
-          <div className="form-note">
-            Uses your running SSH agent (SSH_AUTH_SOCK). No secret is stored in Daystack.
-          </div>
-        )}
+        ) : null}
 
-        <p className="form-note">
-          Passwords and key passphrases are stored in your operating system keychain, never in
-          SQLite. They are only read by the SSH layer and are never returned to the frontend.
-        </p>
 
         {testOutcome && (
           <div className={testOutcome.ok ? "form-note" : "form-error"}>

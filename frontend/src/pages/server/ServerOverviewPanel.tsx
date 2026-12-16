@@ -461,7 +461,6 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
                 <div className="srv-panel-title">
                   <Icon name="info" size={15} /> System
                 </div>
-                <div className="srv-panel-sub">Machine identity and hardware</div>
               </div>
             </div>
             <div className="srv-spec-grid">
