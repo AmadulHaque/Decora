@@ -496,7 +496,7 @@ func TestManagedDeployHealthCheckFailureRollsBack(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected failed health check to abort deploy:\n%s", out)
 	}
-	if !strings.Contains(out, "Health check failed") || !strings.Contains(out, "Rolled back") {
+	if !strings.Contains(out, "Health check failed") || !strings.Contains(out, "current version was not changed") {
 		t.Fatalf("unexpected health failure output:\n%s", out)
 	}
 	base := filepath.Join(target, "myapp")
@@ -566,5 +566,247 @@ func TestDeployKeychainDeniedFailsClosed(t *testing.T) {
 	_, err = svc.GitHubStatus(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "denied") {
 		t.Fatalf("expected fail-closed keychain error, got %v", err)
+	}
+}
+
+func newDeployTestService(t *testing.T) (*Service, *store.Store, context.Context) {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "deploy-smooth.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	ctx := context.Background()
+	if _, err := st.DB.Exec(`INSERT INTO servers
+		(id, name, host, port, username, auth_type, sort_order, created_at, updated_at)
+		VALUES ('srv-1', 'Prod', '203.0.113.10', 22, 'root', 'password', 0,
+		 '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	return New(st.DB, nil, settings.New(st.DB), &memorySecrets{values: map[string]string{}}), st, ctx
+}
+
+func TestDeployProjectSaveGetListHistoryAndDelete(t *testing.T) {
+	svc, _, ctx := newDeployTestService(t)
+	project, err := svc.SaveDeployProject(ctx, DeployProject{
+		ServerID: "srv-1", Name: "My Laravel", Source: "github", Stack: "laravel",
+		Repository: "https://github.com/owner/repo.git", Branch: "main", Mode: "managed",
+		TargetPath: "/var/www", RootFolder: "my-laravel", KeepReleases: 5,
+		Services: []DeployServiceConfig{{ID: "database", Engine: "mysql", Mode: "existing", Name: "my_laravel"}},
+	})
+	if err != nil {
+		t.Fatalf("save project: %v", err)
+	}
+	if project.ID == "" || project.Repository != "owner/repo" || project.Template != "manual" || project.TimeoutSecs != 300 {
+		t.Fatalf("unexpected normalized project: %+v", project)
+	}
+	if len(project.Services) != 1 || project.Services[0].Name != "my_laravel" {
+		t.Fatalf("services = %+v", project.Services)
+	}
+	loaded, err := svc.GetDeployProject(ctx, project.ID)
+	if err != nil || loaded.Name != "My Laravel" {
+		t.Fatalf("get project = %+v (%v)", loaded, err)
+	}
+	project.Name = "Renamed"
+	updated, err := svc.SaveDeployProject(ctx, project)
+	if err != nil || updated.Name != "Renamed" {
+		t.Fatalf("update project = %+v (%v)", updated, err)
+	}
+	projects, err := svc.ListDeployProjects(ctx, "srv-1")
+	if err != nil || len(projects) != 1 {
+		t.Fatalf("projects = %+v (%v)", projects, err)
+	}
+	now := "2026-12-17T00:00:00Z"
+	d := &Deployment{
+		ID: "dep-1", ServerID: "srv-1", ProjectID: project.ID, Source: "github",
+		SourceDetail: "owner/repo@main", Trigger: "manual", Stack: "laravel", Mode: "managed",
+		TargetPath: "/var/www", RootFolder: "my-laravel", Repository: "owner/repo", Branch: "main",
+		Status: "success", Message: "Deployed", Release: "20261217-000000-ab",
+		Steps:     []DeployStep{{ID: "code", Name: "Getting the code", Status: "done"}},
+		CreatedAt: now, UpdatedAt: now, SiteURL: "http://203.0.113.10",
+	}
+	if err := svc.insertSmoothDeployment(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	history, err := svc.DeployHistory(ctx, project.ID, 10, 0)
+	if err != nil || len(history) != 1 || len(history[0].Steps) != 1 || history[0].SourceDetail != "owner/repo@main" {
+		t.Fatalf("history = %+v (%v)", history, err)
+	}
+	projects, err = svc.ListDeployProjects(ctx, "srv-1")
+	if err != nil || projects[0].LastDeployment == nil || projects[0].LastDeployment.ID != "dep-1" {
+		t.Fatalf("projects with last deployment = %+v (%v)", projects, err)
+	}
+	home, err := svc.DeployHome(ctx, "srv-1")
+	if err != nil || len(home.Projects) != 1 || len(home.Services) == 0 || len(home.Stacks) == 0 {
+		t.Fatalf("home = %+v (%v)", home, err)
+	}
+	if err := svc.DeleteDeployProject(ctx, project.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.GetDeployProject(ctx, project.ID); err == nil {
+		t.Fatal("project still exists after delete")
+	}
+}
+
+func TestDeployProjectValidationRequiresServiceConfirm(t *testing.T) {
+	project, err := normalizeProject(DeployProject{
+		ServerID: "srv-1", Name: "Shop", Source: "github", Stack: "laravel",
+		Repository: "owner/repo", Services: []DeployServiceConfig{{
+			ID: "database", Engine: "mysql", Mode: "create", Name: "shop",
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateProjectForStart(project); err == nil || !strings.Contains(err.Error(), "confirm") {
+		t.Fatalf("expected confirmation error, got %v", err)
+	}
+	project.Services[0].Confirmed = true
+	if err := validateProjectForStart(project); err != nil {
+		t.Fatalf("confirmed create should validate: %v", err)
+	}
+	if _, err := normalizeProject(DeployProject{ServerID: "srv-1", Source: "github", Stack: "laravel"}); err == nil {
+		t.Fatal("expected missing repository error")
+	}
+}
+
+func TestDeployStepPlanOrderingAndOmissions(t *testing.T) {
+	simple := DeployProject{Mode: "simple", Stack: "go", Source: "zip"}
+	steps := buildDeploySteps(simple)
+	names := make([]string, 0, len(steps))
+	for _, step := range steps {
+		names = append(names, step.ID)
+	}
+	wantSimple := []string{"code", "prepare", "build"}
+	if strings.Join(names, ",") != strings.Join(wantSimple, ",") {
+		t.Fatalf("simple steps = %v, want %v", names, wantSimple)
+	}
+
+	full := DeployProject{
+		Mode: "managed", Stack: "laravel", Source: "github",
+		BeforeScript: "echo before", AfterScript: "echo after",
+		HealthCheckURL: "https://example.com/health",
+		Services:       []DeployServiceConfig{{ID: "database", Mode: "create", Confirmed: true}},
+	}
+	steps = buildDeploySteps(full)
+	ids := []string{}
+	for _, step := range steps {
+		ids = append(ids, step.ID)
+	}
+	wantFull := []string{"services", "code", "prepare", "before", "build", "after", "health", "switch"}
+	if strings.Join(ids, ",") != strings.Join(wantFull, ",") {
+		t.Fatalf("full steps = %v, want %v", ids, wantFull)
+	}
+	healthIndex := strings.Index(strings.Join(ids, ","), "health")
+	switchIndex := strings.Index(strings.Join(ids, ","), "switch")
+	if !(healthIndex >= 0 && switchIndex > healthIndex) {
+		t.Fatal("health check must run before the live switch")
+	}
+}
+
+func TestManagedHealthCheckGateRunsBeforeSymlinkSwitch(t *testing.T) {
+	input, err := normalizeZipInput(DeployZipInput{
+		SourcePath: "archive.zip", TargetPath: "/var/www", RootFolder: "myapp",
+		Stack: "laravel", Mode: "managed", HealthCheckURL: "https://example.com/health",
+		KeepReleases: 5,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := BuildZipDeployScript(input, "deploy123", "20260101-000000-ab", "/tmp/decora-deploy-deploy123", "/tmp/decora-deploy-deploy123/archive.zip", "app")
+	healthGate := strings.Index(script, "Health check failed before switching")
+	switchStep := strings.Index(script, `ln -s "releases/$RELEASE_ID" "$CURRENT.next"`)
+	if healthGate < 0 || switchStep < 0 || healthGate > switchStep {
+		t.Fatalf("health gate (%d) must run before symlink switch (%d)", healthGate, switchStep)
+	}
+}
+
+func TestTemplateTriggerVariants(t *testing.T) {
+	for _, tc := range []struct {
+		trigger string
+		want    string
+	}{
+		{"push", "branches:"},
+		{"tag", "tags:"},
+		{"manual", "workflow_dispatch:"},
+	} {
+		result, err := GenerateTemplate(DeployTemplateInput{
+			Stack: "laravel", Mode: "managed", Repository: "owner/repo", Branch: "main",
+			Trigger: tc.trigger, TargetPath: "/var/www", RootFolder: "shop",
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.trigger, err)
+		}
+		if !strings.Contains(result.Workflow, tc.want) {
+			t.Fatalf("%s workflow missing %q:\n%s", tc.trigger, tc.want, result.Workflow)
+		}
+	}
+	if _, err := GenerateTemplate(DeployTemplateInput{
+		Stack: "laravel", Mode: "managed", Trigger: "bogus",
+		TargetPath: "/var/www", RootFolder: "shop",
+	}); err == nil {
+		t.Fatal("expected invalid trigger error")
+	}
+}
+
+func TestRecoverInterruptedDeployments(t *testing.T) {
+	svc, _, ctx := newDeployTestService(t)
+	now := "2026-12-17T00:00:00Z"
+	d := &Deployment{
+		ID: "dep-running", ServerID: "srv-1", Source: "zip", Stack: "go", Mode: "managed",
+		TargetPath: "/var/www", RootFolder: "app", Status: "running",
+		Steps:     []DeployStep{{ID: "code", Name: "Getting the code", Status: "running"}},
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := svc.insertSmoothDeployment(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RecoverInterrupted(ctx); err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := svc.getDeployment(ctx, "dep-running")
+	if err != nil || recovered == nil {
+		t.Fatalf("recovered deployment = %+v (%v)", recovered, err)
+	}
+	if recovered.Status != "interrupted" || !strings.Contains(recovered.Message, "interrupted") {
+		t.Fatalf("recovered = %+v", recovered)
+	}
+}
+
+func TestServiceCatalogAndScriptSuggestions(t *testing.T) {
+	ids := map[string]bool{}
+	for _, spec := range ServiceCatalog {
+		ids[spec.ID] = true
+	}
+	for _, want := range []string{"database", "redis", "storage", "nginx", "queue", "scheduler"} {
+		if !ids[want] {
+			t.Fatalf("service catalog missing %s", want)
+		}
+	}
+	svc, _, _ := newDeployTestService(t)
+	suggestion, err := svc.DeployScriptSuggestion("laravel")
+	if err != nil || !strings.Contains(suggestion.Before, "composer install") || !strings.Contains(suggestion.After, "config:cache") {
+		t.Fatalf("laravel suggestion = %+v (%v)", suggestion, err)
+	}
+	if scrubbed := scrubSecrets("token=secret-value", []string{"secret-value"}); strings.Contains(scrubbed, "secret-value") {
+		t.Fatalf("secret leaked in scrub: %q", scrubbed)
+	}
+}
+
+func TestDeployLockAttachesToRunningJob(t *testing.T) {
+	svc, _, ctx := newDeployTestService(t)
+	svc.jobMu.Lock()
+	svc.jobs["job-running"] = &DeployJob{
+		ID: "job-running", ProjectID: "proj-1", ProjectName: "Shop", ServerID: "srv-1",
+		Stack: "laravel", Status: "running", Message: "Building…", Steps: []DeployStep{},
+	}
+	svc.active["proj-1"] = "job-running"
+	svc.jobMu.Unlock()
+	job, err := svc.startDeployForProject(ctx, DeployProject{ID: "proj-1", ServerID: "srv-1", Name: "Shop"})
+	if err != nil {
+		t.Fatalf("attach to running job: %v", err)
+	}
+	if !job.AlreadyRunning || job.ID != "job-running" || !strings.Contains(job.Message, "already running") {
+		t.Fatalf("lock attach job = %+v", job)
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -363,4 +365,152 @@ func (s *Service) GenerateDeployKey(repository, title string) (DeployKeyResult, 
 // SetGitHubBaseURL is used by tests to point the GitHub API client at a local server.
 func (s *Service) SetGitHubBaseURL(baseURL string) {
 	s.githubBaseURL = strings.TrimSpace(baseURL)
+}
+
+func (s *Service) ScanRepository(ctx context.Context, repository, branch string) (DeployRepoScan, error) {
+	repo, err := normalizeRepository(repository)
+	if err != nil || repo == "" {
+		return DeployRepoScan{}, errors.New("enter the GitHub repository, like owner/repo")
+	}
+	token, err := s.storedGitHubToken()
+	if err != nil {
+		return DeployRepoScan{}, err
+	}
+	auth := func(req *http.Request) {
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+	}
+	getJSON := func(path string, out any) (int, error) {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.githubBase()+path, nil)
+		if err != nil {
+			return 0, err
+		}
+		request.Header.Set("Accept", "application/vnd.github+json")
+		request.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+		request.Header.Set("User-Agent", "Decora")
+		auth(request)
+		response, err := s.client().Do(request)
+		if err != nil {
+			return 0, err
+		}
+		defer response.Body.Close()
+		data, _ := io.ReadAll(io.LimitReader(response.Body, 4*1024*1024))
+		if response.StatusCode != http.StatusOK {
+			return response.StatusCode, errors.New(githubErrorMessage(response.StatusCode, data))
+		}
+		if out != nil {
+			if err := json.Unmarshal(data, out); err != nil {
+				return response.StatusCode, fmt.Errorf("read GitHub response: %w", err)
+			}
+		}
+		return response.StatusCode, nil
+	}
+	var info struct {
+		DefaultBranch string `json:"default_branch"`
+		Private       bool   `json:"private"`
+	}
+	if _, err := getJSON("/repos/"+repo, &info); err != nil {
+		if token == "" {
+			return DeployRepoScan{}, fmt.Errorf("%w. Connect GitHub or check the deploy key, then Test connection.", err)
+		}
+		return DeployRepoScan{}, err
+	}
+	ref := strings.TrimSpace(branch)
+	if ref == "" {
+		ref = info.DefaultBranch
+	}
+	if ref == "" {
+		ref = "main"
+	}
+	var tree struct {
+		Tree []struct {
+			Path string `json:"path"`
+			Type string `json:"type"`
+		} `json:"tree"`
+	}
+	status, err := getJSON("/repos/"+repo+"/git/trees/"+url.PathEscape(ref)+"?recursive=1", &tree)
+	if err != nil {
+		if status == http.StatusNotFound {
+			return DeployRepoScan{}, fmt.Errorf("branch %s was not found in %s", ref, repo)
+		}
+		return DeployRepoScan{}, err
+	}
+	paths := map[string]bool{}
+	for _, entry := range tree.Tree {
+		if entry.Type == "blob" || entry.Type == "tree" {
+			paths[strings.ToLower(entry.Path)] = true
+		}
+	}
+	hasBase := func(name string) bool {
+		name = strings.ToLower(name)
+		for p := range paths {
+			base := path.Base(p)
+			if base == name || strings.HasPrefix(p, name+"/") {
+				return true
+			}
+		}
+		return false
+	}
+	hasExt := func(ext string) bool {
+		for p := range paths {
+			if strings.HasSuffix(p, ext) {
+				return true
+			}
+		}
+		return false
+	}
+	scan := DeployRepoScan{Repository: repo, DefaultBranch: ref, Private: info.Private}
+	setStack := func(stack, signal string) {
+		for _, existing := range scan.DetectedSignals {
+			if existing == signal {
+				return
+			}
+		}
+		scan.DetectedSignals = append(scan.DetectedSignals, signal)
+		if scan.Stack == "" {
+			scan.Stack = stack
+			if spec, ok := stackSpec(stack); ok {
+				scan.StackLabel = spec.Label
+			}
+		}
+	}
+	if hasBase("artisan") {
+		setStack("laravel", "Found artisan")
+	}
+	if hasBase("next.config.js") || hasBase("next.config.mjs") || hasBase("next.config.ts") || hasBase("next.config.cjs") {
+		setStack("nextjs", "Found next.config")
+	}
+	if hasBase("wp-config.php") || hasBase("wp-load.php") || hasBase("wp-content") {
+		setStack("wordpress", "Found WordPress files")
+	}
+	if hasBase("go.mod") {
+		setStack("go", "Found go.mod")
+	}
+	if hasBase("Cargo.toml") {
+		setStack("rust", "Found Cargo.toml")
+	}
+	if hasBase("Gemfile") {
+		setStack("rails", "Found Gemfile")
+	}
+	if hasBase("pom.xml") || hasBase("build.gradle") || hasBase("build.gradle.kts") {
+		setStack("spring", "Found Spring build file")
+	}
+	if hasExt(".csproj") || hasExt(".fsproj") || hasExt(".sln") {
+		setStack("dotnet", "Found a .NET project file")
+	}
+	if hasBase("package.json") {
+		setStack("node", "Found package.json")
+	}
+	if hasBase("requirements.txt") || hasBase("pyproject.toml") || hasBase("manage.py") || hasBase("app.py") {
+		setStack("python", "Found Python project files")
+	}
+	if hasBase("composer.json") || hasExt(".php") {
+		setStack("php", "Found PHP files")
+	}
+	if hasExt(".html") {
+		setStack("static", "Found HTML files")
+	}
+	scan.SuggestedFolder = slugify(path.Base(repo))
+	return scan, nil
 }

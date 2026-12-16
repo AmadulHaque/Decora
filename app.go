@@ -113,6 +113,12 @@ func (a *App) startup(ctx context.Context) {
 	if err := a.deploy.MigrateSecrets(ctx); err != nil {
 		println("deploy secret migration:", err.Error())
 	}
+	a.deploy.SetEventSink(func(event string, payload any) {
+		runtime.EventsEmit(ctx, event, payload)
+	})
+	if err := a.deploy.RecoverInterrupted(ctx); err != nil {
+		println("deploy recovery:", err.Error())
+	}
 	if financeEnabled() {
 		if err := a.finsync.MigrateSecrets(ctx); err != nil {
 			println("finance secret migration:", err.Error())
@@ -1920,4 +1926,62 @@ func (a *App) AddGitHubDeployKey(repository, publicKey, title string) error {
 
 func (a *App) TestGitHubConnection(repository, publicKey string) (deploy.GitHubTestResult, error) {
 	return a.deploy.TestGitHubConnection(context.Background(), repository, publicKey)
+}
+
+// ---- Deploy projects & smooth flow ----
+
+func (a *App) DeployHome(serverID string) (deploy.DeployHome, error) {
+	return a.deploy.DeployHome(context.Background(), serverID)
+}
+
+func (a *App) SaveDeployProject(project deploy.DeployProject) (deploy.DeployProject, error) {
+	return a.deploy.SaveDeployProject(context.Background(), project)
+}
+
+func (a *App) GetDeployProject(id string) (deploy.DeployProject, error) {
+	return a.deploy.GetDeployProject(context.Background(), id)
+}
+
+func (a *App) DeleteDeployProject(id string, deleteServerFiles bool) error {
+	return a.deploy.DeleteDeployProject(context.Background(), id, deleteServerFiles)
+}
+
+func (a *App) StartDeploy(project deploy.DeployProject) (deploy.DeployJob, error) {
+	return a.deploy.StartDeploy(context.Background(), project)
+}
+
+func (a *App) RedeployProject(projectID string) (deploy.DeployJob, error) {
+	return a.deploy.RedeployProject(context.Background(), projectID)
+}
+
+func (a *App) DeployJob(jobID string) (deploy.DeployJob, error) {
+	return a.deploy.DeployJob(context.Background(), jobID)
+}
+
+func (a *App) ServerActiveDeployJob(serverID string) (deploy.DeployJob, error) {
+	job, err := a.deploy.ActiveDeployJob(context.Background(), serverID)
+	if err != nil || job == nil {
+		return deploy.DeployJob{}, err
+	}
+	return *job, nil
+}
+
+func (a *App) DeployHistory(projectID string, limit, offset int) ([]deploy.Deployment, error) {
+	return a.deploy.DeployHistory(context.Background(), projectID, limit, offset)
+}
+
+func (a *App) TestDeployService(serverID string, service deploy.DeployServiceConfig) (deploy.DeployServiceStatus, error) {
+	return a.deploy.TestDeployService(context.Background(), serverID, service)
+}
+
+func (a *App) DeployServiceStatuses(serverID string, services []deploy.DeployServiceConfig) ([]deploy.DeployServiceStatus, error) {
+	return a.deploy.DeployServiceStatuses(context.Background(), serverID, services)
+}
+
+func (a *App) DeployScriptSuggestion(stack string) (deploy.DeployScriptSuggestion, error) {
+	return a.deploy.DeployScriptSuggestion(stack)
+}
+
+func (a *App) DeployRepositoryScan(repository, branch string) (deploy.DeployRepoScan, error) {
+	return a.deploy.ScanRepository(context.Background(), repository, branch)
 }

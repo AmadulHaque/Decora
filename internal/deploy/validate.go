@@ -168,6 +168,13 @@ func normalizeTemplateInput(in DeployTemplateInput) (DeployTemplateInput, error)
 	if !safeBranchName.MatchString(in.Branch) || strings.HasPrefix(in.Branch, "-") || strings.Contains(in.Branch, "..") {
 		return in, errors.New("branch name contains unsupported characters")
 	}
+	in.Trigger = strings.ToLower(strings.TrimSpace(in.Trigger))
+	if in.Trigger == "" {
+		in.Trigger = "push"
+	}
+	if in.Trigger != "push" && in.Trigger != "tag" && in.Trigger != "manual" {
+		return in, errors.New("template trigger must be push, tag or manual")
+	}
 	in.TargetPath, err = normalizeTargetPath(in.TargetPath)
 	if err != nil {
 		return in, err
