@@ -138,7 +138,7 @@ func (a *App) ensureDefaults(ctx context.Context) error {
 		"language":             "en",
 		"numerals":             "latin",
 		"theme":                "system",
-		"brand_name":           "Decora",
+		"brand_name":           defaultBrandName,
 		"brand_icon":           "",
 		"confirm_quit":         "true",
 		"lock_timeout":         "15",
@@ -146,7 +146,7 @@ func (a *App) ensureDefaults(ctx context.Context) error {
 		"backup_keep":          "30",
 		"sync_enabled":         "false",
 		"finance_storage":      "local",
-		"google_sheet_name":    "Decora Finance",
+		"google_sheet_name":    defaultSheetName,
 		"enabled_services":     `["finance"]`,
 		"services_initialized": "true",
 		"onboarding_done":      "true",
@@ -164,16 +164,17 @@ func (a *App) ensureDefaults(ctx context.Context) error {
 }
 
 // migrateSettings upgrades legacy defaults without touching user choices.
-// The old lowercase default brand becomes Daystack; a custom name such as
-// "Test" is preserved. The old finance-only enabled_services value was never
+// Old default brand names become Decora; a custom name such as "Test" is
+// preserved. Existing google_sheet_name is preserved because it points at the
+// user's real spreadsheet. The old finance-only enabled_services value was never
 // exposed in the UI, so on first run with this build we enable Finance plus
 // every service that already has data. That keeps existing Home pages,
 // servers, databases and notes visible instead of hiding them.
 func (a *App) migrateSettings(ctx context.Context) error {
 	if value, ok, err := a.settings.Get(ctx, "brand_name"); err != nil {
 		return err
-	} else if ok && value == "daystack" {
-		if err := a.settings.Set(ctx, "brand_name", "Daystack"); err != nil {
+	} else if ok && isLegacyDefaultBrand(value) {
+		if err := a.settings.Set(ctx, "brand_name", defaultBrandName); err != nil {
 			return err
 		}
 	}
@@ -229,6 +230,21 @@ func validService(id string) bool {
 	}
 	return false
 }
+
+// isLegacyDefaultBrand reports whether a stored brand is one of the old default
+// names, so it can be upgraded to Decora. Any custom brand is left untouched.
+func isLegacyDefaultBrand(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "daystack", "amarhisab", "amar hisab":
+		return true
+	}
+	return false
+}
+
+const (
+	defaultBrandName = "Decora"
+	defaultSheetName = "Decora Finance"
+)
 
 func (a *App) serviceHasData(ctx context.Context, id string) (bool, error) {
 	var query string

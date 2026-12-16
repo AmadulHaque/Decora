@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"embed"
 	"fmt"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -70,6 +72,9 @@ func main() {
 }
 
 func dataDir() (string, error) {
+	if custom := os.Getenv("DECORA_DATA_DIR"); custom != "" {
+		return custom, nil
+	}
 	if custom := os.Getenv("DAYSTACK_DATA_DIR"); custom != "" {
 		return custom, nil
 	}
@@ -80,41 +85,74 @@ func dataDir() (string, error) {
 	return resolveDataDir(base)
 }
 
-// resolveDataDir prefers Daystack, but safely copies a legacy AmarHisab data
-// directory on first launch. The legacy folder is never modified or deleted.
+// resolveDataDir prefers an existing Decora data directory. If there is none,
+// it copies legacy Daystack/AmarHisab data into a staging folder, verifies the
+// copied SQLite database opens with matching table row counts, and only then
+// renames the staging folder into place. Legacy folders are never modified or
+// deleted, and partial/stale copies are redone on the next launch.
 func resolveDataDir(base string) (string, error) {
-	dir := filepath.Join(base, "Daystack", "data")
-	legacy := filepath.Join(base, "AmarHisab", "data")
-	if err := migrateLegacyData(dir, legacy); err != nil {
-		return "", err
+	dir := filepath.Join(base, "Decora", "data")
+	staging := dir + ".migrating"
+	dbPath := filepath.Join(dir, "hisab.db")
+
+	if fileExists(dbPath) && verifySQLite(dbPath) == nil {
+		_ = os.RemoveAll(staging)
+		return dir, nil
 	}
+
+	for _, legacy := range []string{
+		filepath.Join(base, "Daystack", "data"),
+		filepath.Join(base, "AmarHisab", "data"),
+	} {
+		if !fileExists(filepath.Join(legacy, "hisab.db")) {
+			continue
+		}
+		if err := migrateLegacyData(dir, legacy); err != nil {
+			return "", err
+		}
+		return dir, nil
+	}
+
+	if fileExists(dbPath) {
+		if err := verifySQLite(dbPath); err != nil {
+			return "", fmt.Errorf("Decora data database is unreadable: %w", err)
+		}
+	}
+	_ = os.RemoveAll(staging)
 	return dir, nil
 }
 
 func migrateLegacyData(dir, legacy string) error {
-	if _, err := os.Stat(filepath.Join(dir, "hisab.db")); err == nil {
-		return nil
-	} else if !os.IsNotExist(err) {
-		return err
+	parent := filepath.Dir(dir)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return fmt.Errorf("create Decora data folder: %w", err)
 	}
-	if _, err := os.Stat(filepath.Join(legacy, "hisab.db")); err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
+	staging := dir + ".migrating"
+	if err := os.RemoveAll(staging); err != nil {
+		return fmt.Errorf("clear partial Decora migration: %w", err)
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create Daystack data dir: %w", err)
+	if err := os.MkdirAll(staging, 0o755); err != nil {
+		return fmt.Errorf("create Decora data dir: %w", err)
 	}
-	if err := copyTree(legacy, dir); err != nil {
-		return fmt.Errorf("copy legacy AmarHisab data: %w", err)
+	if err := copyTree(legacy, staging); err != nil {
+		return fmt.Errorf("copy legacy data: %w", err)
 	}
-	println("data: copied legacy AmarHisab data to", dir)
+	if err := verifyCopy(filepath.Join(legacy, "hisab.db"), filepath.Join(staging, "hisab.db")); err != nil {
+		_ = os.RemoveAll(staging)
+		return fmt.Errorf("verify legacy data copy: %w", err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("replace partial Decora data: %w", err)
+	}
+	if err := os.Rename(staging, dir); err != nil {
+		return fmt.Errorf("activate migrated Decora data: %w", err)
+	}
+	println("data: copied legacy data to", dir)
 	return nil
 }
 
-// copyTree copies files and folders without overwriting existing destination
-// files, so a partially migrated Daystack folder is never damaged.
+// copyTree copies files and folders into an empty staging destination. Files
+// are fsynced before close; the source tree is only read.
 func copyTree(src, dst string) error {
 	entries, err := os.ReadDir(src)
 	if err != nil {
@@ -136,11 +174,6 @@ func copyTree(src, dst string) error {
 			}
 			continue
 		}
-		if _, err := os.Stat(target); err == nil {
-			continue
-		} else if !os.IsNotExist(err) {
-			return err
-		}
 		in, err := os.Open(source)
 		if err != nil {
 			return err
@@ -151,14 +184,137 @@ func copyTree(src, dst string) error {
 			return err
 		}
 		_, copyErr := io.Copy(out, in)
+		syncErr := out.Sync()
 		closeErr := out.Close()
 		in.Close()
 		if copyErr != nil {
 			return copyErr
+		}
+		if syncErr != nil {
+			return syncErr
 		}
 		if closeErr != nil {
 			return closeErr
 		}
 	}
 	return nil
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func openSQLite(path string, readOnly bool) (*sql.DB, error) {
+	dsn := "file:" + path + "?_pragma=busy_timeout(5000)"
+	if readOnly {
+		dsn += "&mode=ro"
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func verifySQLite(path string) error {
+	db, err := openSQLite(path, false)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	return quickCheck(db)
+}
+
+func quickCheck(db *sql.DB) error {
+	rows, err := db.Query(`PRAGMA quick_check`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var result string
+	if rows.Next() {
+		if err := rows.Scan(&result); err != nil {
+			return err
+		}
+		if result != "ok" {
+			return fmt.Errorf("SQLite integrity check failed: %s", result)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if result == "" {
+		return fmt.Errorf("SQLite integrity check returned no result")
+	}
+	return nil
+}
+
+func verifyCopy(sourcePath, copyPath string) error {
+	source, err := readRowCounts(sourcePath, true)
+	if err != nil {
+		return fmt.Errorf("open legacy database: %w", err)
+	}
+	copied, err := readRowCounts(copyPath, false)
+	if err != nil {
+		return fmt.Errorf("open copied database: %w", err)
+	}
+	if len(source) != len(copied) {
+		return fmt.Errorf("table count mismatch: source %d, copy %d", len(source), len(copied))
+	}
+	for table, want := range source {
+		got, ok := copied[table]
+		if !ok {
+			return fmt.Errorf("table %q is missing from the copy", table)
+		}
+		if got != want {
+			return fmt.Errorf("row count mismatch for %q: source %d, copy %d", table, want, got)
+		}
+	}
+	return nil
+}
+
+func readRowCounts(path string, readOnly bool) (map[string]int64, error) {
+	db, err := openSQLite(path, readOnly)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	if err := quickCheck(db); err != nil {
+		return nil, err
+	}
+	rows, err := db.Query(`SELECT name FROM sqlite_master
+		WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	var tables []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		tables = append(tables, name)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	counts := make(map[string]int64, len(tables))
+	for _, table := range tables {
+		quoted := `"` + strings.ReplaceAll(table, `"`, `""`) + `"`
+		var count int64
+		if err := db.QueryRow(`SELECT COUNT(*) FROM ` + quoted).Scan(&count); err != nil {
+			return nil, fmt.Errorf("count %q: %w", table, err)
+		}
+		counts[table] = count
+	}
+	return counts, nil
 }
