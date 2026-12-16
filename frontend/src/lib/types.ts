@@ -772,6 +772,16 @@ export interface WebServerInfo {
   logAccess: string;
   logError: string;
   description: string;
+  package?: string;
+  packageStatus?: "available" | "missing" | "unknown" | string;
+  packageDetail?: string;
+}
+
+export interface WebServerPrerequisite {
+  key: string;
+  label: string;
+  status: "ok" | "warning" | "missing" | string;
+  detail: string;
 }
 
 export interface WebServerCertificate {
@@ -813,6 +823,7 @@ export interface WebServerStatus {
   available: WebServerInfo[];
   configFiles: string[];
   serverIp: string;
+  prerequisites: WebServerPrerequisite[];
 }
 
 export interface WebServerActionResult {
