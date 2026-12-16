@@ -63,6 +63,8 @@ export default function FinanceTab(props: {
               key={item.id}
               type="button"
               className={`nav-item ${props.route === item.id ? "active" : ""}`}
+              aria-label={t(`nav.${item.id}`)}
+              title={t(`nav.${item.id}`)}
               onClick={() => {
                 if (item.id === "transactions") props.onClearAccount();
                 props.onRoute(item.id);
@@ -75,7 +77,13 @@ export default function FinanceTab(props: {
         </nav>
         <div className="sidebar-spacer" />
         <div className="sidebar-foot">
-          <button type="button" className="nav-item" onClick={props.onSettings}>
+          <button
+            type="button"
+            className="nav-item"
+            aria-label={t("nav.settings")}
+            title={t("nav.settings")}
+            onClick={props.onSettings}
+          >
             <Icon name="gear" size={15} />
             <span>{t("nav.settings")}</span>
           </button>
