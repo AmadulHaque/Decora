@@ -59,7 +59,6 @@ export default function Categories(props: {
       <header className="page-header">
         <div>
           <h1 className="page-title">{t("nav.categories")}</h1>
-          <p className="page-subtitle">{t("categories.subtitle")}</p>
         </div>
         <div className="page-actions">
           <button className="btn primary" onClick={() => setFormOpen(true)}>
@@ -98,7 +97,6 @@ export default function Categories(props: {
       ) : visible.length === 0 ? (
         <EmptyState
           title={t("categories.empty")}
-          hint={t("categories.emptyHint")}
           mark={<Icon name="layers" size={20} />}
           action={
             <button className="btn primary" onClick={() => setFormOpen(true)}>

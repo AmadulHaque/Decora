@@ -231,7 +231,6 @@ export default function ServerDatabases(props: { serverId: string; reloadKey?: n
         <div className="svc-card">
           <EmptyState
             title={`${current?.label ?? engineLabel(engine)} is not installed`}
-            hint={status?.message || "Install the service to manage its databases and users."}
             mark={<Icon name="database" size={20} />}
             action={
               <button
@@ -418,12 +417,6 @@ export default function ServerDatabases(props: { serverId: string; reloadKey?: n
         <div className="ws-loading">
           <Spinner size={16} /> Reading databases…
         </div>
-      )}
-
-      {current?.installed && canWrite && (
-        <p className="svc-hint">
-          System databases and users are hidden by default. Changes are applied immediately on the server.
-        </p>
       )}
 
       {createDb && current && (
@@ -667,7 +660,6 @@ function CreateUserDialog(props: {
           <option value="superuser">Superuser</option>
         </select>
       </label>
-      <div className="form-note">MySQL users are created for host % (any host).</div>
       {error && <div className="form-error">{error}</div>}
     </Modal>
   );

@@ -95,7 +95,6 @@ export default function Goals(props: {
       <header className="page-header">
         <div>
           <h1 className="page-title">{t("goals.title")}</h1>
-          <p className="page-subtitle">{t("goals.subtitle")}</p>
         </div>
         <div className="page-actions">
           <button
@@ -136,7 +135,6 @@ export default function Goals(props: {
       ) : goals.length === 0 ? (
         <EmptyState
           title={t("goals.empty")}
-          hint={t("goals.emptyHint")}
           mark={<Icon name="target" size={20} />}
           action={
             <button

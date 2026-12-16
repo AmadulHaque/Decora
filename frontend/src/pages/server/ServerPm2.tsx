@@ -157,7 +157,6 @@ export default function ServerPm2(props: {
               </span>
               <div>
                 <div className="ws-pm2-title">PM2</div>
-                <div className="ws-pm2-sub">Node.js process manager</div>
               </div>
             </div>
           </div>
@@ -181,7 +180,6 @@ export default function ServerPm2(props: {
       <EmptyState
         mark={<Icon name="bolt" size={20} />}
         title="PM2 is not installed"
-        hint="PM2 keeps Node.js and Bun apps running in the background with automatic restarts and logs. Choose Bun (no Node.js required) or Node.js (installs with npm)."
         action={installChoices}
       />
     );
@@ -195,7 +193,6 @@ export default function ServerPm2(props: {
               </span>
               <div>
                 <div className="ws-pm2-title">PM2</div>
-                <div className="ws-pm2-sub">Node.js process manager</div>
               </div>
             </div>
           </div>
@@ -458,7 +455,6 @@ export default function ServerPm2(props: {
     <EmptyState
       mark={<Icon name="bolt" size={20} />}
       title="No PM2 processes yet"
-      hint="Start a Node.js script or command with PM2 to keep it running and restart it automatically."
       action={
         <button type="button" className="btn primary" onClick={() => setStartOpen(true)}>
           <Icon name="plus" size={13} /> Start a process
@@ -536,7 +532,6 @@ export default function ServerPm2(props: {
                   </span>
                 )}
               </div>
-              <div className="ws-pm2-sub">{summary} · Node.js process manager</div>
             </div>
           </div>
           <div className="ws-grow" />
@@ -621,11 +616,6 @@ function StartProcessModal(props: {
     : runner === "bun"
       ? "/var/www/app/index.ts"
       : "/var/www/app/server.js";
-  const scriptHint = packageScript
-    ? "Script name from package.json, for example start, dev or serve."
-    : runner === "bun"
-      ? "JS or TS entry file. Bun runs TypeScript directly."
-      : "Path to the JavaScript entry file.";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -721,7 +711,6 @@ function StartProcessModal(props: {
               >
                 <Icon name={option.icon} size={16} />
                 <strong>{option.label}</strong>
-                <span>{option.hint}</span>
               </button>
             ))}
           </div>
@@ -736,7 +725,6 @@ function StartProcessModal(props: {
             spellCheck={false}
             onChange={(event) => setScript(event.target.value)}
           />
-          <small className="form-note">{scriptHint}</small>
         </label>
         <div className="form-row">
           <label className="field">
@@ -769,17 +757,7 @@ function StartProcessModal(props: {
             spellCheck={false}
             onChange={(event) => setArgs(event.target.value)}
           />
-          <small className="form-note">
-            {packageScript
-              ? "Space-separated arguments forwarded to the script after --. Quotes and shell operators are not supported."
-              : "Space-separated arguments passed to the script. Quotes and shell operators are not supported."}
-          </small>
         </label>
-        {(runner === "bun" || runner === "bun-script") && (
-          <div className="form-note">
-            Bun must be installed on the server, for example in <span className="mono">~/.bun/bin/bun</span>.
-          </div>
-        )}
         {error && <div className="form-error">{error}</div>}
       </form>
     </Modal>

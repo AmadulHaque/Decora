@@ -289,9 +289,6 @@ export default function Home(props: {
           <div className="home-hero">
             <div>
               <div className="home-title">{props.brandName || "Daystack"}</div>
-              <div className="home-subtitle">
-                Servers, databases, finance and notes — one calm workspace.
-              </div>
             </div>
             {props.brandIcon && (
               <span className="brand-preview" style={{ width: 48, height: 48 }}>
@@ -313,9 +310,6 @@ export default function Home(props: {
                   <Icon name="layers" size={15} />
                   Your services
                   <span className="home-section-count">{props.enabledServices.length}</span>
-                </div>
-                <div className="home-section-sub">
-                  Only enabled services appear on Home and in the tab menu.
                 </div>
               </div>
               <div className="home-section-actions">
@@ -682,19 +676,18 @@ export default function Home(props: {
 
               {(
                 [
-                  ["dashboard", "dashboard", "Summary, cash flow and recent entries"],
-                  ["transactions", "list", "Income and expense ledger"],
-                  ["accounts", "wallet", "Balances and account details"],
-                  ["categories", "layers", "Expense, income and transfer categories"],
-                ] as [FinanceRoute, string, string][]
-              ).map(([route, icon, hint]) => (
+                  ["dashboard", "dashboard"],
+                  ["transactions", "list"],
+                  ["accounts", "wallet"],
+                  ["categories", "layers"],
+                ] as [FinanceRoute, string][]
+              ).map(([route, icon]) => (
                 <div className="service-row" key={route}>
                   <span className="row-avatar">
                     <Icon name={icon} size={14} />
                   </span>
                   <div className="row-main">
                     <div className="row-title">{t(`nav.${route}`)}</div>
-                    <div className="row-meta">{hint}</div>
                   </div>
                   <div className="row-actions">
                     <button className="btn small" onClick={() => props.onOpenFinance(route)}>
@@ -738,7 +731,7 @@ export default function Home(props: {
             <div className="service-card">
               {props.notes.length === 0 ? (
                 <div className="home-empty">
-                  No pages yet. Notes are local, markdown-backed pages for runbooks and ideas.
+                  No pages yet
                 </div>
               ) : (
                 props.notes.map((note) => (

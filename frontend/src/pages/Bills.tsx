@@ -129,7 +129,6 @@ export default function Bills(props: {
       <header className="page-header">
         <div>
           <h1 className="page-title">{t("bills.title")}</h1>
-          <p className="page-subtitle">{t("bills.subtitle")}</p>
         </div>
         <div className="page-actions">
           <button className="btn primary" onClick={openCreate}>
@@ -165,7 +164,6 @@ export default function Bills(props: {
       ) : bills.length === 0 ? (
         <EmptyState
           title={t("bills.empty")}
-          hint={t("bills.emptyHint")}
           mark={<Icon name="receipt" size={20} />}
           action={
             <button className="btn primary" onClick={openCreate}>

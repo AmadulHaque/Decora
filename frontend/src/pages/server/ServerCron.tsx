@@ -149,7 +149,6 @@ export default function ServerCron(props: { serverId: string; reloadKey?: number
             <div className="svc-card svc-empty-large">
               <EmptyState
                 title={`No cron jobs for ${user}`}
-                hint="Schedule a command to run automatically on this server."
                 mark={<Icon name="clock" size={22} />}
                 action={
                   <button type="button" className="btn primary" onClick={() => setAddOpen(true)}>
@@ -188,7 +187,7 @@ export default function ServerCron(props: { serverId: string; reloadKey?: number
         <>
           {systemFiles.length === 0 ? (
             <div className="svc-card svc-empty-large">
-              <EmptyState title="No system cron files found" hint="This server has no /etc/crontab or /etc/cron.d entries." mark={<Icon name="clock" size={22} />} />
+              <EmptyState title="No system cron files found" mark={<Icon name="clock" size={22} />} />
             </div>
           ) : (
             systemFiles.map((file) => (
@@ -305,7 +304,6 @@ function AddJobDialog(props: { serverId: string; user: string; onClose: () => vo
         <span>Comment (optional)</span>
         <input className="text-input" value={comment} onChange={(event) => setComment(event.target.value)} />
       </label>
-      <div className="form-note">The command runs with the selected user&apos;s environment and working directory.</div>
       {error && <div className="form-error">{error}</div>}
     </Modal>
   );
@@ -403,7 +401,6 @@ function RawDialog(props: {
       }
     >
       <textarea className="text-input svc-raw-input mono" value={raw} onChange={(event) => setRaw(event.target.value)} />
-      <div className="form-note">Saved with crontab -u {props.user} -. Invalid syntax is rejected by cron.</div>
       {error && <div className="form-error">{error}</div>}
     </Modal>
   );
