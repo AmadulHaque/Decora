@@ -16,6 +16,7 @@ const ONLY_SHOTS = (process.env.ONLY_SHOTS || "").split(",").filter(Boolean);
 const BRAND_NAME = process.env.BRAND_NAME || "Decora";
 const EDITION = process.env.EDITION === "public" ? "public" : "personal";
 const RENAME_SHOTS = process.env.RENAME_SHOTS === "1";
+const DEPLOY_SHOTS = process.env.DEPLOY_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
 const OUT = join(OUT_ROOT, PHASE);
 const PORT = 4173;
@@ -824,6 +825,173 @@ function mockBackend({ theme, brandName, edition }) {
     ],
   };
 
+  const DEPLOY_SERVICES = [
+    { id: "database", label: "Database", description: "Give the app its own database and user.", engines: [{ id: "mysql", label: "MySQL" }, { id: "postgresql", label: "PostgreSQL" }, { id: "mongodb", label: "MongoDB" }, { id: "sqlite", label: "SQLite" }] },
+    { id: "redis", label: "Redis", description: "Cache, sessions and queues on this server.", engines: [] },
+    { id: "storage", label: "Storage", description: "Shared storage folder that survives every release.", engines: [{ id: "shared", label: "Shared folder" }, { id: "s3", label: "S3-compatible" }] },
+    { id: "nginx", label: "Web server", description: "Nginx site and reverse proxy for the app.", engines: [{ id: "nginx", label: "Nginx" }, { id: "apache", label: "Apache" }, { id: "caddy", label: "Caddy" }] },
+    { id: "queue", label: "Queue worker", description: "Background jobs for the app.", engines: [] },
+    { id: "scheduler", label: "Scheduler", description: "Scheduled tasks every minute.", engines: [] },
+  ];
+  const makeMockSteps = (project) => {
+    const steps = [];
+    if ((project.services || []).some((svc) => svc.mode === "create")) steps.push({ id: "services", name: "Preparing services" });
+    steps.push({ id: "code", name: "Getting the code" });
+    steps.push({ id: "prepare", name: "Preparing the new version" });
+    if ((project.beforeScript || "").trim()) steps.push({ id: "before", name: "Running Before script" });
+    steps.push({ id: "build", name: "Building" });
+    if ((project.afterScript || "").trim()) steps.push({ id: "after", name: "Running After script" });
+    if ((project.healthCheckUrl || "").trim()) steps.push({ id: "health", name: "Checking the site is up" });
+    if (project.mode === "managed") steps.push({ id: "switch", name: "Switching to the new version" });
+    return steps.map((step) => ({ ...step, status: "waiting", startedAt: "", durationMs: 0, message: "", log: "" }));
+  };
+  const deployProjects = [
+    {
+      id: "proj-laravel", serverId: "srv-1", name: "laravel-shop", source: "github", stack: "laravel",
+      repository: "AmadulHaque/decora-shop", branch: "main", zipPath: "", zipName: "", zipSize: 0,
+      private: true, mode: "managed", targetPath: "/var/www", rootFolder: "laravel-shop",
+      beforeScript: "php artisan down --retry=30", afterScript: "php artisan migrate --force\nphp artisan config:cache",
+      healthCheckUrl: "https://shop.example.com/health", keepReleases: 5, environment: "production",
+      timeoutSecs: 300,
+      services: [
+        { id: "database", engine: "mysql", mode: "existing", name: "laravel_shop", confirmed: false },
+        { id: "redis", mode: "existing", name: "laravel-shop", confirmed: false },
+        { id: "storage", engine: "shared", mode: "existing", name: "laravel-shop", confirmed: false },
+        { id: "nginx", engine: "nginx", mode: "existing", domain: "shop.example.com", confirmed: false },
+        { id: "queue", mode: "existing", name: "", confirmed: false },
+        { id: "scheduler", mode: "existing", name: "", confirmed: false },
+      ],
+      template: "push", autoDeploy: true, notifyFailure: true,
+      createdAt: "2026-12-10T08:00:00Z", updatedAt: "2026-12-16T14:22:00Z",
+    },
+    {
+      id: "proj-next", serverId: "srv-1", name: "storefront-next", source: "github", stack: "nextjs",
+      repository: "AmadulHaque/storefront-next", branch: "main", zipPath: "", zipName: "", zipSize: 0,
+      private: false, mode: "simple", targetPath: "/var/www", rootFolder: "storefront-next",
+      beforeScript: "", afterScript: "", healthCheckUrl: "", keepReleases: 5, environment: "production",
+      timeoutSecs: 300,
+      services: [{ id: "nginx", engine: "nginx", mode: "existing", domain: "store.example.com", confirmed: false }],
+      template: "manual", autoDeploy: false, notifyFailure: true,
+      createdAt: "2026-12-12T09:00:00Z", updatedAt: "2026-12-16T11:05:00Z",
+    },
+    {
+      id: "proj-static", serverId: "srv-1", name: "site-static", source: "zip", stack: "static",
+      repository: "", branch: "main", zipPath: "/tmp/site-static.zip", zipName: "site-static.zip", zipSize: 920000,
+      private: false, mode: "managed", targetPath: "/var/www", rootFolder: "site-static",
+      beforeScript: "", afterScript: "", healthCheckUrl: "", keepReleases: 5, environment: "production",
+      timeoutSecs: 300, services: [], template: "manual", autoDeploy: false, notifyFailure: true,
+      createdAt: "2026-12-13T10:00:00Z", updatedAt: "2026-12-13T10:00:00Z",
+    },
+  ];
+  try {
+    if (localStorage.getItem("__deployEmpty") === "1") deployProjects.length = 0;
+  } catch {}
+  const stepRow = (id, name, status, durationMs, message = "", log = "") => ({
+    id, name, status, startedAt: "2026-12-16T14:20:00Z", durationMs, message, log,
+  });
+  const deployHistories = {
+    "proj-laravel": [
+      {
+        id: "dep-laravel-1", serverId: "srv-1", projectId: "proj-laravel", source: "github",
+        sourceDetail: "AmadulHaque/decora-shop@main · 8f2a1c4", trigger: "manual", stack: "laravel",
+        mode: "managed", targetPath: "/var/www", rootFolder: "laravel-shop",
+        repository: "AmadulHaque/decora-shop", branch: "main",
+        beforeScript: "php artisan down --retry=30", afterScript: "php artisan migrate --force\nphp artisan config:cache",
+        healthCheckUrl: "https://shop.example.com/health", keepReleases: 5, environment: "production",
+        status: "success", message: "Deployed release 20261216-142200-9f2a to /var/www/laravel-shop/current",
+        release: "20261216-142200-9f2a", siteUrl: "https://shop.example.com",
+        steps: [
+          stepRow("code", "Getting the code", "done", 4200, "", "Cloning AmadulHaque/decora-shop (main)…\nCloning into '/tmp/decora-deploy-…/src'...\nReceiving objects: 100% (128/128), done."),
+          stepRow("prepare", "Preparing the new version", "done", 1800, "", "Prepared /var/www/laravel-shop/releases/20261216-142200-9f2a"),
+          stepRow("before", "Running Before script", "done", 1200, "", "==> Before deploy\nApplication is now in maintenance mode."),
+          stepRow("build", "Building", "done", 18400, "", "Installing dependencies from lock file\nGenerating optimized autoload files\nBuild complete."),
+          stepRow("after", "Running After script", "done", 3900, "", "Migrating: 2026_12_10_add_orders\nConfiguration cached successfully."),
+          stepRow("health", "Checking the site is up", "done", 8200, "", "Checking https://shop.example.com/health … ok"),
+          stepRow("switch", "Switching to the new version", "done", 900, "", "Release 20261216-142200-9f2a is live at /var/www/laravel-shop/current"),
+        ],
+        log: "Cloning AmadulHaque/decora-shop (main)…\nPrepared /var/www/laravel-shop/releases/20261216-142200-9f2a\n==> Before deploy\nApplication is now in maintenance mode.\n==> Building\nInstalling dependencies from lock file\n==> After deploy\nConfiguration cached successfully.\nChecking https://shop.example.com/health … ok\nRelease 20261216-142200-9f2a is live at /var/www/laravel-shop/current",
+        durationMs: 38600, createdAt: "2026-12-16T14:22:00Z", updatedAt: "2026-12-16T14:22:40Z",
+      },
+      {
+        id: "dep-laravel-2", serverId: "srv-1", projectId: "proj-laravel", source: "github",
+        sourceDetail: "AmadulHaque/decora-shop@main · 5b991de", trigger: "manual", stack: "laravel",
+        mode: "managed", targetPath: "/var/www", rootFolder: "laravel-shop",
+        repository: "AmadulHaque/decora-shop", branch: "main",
+        beforeScript: "", afterScript: "", healthCheckUrl: "https://shop.example.com/health",
+        keepReleases: 5, environment: "production", status: "success",
+        message: "Deployed release 20261214-180500-77cd to /var/www/laravel-shop/current",
+        release: "20261214-180500-77cd", siteUrl: "https://shop.example.com",
+        steps: [], log: "", durationMs: 51200,
+        createdAt: "2026-12-14T18:05:00Z", updatedAt: "2026-12-14T18:05:51Z",
+      },
+      {
+        id: "dep-laravel-3", serverId: "srv-1", projectId: "proj-laravel", source: "github",
+        sourceDetail: "AmadulHaque/decora-shop@main · c41a0f2", trigger: "manual", stack: "laravel",
+        mode: "managed", targetPath: "/var/www", rootFolder: "laravel-shop",
+        repository: "AmadulHaque/decora-shop", branch: "main",
+        beforeScript: "", afterScript: "", healthCheckUrl: "https://shop.example.com/health",
+        keepReleases: 5, environment: "production", status: "failed",
+        message: "The build failed. The log shows the exact error.",
+        release: "20261213-101500-3c4d", siteUrl: "",
+        steps: [
+          stepRow("code", "Getting the code", "done", 3100),
+          stepRow("prepare", "Preparing the new version", "done", 1500),
+          stepRow("build", "Building", "failed", 8400, "The build failed. The log shows the exact error.", "npm ERR! Missing script: build"),
+          stepRow("switch", "Switching to the new version", "skipped", 0, "Not run because an earlier step failed."),
+        ],
+        log: "Cloning AmadulHaque/decora-shop (main)…\n==> Building\n> shop@1.0.0 build\nnpm ERR! Missing script: build\nERROR: The build failed. The log shows the exact error.",
+        durationMs: 13000, createdAt: "2026-12-13T10:15:00Z", updatedAt: "2026-12-13T10:15:13Z",
+      },
+    ],
+    "proj-next": [
+      {
+        id: "dep-next-1", serverId: "srv-1", projectId: "proj-next", source: "github",
+        sourceDetail: "AmadulHaque/storefront-next@main", trigger: "manual", stack: "nextjs",
+        mode: "simple", targetPath: "/var/www", rootFolder: "storefront-next",
+        repository: "AmadulHaque/storefront-next", branch: "main",
+        beforeScript: "", afterScript: "", healthCheckUrl: "", keepReleases: 5, environment: "production",
+        status: "failed", message: "The build failed. The log shows the exact error.",
+        release: "", siteUrl: "",
+        steps: [
+          stepRow("code", "Getting the code", "done", 2800),
+          stepRow("prepare", "Preparing the new version", "done", 1100),
+          stepRow("build", "Building", "failed", 7200, "The build failed. The log shows the exact error.", "Error: Cannot find module 'next'"),
+        ],
+        log: "Cloning AmadulHaque/storefront-next (main)…\n==> Building\nError: Cannot find module 'next'",
+        durationMs: 11100, createdAt: "2026-12-16T11:05:00Z", updatedAt: "2026-12-16T11:05:11Z",
+      },
+    ],
+    "proj-static": [],
+  };
+  let deployJobSeq = 0;
+  let deployCurrentJob = null;
+  const latestDeployment = (projectId) => {
+    const rows = deployHistories[projectId] || [];
+    return rows.length ? rows[0] : null;
+  };
+  function mockServiceStatus(cfg) {
+    const mode = cfg.mode || "existing";
+    const base = { id: cfg.id, engine: cfg.engine || "", mode, name: cfg.name || "laravel_shop", installed: true, existing: true, active: true };
+    if (mode === "skip") return { ...base, status: "missing", message: "Skipped" };
+    if (cfg.id === "database") {
+      if (mode === "create") return { ...base, existing: false, status: "needs_setup", message: `Will create database ${cfg.name} and user ${cfg.name} in ${cfg.engine || "MySQL"}.` };
+      return { ...base, status: "ready", message: `Existing database ${cfg.name} will be reused.` };
+    }
+    if (mode === "create") return { ...base, existing: false, status: "needs_setup", message: `${cfg.id} will be configured with the deploy.` };
+    return { ...base, status: "ready", message: `${cfg.id} is ready and will be reused.` };
+  }
+  function makeMockJob(project, overrides = {}) {
+    deployJobSeq += 1;
+    const steps = makeMockSteps(project);
+    return {
+      id: `job-${deployJobSeq}`, projectId: project.id, projectName: project.name, serverId: "srv-1",
+      stack: project.stack, sourceDetail: project.source === "zip" ? project.zipName : `${project.repository}@${project.branch}`,
+      status: "running", message: "Starting deployment…", release: `20261217-021${deployJobSeq}00-a${deployJobSeq}f`,
+      siteUrl: "", steps, log: "", startedAt: "2026-12-17T02:10:00Z", durationMs: 0,
+      ...overrides,
+    };
+  }
+
   const httpGo = {
     GetVersion: async () => "0.2.0",
     GetSettings: async () => settings,
@@ -1561,7 +1729,13 @@ function mockBackend({ theme, brandName, edition }) {
       const branch = input.branch || "main";
       const base = `${String(input.targetPath).replace(/\/+$/, "")}/${input.rootFolder}`;
       const repoDir = input.mode === "managed" ? `${base}/repo` : base;
-      const workflow = `name: Deploy ${label} to server\n\non:\n  push:\n    branches:\n      - ${branch}\n  workflow_dispatch:\n\nconcurrency:\n  group: deploy-${input.rootFolder}\n  cancel-in-progress: false\n\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    env:\n      DEPLOY_STACK: ${input.stack}\n      DEPLOY_MODE: ${input.mode}\n    steps:\n      - name: Pull latest code and run deploy.sh on server\n        uses: appleboy/ssh-action@v1.0.3\n        with:\n          host: \${{ secrets.DEPLOY_HOST }}\n          username: \${{ secrets.DEPLOY_USER }}\n          key: \${{ secrets.DEPLOY_SSH_KEY }}\n          script_stop: true\n          script: |\n            set -euo pipefail\n            cd '${repoDir}'\n            git fetch --prune origin '${branch}'\n            git checkout -B '${branch}' 'origin/${branch}'\n            bash deploy.sh\n`;
+      const triggerYaml =
+        input.trigger === "tag"
+          ? "on:\n  push:\n    tags:\n      - 'v*'\n  workflow_dispatch:"
+          : input.trigger === "manual"
+            ? "on:\n  workflow_dispatch:"
+            : `on:\n  push:\n    branches:\n      - ${branch}\n  workflow_dispatch:`;
+      const workflow = `name: Deploy ${label} to server\n\n${triggerYaml}\n\nconcurrency:\n  group: deploy-${input.rootFolder}\n  cancel-in-progress: false\n\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    env:\n      DEPLOY_STACK: ${input.stack}\n      DEPLOY_MODE: ${input.mode}\n    steps:\n      - name: Pull latest code and run deploy.sh on server\n        uses: appleboy/ssh-action@v1.0.3\n        with:\n          host: \${{ secrets.DEPLOY_HOST }}\n          username: \${{ secrets.DEPLOY_USER }}\n          key: \${{ secrets.DEPLOY_SSH_KEY }}\n          script_stop: true\n          script: |\n            set -euo pipefail\n            cd '${repoDir}'\n            git fetch --prune origin '${branch}'\n            git checkout -B '${branch}' 'origin/${branch}'\n            bash deploy.sh\n`;
       const script = `#!/usr/bin/env bash\nset -u\nif [ "\${DECORA_TIMEOUT_GUARD:-}" != "1" ] && command -v timeout >/dev/null 2>&1; then\n  export DECORA_TIMEOUT_GUARD=1\n  exec timeout 300 bash "$0" "$@"\nfi\nexport APP_ENV=production\nexport NODE_ENV=production\nexport RAILS_ENV=production\nexport DEPLOY_ENV=production\n\n# ${label} · ${input.mode} deploy · generated by Decora\nAPP_NAME='${input.rootFolder}'\nBASE='${base}'\nHEALTH_CHECK_URL='${input.healthCheckUrl || ""}'\nKEEP_RELEASES=${input.keepReleases || 5}\n\n# Before deploy script\n${input.beforeScript || "echo 'Starting deploy...'"}\n\n# ${input.mode === "managed" ? "Managed release: releases/<time> + shared/storage + atomic current symlink" : "Direct deploy into the target folder"}\n${input.mode === "managed" ? "RELEASE_ID=\"$(date -u +%Y%m%d-%H%M%S)-$$\"\nRELEASE_DIR=\"$BASE/releases/$RELEASE_ID\"\nmkdir -p \"$BASE/releases\" \"$BASE/shared/storage\"\ncp -a \"$(pwd)/.\" \"$RELEASE_DIR/\"\nln -s \"$BASE/shared/storage\" \"$RELEASE_DIR/storage\"" : "cd \"$BASE\""}\n\n# After deploy script\n${input.afterScript || "echo 'Deploy finished.'"}\n\nif [ -n "$HEALTH_CHECK_URL" ]; then\n  curl -fsS --max-time 10 --retry 5 --retry-delay 2 "$HEALTH_CHECK_URL" >/dev/null\nfi\n`;
       return {
         workflowPath: ".github/workflows/decora-deploy.yml",
@@ -1601,6 +1775,85 @@ function mockBackend({ theme, brandName, edition }) {
         connected: false,
         message:
           "GitHub is not connected. Add the deploy key manually under Settings → Deploy keys, then connect GitHub to test automatically.",
+      };
+    },
+    DeployHome: async () => ({
+      projects: deployProjects.map((project) => ({ ...project, lastDeployment: latestDeployment(project.id) })),
+      github: { ...deployState.github },
+      stacks: DEPLOY_STACKS,
+      services: DEPLOY_SERVICES,
+      activeJob: deployCurrentJob && deployCurrentJob.status === "running" ? { ...deployCurrentJob } : null,
+    }),
+    SaveDeployProject: async (project) => {
+      const saved = { ...project };
+      if (!saved.id) {
+        deployJobSeq += 1;
+        saved.id = `proj-new-${deployJobSeq}`;
+        saved.createdAt = new Date().toISOString();
+        deployProjects.unshift(saved);
+      } else {
+        const index = deployProjects.findIndex((item) => item.id === saved.id);
+        if (index >= 0) deployProjects[index] = { ...deployProjects[index], ...saved };
+        else deployProjects.unshift(saved);
+      }
+      saved.updatedAt = new Date().toISOString();
+      deployHistories[saved.id] = deployHistories[saved.id] || [];
+      return { ...saved, lastDeployment: latestDeployment(saved.id) };
+    },
+    GetDeployProject: async (id) => {
+      const project = deployProjects.find((item) => item.id === id);
+      if (!project) throw new Error("deploy project not found");
+      return { ...project, lastDeployment: latestDeployment(id) };
+    },
+    DeleteDeployProject: async (id) => {
+      const index = deployProjects.findIndex((item) => item.id === id);
+      if (index >= 0) deployProjects.splice(index, 1);
+    },
+    StartDeploy: async (project) => {
+      const saved = { ...project };
+      if (!saved.id) {
+        deployJobSeq += 1;
+        saved.id = `proj-new-${deployJobSeq}`;
+        saved.createdAt = new Date().toISOString();
+        saved.updatedAt = saved.createdAt;
+        deployProjects.unshift(saved);
+        deployHistories[saved.id] = [];
+      }
+      const job = makeMockJob(saved);
+      job.steps[0] = { ...job.steps[0], status: "running", startedAt: new Date().toISOString() };
+      deployCurrentJob = job;
+      window.__lastDeployJob = job;
+      return { ...job };
+    },
+    RedeployProject: async (projectId) => {
+      const project = deployProjects.find((item) => item.id === projectId) || deployProjects[0];
+      const job = makeMockJob(project);
+      job.steps[0] = { ...job.steps[0], status: "running", startedAt: new Date().toISOString() };
+      deployCurrentJob = job;
+      window.__lastDeployJob = job;
+      return { ...job };
+    },
+    DeployJob: async () => ({ ...(deployCurrentJob || {}) }),
+    ServerActiveDeployJob: async () => ({ ...(deployCurrentJob && deployCurrentJob.status === "running" ? deployCurrentJob : {}) }),
+    DeployHistory: async (projectId) => (deployHistories[projectId] || []).map((row) => ({ ...row })),
+    TestDeployService: async (serverId, service) => mockServiceStatus(service),
+    DeployServiceStatuses: async (serverId, services) => services.map(mockServiceStatus),
+    DeployScriptSuggestion: async (stack) => ({
+      stack,
+      before: "composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction\nphp artisan migrate --force",
+      after: "php artisan config:cache\nphp artisan route:cache\nphp artisan view:cache\nphp artisan queue:restart 2>/dev/null || true",
+    }),
+    DeployRepositoryScan: async (repository) => {
+      const repo = String(repository || "owner/repo").replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "");
+      const isPrivate = repo.toLowerCase().includes("private");
+      return {
+        repository: repo,
+        defaultBranch: "main",
+        private: isPrivate,
+        stack: "laravel",
+        stackLabel: "Laravel",
+        detectedSignals: ["Found artisan", "composer.json requires laravel/framework"],
+        suggestedFolder: "laravel-shop",
       };
     },
     QuickActionsStatus: async () => ({
@@ -2406,6 +2659,11 @@ function mockBackend({ theme, brandName, edition }) {
     clipboardText = String(text);
     return true;
   };
+  window.runtime.BrowserOpenURL = () => {};
+  window.__emitDeployJob = (job) => {
+    const handlers = window.__events["deploy:progress"] || [];
+    for (const handler of handlers) handler({ ...job });
+  };
   window.__terminalSessions = terminalSessions;
   window.__serverFileContents = serverFileContents;
   window.__serverFilesData = serverFilesData;
@@ -2430,6 +2688,275 @@ async function shot(page, name) {
   console.log("captured", file);
 }
 
+async function captureDeploy(page, theme) {
+  const clearDeployToasts = async () => {
+    try {
+      await page.evaluate(() => {
+        document.querySelectorAll(".toast-close").forEach((button) => button.click());
+      });
+    } catch {}
+    await page.waitForTimeout(120);
+  };
+  const openServerDeploy = async () => {
+    await page
+      .locator(".service-row")
+      .filter({ hasText: "root@168.144.65.12" })
+      .getByRole("button", { name: "Connect" })
+      .click();
+    await page.waitForTimeout(250);
+    await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
+    await page.locator(".service-sidebar").getByRole("button", { name: "Deploy", exact: true }).click();
+    await page.waitForSelector(".dep-page", { timeout: 4000 });
+    await page.waitForTimeout(300);
+    await clearDeployToasts();
+  };
+  const nextStage = async () => {
+    await page.locator(".dep-footer-right").getByRole("button", { name: "Next" }).click();
+    await page.waitForTimeout(320);
+  };
+
+  await openServerDeploy();
+  await page.waitForSelector(".dep-project-grid");
+  await shot(page, `deploy-home-${theme}`);
+
+  // Project page, history and settings.
+  await page.locator(".dep-project-card").filter({ hasText: "laravel-shop" }).click();
+  await page.waitForSelector(".dep-project-page");
+  await page.waitForTimeout(300);
+  await shot(page, `deploy-project-${theme}`);
+  await page.locator(".dep-header-actions").getByRole("button", { name: "History" }).click();
+  await page.waitForSelector(".dep-history-list");
+  await page.waitForTimeout(250);
+  await shot(page, `deploy-history-${theme}`);
+  const oldSuccess = page.locator(".dep-history-row").filter({ hasText: "20261214-180500-77cd" });
+  await oldSuccess.click();
+  await page.waitForTimeout(200);
+  await page.locator(".dep-history-detail").getByRole("button", { name: /Rollback to this version/ }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await shot(page, `deploy-rollback-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(200);
+
+  await page.locator(".dep-icon-btn").click();
+  await page.waitForSelector(".dep-project-page");
+  await page.waitForTimeout(200);
+  await page.locator(".dep-header-actions").getByRole("button", { name: "Settings" }).click();
+  await page.waitForSelector(".dep-settings-grid");
+  await page.waitForTimeout(350);
+  await shot(page, `deploy-settings-${theme}`);
+  await page.locator(".dep-icon-btn").click();
+  await page.waitForTimeout(200);
+  await page.locator(".dep-icon-btn").first().click().catch(() => undefined);
+  await page.waitForSelector(".dep-home");
+
+  // New deployment: GitHub full stage walk.
+  await page.locator(".dep-header .dep-primary-btn").click();
+  await page.waitForSelector(".dep-source-grid");
+  await page.getByRole("button", { name: /GitHub repository/ }).click();
+  await page.getByLabel("GitHub repository").fill("AmadulHaque/decora-shop");
+  await page.getByRole("button", { name: "Read repository" }).click();
+  await page.waitForSelector(".dep-detected-tag");
+  await page.waitForTimeout(250);
+  await shot(page, `deploy-stage1-github-${theme}`);
+
+  await nextStage();
+  await page.waitForSelector(".dep-stack-grid");
+  await page.waitForTimeout(200);
+  await shot(page, `deploy-stage2-stack-${theme}`);
+
+  await nextStage();
+  await page.waitForSelector(".dep-service-grid");
+  await page.waitForTimeout(350);
+  await page.getByRole("button", { name: "Configure Database" }).click();
+  await page.waitForSelector(".dep-service-config");
+  await page.waitForSelector(".dep-service-config .dep-status-pill.ready", { timeout: 4000 });
+  await page.locator(".dep-service-config").getByRole("button", { name: "Test connection" }).click();
+  await page.waitForTimeout(300);
+  await clearDeployToasts();
+  await shot(page, `deploy-stage3-services-${theme}`);
+  await page.locator(".dep-service-config").getByRole("button", { name: "Create new" }).click();
+  await page.waitForTimeout(250);
+  await shot(page, `deploy-stage3-create-confirm-${theme}`);
+  await page.locator(".dep-service-config").getByRole("button", { name: "Use existing" }).click();
+  await page.waitForTimeout(350);
+
+  await nextStage();
+  await page.waitForSelector(".dep-mode-grid");
+  await page.waitForTimeout(200);
+  await shot(page, `deploy-stage4-folder-${theme}`);
+  await page.locator(".dep-mode-tile").filter({ hasText: "Simple" }).click();
+  await page.waitForTimeout(150);
+  await shot(page, `deploy-stage4-simple-${theme}`);
+  await page.locator(".dep-mode-tile").filter({ hasText: "Managed" }).click();
+  await page.waitForTimeout(150);
+
+  await nextStage();
+  await page.waitForSelector(".dep-code-editor");
+  await page.waitForTimeout(250);
+  const useSuggested = page.getByRole("button", { name: /Use suggested/ });
+  if ((await useSuggested.count()) >= 2) {
+    await useSuggested.nth(0).click();
+    await useSuggested.nth(1).click();
+    await page.waitForTimeout(200);
+  }
+  await shot(page, `deploy-stage5-scripts-${theme}`);
+
+  await nextStage();
+  await page.getByLabel("Health check URL").fill("https://shop.example.com/health");
+  await page.waitForTimeout(200);
+  await shot(page, `deploy-stage6-checks-${theme}`);
+
+  await nextStage();
+  await page.waitForSelector(".dep-template-grid");
+  await page.locator(".dep-template-tile").filter({ hasText: "Deploy on push" }).click();
+  await page.getByRole("button", { name: "View template" }).click();
+  await page.waitForSelector(".dep-template-peek");
+  await page.waitForTimeout(250);
+  await shot(page, `deploy-stage7-templates-${theme}`);
+
+  await nextStage();
+  await page.waitForSelector(".dep-review-list");
+  await page.waitForTimeout(250);
+  await shot(page, `deploy-final-review-${theme}`);
+
+  await page.locator(".dep-footer-right").getByRole("button", { name: "Deployment" }).click();
+  await page.waitForSelector(".dep-deploying-screen");
+  await page.waitForTimeout(250);
+  const baseJob = await page.evaluate(() => JSON.parse(JSON.stringify(window.__lastDeployJob)));
+  const nowIso = new Date().toISOString();
+  const runningSteps = baseJob.steps.map((step, index) => ({
+    ...step,
+    status: index === 0 ? "done" : index === 1 ? "running" : "waiting",
+    startedAt: index <= 1 ? nowIso : "",
+    durationMs: index === 0 ? 4200 : 0,
+    log: index === 0 ? "Cloning AmadulHaque/decora-shop (main)…\nPrepared /var/www/laravel-shop/releases/new\n" : "",
+  }));
+  const runningJob = {
+    ...baseJob,
+    projectName: "laravel-shop",
+    sourceDetail: "AmadulHaque/decora-shop@main · 8f2a1c4",
+    status: "running",
+    message: "Preparing the new version…",
+    steps: runningSteps,
+    log: "Cloning AmadulHaque/decora-shop (main)…\nReceiving objects: 100% (128/128), done.\nPrepared /var/www/laravel-shop/releases/20261217-021000-aa\n==> Building\nInstalling dependencies…\n",
+    startedAt: nowIso,
+    durationMs: 0,
+  };
+  await page.evaluate((job) => window.__emitDeployJob(job), runningJob);
+  await page.waitForTimeout(300);
+  await shot(page, `deploy-running-${theme}`);
+  await page.getByRole("button", { name: "Show log" }).click();
+  await page.waitForSelector(".dep-log-view");
+  await page.waitForTimeout(200);
+  await shot(page, `deploy-running-log-${theme}`);
+
+  const buildIndex = Math.max(0, baseJob.steps.findIndex((step) => step.id === "build"));
+  const failedSteps = baseJob.steps.map((step, index) => ({
+    ...step,
+    status: index < buildIndex ? "done" : index === buildIndex ? "failed" : "skipped",
+    startedAt: index <= buildIndex ? nowIso : "",
+    durationMs: index === buildIndex ? 8400 : index < buildIndex ? 1500 : 0,
+    message: index === buildIndex ? "The build failed. The log shows the exact error." : index > buildIndex ? "Not run because an earlier step failed." : "",
+    log: index === buildIndex ? "npm ERR! Missing script: build\n" : "",
+  }));
+  const failedJob = {
+    ...runningJob,
+    status: "failed",
+    message: "The build failed. The log shows the exact error.",
+    steps: failedSteps,
+    log: `${runningJob.log}npm ERR! Missing script: build\nERROR: The build failed. The log shows the exact error.`,
+    durationMs: 14300,
+  };
+  await page.evaluate((job) => window.__emitDeployJob(job), failedJob);
+  await page.waitForSelector(".dep-failure-card");
+  await page.waitForTimeout(250);
+  await shot(page, `deploy-failure-${theme}`);
+  const hideLog = page.getByRole("button", { name: "Hide log" });
+  if (await hideLog.count()) {
+    await hideLog.click();
+    await page.waitForTimeout(150);
+  }
+
+  const successSteps = baseJob.steps.map((step, index) => ({
+    ...step,
+    status: "done",
+    startedAt: nowIso,
+    durationMs: [4200, 1800, 1200, 18400, 3900, 8200, 900][index] ?? 1000,
+    message: "",
+    log: "",
+  }));
+  const successJob = {
+    ...runningJob,
+    status: "success",
+    message: "Deployed release 20261217-021000-aa to /var/www/laravel-shop/current",
+    release: "20261217-021000-aa",
+    siteUrl: "https://shop.example.com",
+    steps: successSteps,
+    log: `${runningJob.log}Build complete.\nConfiguration cached successfully.\nHealth check ok.\nRelease 20261217-021000-aa is live at /var/www/laravel-shop/current`,
+    durationMs: 38600,
+  };
+  await page.evaluate((job) => window.__emitDeployJob(job), successJob);
+  await page.waitForSelector(".dep-success-card");
+  await page.waitForTimeout(300);
+  await shot(page, `deploy-success-${theme}`);
+  await page.locator(".dep-success-actions").getByRole("button", { name: "Done" }).click();
+  await page.waitForSelector(".dep-home");
+  await page.waitForTimeout(250);
+  await shot(page, `deploy-home-after-${theme}`);
+
+  // Zip Stage 1 variant.
+  await page.locator(".dep-header .dep-primary-btn").click();
+  await page.waitForSelector(".dep-source-grid");
+  await page.getByRole("button", { name: /Local zip/ }).click();
+  await page.waitForSelector(".dep-drop-zone");
+  await page.locator(".dep-drop-zone").click();
+  await page.waitForSelector(".dep-zip-card");
+  await page.waitForTimeout(250);
+  await shot(page, `deploy-stage1-zip-${theme}`);
+  await page.locator(".dep-flow-head-left .dep-icon-btn").click();
+  await page.waitForSelector(".dep-home");
+
+  // Fast lane: New deployment -> GitHub -> Next -> Skip to Deployment -> Review.
+  await page.locator(".dep-header .dep-primary-btn").click();
+  await page.waitForSelector(".dep-source-grid");
+  if (!(await page.getByRole("button", { name: /GitHub repository/ }).getAttribute("class"))?.includes("selected")) {
+    await page.getByRole("button", { name: /GitHub repository/ }).click();
+  }
+  await page.getByLabel("GitHub repository").fill("AmadulHaque/decora-shop");
+  await page.getByRole("button", { name: "Read repository" }).click();
+  await page.waitForSelector(".dep-detected-tag");
+  await nextStage();
+  await page.waitForSelector(".dep-stack-grid");
+  await page.getByRole("button", { name: /Skip to Deployment/ }).click();
+  await page.waitForSelector(".dep-review-list");
+  if ((await page.getByRole("button", { name: "Deployment", exact: true }).count()) !== 1) {
+    throw new Error("fast lane did not reach the Deployment button");
+  }
+  await page.waitForTimeout(200);
+  await shot(page, `deploy-fast-lane-${theme}`);
+  await page.locator(".dep-flow-head-left .dep-icon-btn").click();
+  await page.waitForSelector(".dep-home");
+
+  // Empty state.
+  await page.evaluate(() => {
+    try {
+      localStorage.setItem("__deployEmpty", "1");
+    } catch {}
+  });
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForSelector(".topbar", { timeout: 5000 });
+  await page.waitForTimeout(250);
+  await openServerDeploy();
+  await page.waitForSelector(".dep-empty-home");
+  await page.waitForTimeout(200);
+  await shot(page, `deploy-empty-${theme}`);
+  await page.evaluate(() => {
+    try {
+      localStorage.removeItem("__deployEmpty");
+    } catch {}
+  });
+}
+
 async function run(theme) {
   const context = await browser.newContext({
     viewport: { width: VIEW_W, height: VIEW_H },
@@ -2449,6 +2976,15 @@ async function run(theme) {
   const pageTitle = await page.title();
   if (pageTitle !== "Decora") {
     console.log(`[${theme}] unexpected page title: ${pageTitle}`);
+  }
+
+  if (DEPLOY_SHOTS) {
+    await captureDeploy(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
   }
 
   await shot(page, `home-${theme}`);
@@ -3168,128 +3704,7 @@ async function run(theme) {
       await page.waitForTimeout(200);
     }
     if (label === "Deploy") {
-      await page.locator(".dp-history-list").scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
-      await shot(page, `server-deploy-history-${theme}`);
-      await page
-        .locator(".dp-release-row")
-        .filter({ hasText: "20261214-180500-77cd" })
-        .getByRole("button", { name: "Rollback", exact: true })
-        .click();
-      await page.waitForSelector('[role="dialog"]');
-      await shot(page, `server-deploy-rollback-confirm-${theme}`);
-      await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
-      await page.waitForTimeout(250);
-
-      await page.locator(".content-scroll").evaluate((el) => {
-        el.scrollTop = 0;
-      });
-      await page.locator(".dp-source-card").filter({ hasText: "Local zip" }).click();
-      await page.waitForTimeout(150);
-      await page.getByRole("button", { name: "Choose zip file", exact: true }).click();
-      await page.waitForSelector(".dp-detected-stack.found");
-      const detected = await page.locator(".dp-detected-stack").textContent();
-      if (!detected || !detected.includes("Laravel")) {
-        throw new Error(`zip stack was not detected: ${detected}`);
-      }
-      if ((await page.getByLabel("Root folder name").inputValue()) !== "laravel-shop") {
-        throw new Error("zip scan did not suggest root folder");
-      }
-      await page.locator(".dp-detected-stack").scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
-      await shot(page, `server-deploy-zip-${theme}`);
-
-      await page.locator(".dp-mode-grid").scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
-      await shot(page, `server-deploy-modes-managed-${theme}`);
-      await page.locator(".dp-mode-card").filter({ hasText: "Simple direct" }).click();
-      await page.waitForTimeout(150);
-      await shot(page, `server-deploy-modes-simple-${theme}`);
-      await page.locator(".dp-mode-card").filter({ hasText: "Managed releases" }).click();
-      await page.waitForTimeout(150);
-
-      const scripts = page.locator(".dp-script-editor");
-      await scripts.nth(0).fill("php artisan down --retry=30");
-      await scripts.nth(1).fill("php artisan migrate --force\nphp artisan config:cache");
-      await page.getByLabel("Health check URL").fill("https://shop.example.com/health");
-      await page.locator(".dp-scripts-grid").scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
-      await shot(page, `server-deploy-scripts-${theme}`);
-
-      await page.getByRole("button", { name: /Upload & deploy/ }).click();
-      await page.waitForSelector(".dp-result.ok");
-      const resultText = await page.locator(".dp-result").textContent();
-      if (!resultText || !resultText.includes("20261216-142200-9f2a")) {
-        throw new Error(`deploy result did not show release: ${resultText}`);
-      }
-      await clearToasts();
-      await page.locator(".dp-result").scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
-      await shot(page, `server-deploy-result-${theme}`);
-      await page.locator(".dp-release-groups").scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
-      await shot(page, `server-deploy-releases-${theme}`);
-      await page.getByRole("button", { name: "Dismiss deploy result", exact: true }).click();
-
-      await page.locator(".content-scroll").evaluate((el) => {
-        el.scrollTop = 0;
-      });
-      await page.waitForTimeout(150);
-      await page.locator(".dp-source-card").filter({ hasText: "GitHub repository" }).click();
-      await page.waitForTimeout(150);
-      await page.getByLabel("GitHub repository").fill("AmadulHaque/decora-site");
-      await page.locator(".dp-github-card").scrollIntoViewIfNeeded();
-      await page.waitForTimeout(150);
-      await page.locator(".dp-check input").check();
-      await page.waitForSelector(".dp-deploykey");
-      await shot(page, `server-deploy-github-${theme}`);
-
-      await page.getByRole("button", { name: "Generate deploy key", exact: true }).click();
-      await page.waitForSelector(".dp-key-panel");
-      const manualKey = await page.locator(".dp-key-value").textContent();
-      if (!manualKey || !manualKey.trim().startsWith("ssh-ed25519 ")) {
-        throw new Error("generated deploy key is invalid");
-      }
-      if ((await page.locator(".dp-steps li").count()) < 5) {
-        throw new Error("deploy-key steps were not rendered");
-      }
-      await page.locator(".dp-deploykey").scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
-      await shot(page, `server-deploy-github-key-manual-${theme}`);
-
-      await page.getByLabel("GitHub personal access token").fill("ghp_decora_demo_token");
-      await page.getByRole("button", { name: "Connect GitHub", exact: true }).click();
-      await page.waitForTimeout(350);
-      const connectedText = await page.locator(".dp-github-connect").textContent();
-      if (!connectedText || !connectedText.includes("@amadulhaque")) {
-        throw new Error(`GitHub did not connect in mock: ${connectedText}`);
-      }
-      await page.getByRole("button", { name: "Generate new key", exact: true }).click();
-      await page.waitForTimeout(400);
-      const autoAdded = await page.evaluate(() => window.__deployAddedKey);
-      if (!autoAdded || autoAdded.repository !== "AmadulHaque/decora-site") {
-        throw new Error(`deploy key was not auto-added via API: ${JSON.stringify(autoAdded)}`);
-      }
-      await page.locator(".dp-deploykey").scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
-      await shot(page, `server-deploy-github-key-connected-${theme}`);
-
-      await page.locator(".dp-launch-card").last().scrollIntoViewIfNeeded();
-      await page.waitForTimeout(150);
-      await page.getByRole("button", { name: "Generate templates", exact: true }).click();
-      await page.waitForSelector(".dp-template-card");
-      const workflow = await page.getByLabel("GitHub workflow template").textContent();
-      const deployScript = await page.getByLabel("deploy.sh template").textContent();
-      if (!workflow || !workflow.includes("appleboy/ssh-action") || !workflow.includes("bash deploy.sh")) {
-        throw new Error("workflow template is incomplete");
-      }
-      if (!deployScript || !deployScript.includes("APP_ENV=production") || !deployScript.includes("shared/storage")) {
-        throw new Error("deploy.sh template is incomplete");
-      }
-      await clearToasts();
-      await page.locator(".dp-template-grid").scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
-      await shot(page, `server-deploy-templates-${theme}`);
+      // Deploy has its own full stage capture flow (DEPLOY_SHOTS=1).
     }
     if (label === "PM2") {
       await page.locator(".pm2-table").scrollIntoViewIfNeeded();

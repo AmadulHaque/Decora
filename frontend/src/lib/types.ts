@@ -1330,10 +1330,56 @@ export interface GitHubStatus {
   login: string;
 }
 
+export interface DeployStep {
+  id: string;
+  name: string;
+  status: "waiting" | "running" | "done" | "failed" | "skipped" | string;
+  startedAt: string;
+  durationMs: number;
+  message: string;
+  log: string;
+}
+
+export interface DeployServiceConfig {
+  id: string;
+  engine?: string;
+  mode?: "existing" | "create" | "skip" | string;
+  name?: string;
+  domain?: string;
+  confirmed?: boolean;
+}
+
+export interface DeployServiceEngine {
+  id: string;
+  label: string;
+}
+
+export interface DeployServiceSpec {
+  id: string;
+  label: string;
+  description: string;
+  engines: DeployServiceEngine[];
+}
+
+export interface DeployServiceStatus {
+  id: string;
+  engine: string;
+  mode: string;
+  name: string;
+  status: "ready" | "needs_setup" | "missing" | string;
+  message: string;
+  installed: boolean;
+  existing: boolean;
+  active: boolean;
+}
+
 export interface DeployRecord {
   id: string;
   serverId: string;
+  projectId: string;
   source: string;
+  sourceDetail: string;
+  trigger: string;
   stack: string;
   mode: string;
   targetPath: string;
@@ -1348,9 +1394,74 @@ export interface DeployRecord {
   status: string;
   message: string;
   release: string;
+  siteUrl: string;
   output: string;
+  steps: DeployStep[];
+  durationMs: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface DeployProject {
+  id: string;
+  serverId: string;
+  name: string;
+  source: "github" | "zip" | string;
+  stack: string;
+  repository: string;
+  branch: string;
+  zipPath: string;
+  zipName: string;
+  zipSize: number;
+  private: boolean;
+  mode: "simple" | "managed" | string;
+  targetPath: string;
+  rootFolder: string;
+  beforeScript: string;
+  afterScript: string;
+  healthCheckUrl: string;
+  keepReleases: number;
+  environment: string;
+  timeoutSecs: number;
+  services: DeployServiceConfig[];
+  template: string;
+  autoDeploy: boolean;
+  notifyFailure: boolean;
+  createdAt: string;
+  updatedAt: string;
+  lastDeployment?: DeployRecord | null;
+}
+
+export interface DeployJob {
+  id: string;
+  projectId: string;
+  projectName: string;
+  serverId: string;
+  stack: string;
+  sourceDetail?: string;
+  status: "running" | "success" | "failed" | "interrupted" | string;
+  message: string;
+  release: string;
+  siteUrl: string;
+  steps: DeployStep[];
+  log: string;
+  startedAt: string;
+  durationMs: number;
+  alreadyRunning?: boolean;
+}
+
+export interface DeployHome {
+  projects: DeployProject[];
+  github: GitHubStatus;
+  stacks: DeployStack[];
+  services: DeployServiceSpec[];
+  activeJob?: DeployJob | null;
+}
+
+export interface DeployScriptSuggestion {
+  stack: string;
+  before: string;
+  after: string;
 }
 
 export interface DeployStatus {
@@ -1398,6 +1509,7 @@ export interface DeployTemplateInput {
   mode: "simple" | "managed" | string;
   repository: string;
   branch: string;
+  trigger?: "push" | "tag" | "manual" | string;
   targetPath: string;
   rootFolder: string;
   beforeScript: string;
@@ -1425,4 +1537,14 @@ export interface GitHubTestResult {
   ok: boolean;
   connected: boolean;
   message: string;
+}
+
+export interface DeployRepoScan {
+  repository: string;
+  defaultBranch: string;
+  private: boolean;
+  stack: string;
+  stackLabel: string;
+  detectedSignals: string[];
+  suggestedFolder: string;
 }
