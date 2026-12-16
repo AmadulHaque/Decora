@@ -31,12 +31,18 @@ interface RowSpec {
 
 interface GroupSpec {
   title: string;
+  description: string;
+  icon: string;
+  tone: string;
   rows: RowSpec[];
 }
 
 const GROUPS: GroupSpec[] = [
   {
     title: "Updates & restarts",
+    description: "Package updates, service restarts and power controls.",
+    icon: "package",
+    tone: "updates",
     rows: [
       { id: "updates", label: "Package updates", icon: "package", button: "Review", dialog: "updates" },
       {
@@ -58,6 +64,9 @@ const GROUPS: GroupSpec[] = [
   },
   {
     title: "Security",
+    description: "Firewall, SSH access, intrusion protection and malware scanning.",
+    icon: "shield",
+    tone: "security",
     rows: [
       {
         id: "firewall",
@@ -95,6 +104,9 @@ const GROUPS: GroupSpec[] = [
   },
   {
     title: "Performance",
+    description: "Memory, network tuning and open-file limits.",
+    icon: "activity",
+    tone: "performance",
     rows: [
       { id: "swap", label: "Swap", icon: "cpu", button: "Configure", dialog: "swap" },
       {
@@ -129,6 +141,9 @@ const GROUPS: GroupSpec[] = [
   },
   {
     title: "Disk space",
+    description: "Clean caches and control how large logs can grow.",
+    icon: "disk",
+    tone: "disk",
     rows: [
       { id: "cleanup", label: "Disk cleanup", icon: "trash", button: "Scan…", dialog: "cleanup" },
       { id: "log_size", label: "Log size limit", icon: "file", button: "Change", dialog: "log_size" },
@@ -136,6 +151,9 @@ const GROUPS: GroupSpec[] = [
   },
   {
     title: "General",
+    description: "Hostname, time zone and automatic clock sync.",
+    icon: "gear",
+    tone: "general",
     rows: [
       { id: "hostname", label: "Hostname", icon: "server", button: "Change", dialog: "hostname" },
       { id: "timezone", label: "Time zone", icon: "clock", button: "Change", dialog: "timezone" },
@@ -181,6 +199,14 @@ export default function ServerQuickActions(props: { server?: ServerRecord }) {
 
   const confirmState = confirm ? status?.actions[confirm.id] : undefined;
   const confirmNext = !confirmState?.enabled;
+  const allRows = GROUPS.flatMap((group) => group.rows);
+  const actionStates = allRows
+    .map((row) => status?.actions[row.id])
+    .filter((state): state is NonNullable<typeof state> => Boolean(state));
+  const availableCount = actionStates.filter((state) => state.available).length;
+  const attentionCount = actionStates.filter(
+    (state) => state.tone === "warn" || state.tone === "danger",
+  ).length;
 
   return (
     <>
@@ -190,24 +216,69 @@ export default function ServerQuickActions(props: { server?: ServerRecord }) {
         </div>
       )}
 
+      <section className="qa-hero">
+        <div className="qa-hero-main">
+          <span className="qa-hero-mark" aria-hidden="true">
+            <Icon name="bolt" size={21} />
+          </span>
+          <div className="qa-hero-text">
+            <div className="qa-hero-title-row">
+              <h2>Quick actions</h2>
+              <span className="ws-chip accent">{GROUPS.length} groups</span>
+              {props.server && <span className="ws-chip">{props.server.name}</span>}
+            </div>
+            <p>Routine maintenance and safe server changes, organised into one place.</p>
+          </div>
+        </div>
+        <div className="qa-hero-stats">
+          <div className="qa-stat">
+            <span>Actions</span>
+            <strong>{allRows.length}</strong>
+          </div>
+          <div className="qa-stat">
+            <span>Available</span>
+            <strong>{loading && !status ? "—" : availableCount}</strong>
+          </div>
+          <div className={`qa-stat ${attentionCount > 0 ? "warn" : ""}`}>
+            <span>Attention</span>
+            <strong>{loading && !status ? "—" : attentionCount}</strong>
+          </div>
+        </div>
+      </section>
+
       <div className="qa-groups">
         {GROUPS.map((group) => (
-          <section className="qa-group" key={group.title}>
-            <div className="qa-group-head">{group.title}</div>
+          <section className={`qa-group qa-tone-${group.tone}`} key={group.title}>
+            <div className="qa-group-head">
+              <span className={`qa-group-icon qa-tone-${group.tone}`}>
+                <Icon name={group.icon} size={15} />
+              </span>
+              <div className="qa-group-heading">
+                <h3>{group.title}</h3>
+                <p>{group.description}</p>
+              </div>
+              <span className="qa-group-count">{group.rows.length}</span>
+            </div>
             <div className="qa-group-body">
               {group.rows.map((row) => {
                 const state = status?.actions[row.id];
                 const value = state?.value ?? (loading ? "Checking…" : "Unavailable");
+                const tone =
+                  state?.tone === "warn" || state?.tone === "danger" || state?.tone === "ok"
+                    ? state.tone
+                    : "";
                 const button = row.button ?? (state?.enabled ? "Turn off" : "Turn on");
                 return (
                   <div className="qa-row" key={row.id}>
-                    <span className="qa-icon">
-                      <Icon name={row.icon} size={16} />
+                    <span className={`qa-icon qa-tone-${group.tone}`}>
+                      <Icon name={row.icon} size={15} />
                     </span>
-                    <div className="qa-label">{row.label}</div>
+                    <div className="qa-main">
+                      <div className="qa-label">{row.label}</div>
+                      <div className="qa-detail">{state?.detail || "—"}</div>
+                    </div>
                     <div className="qa-readout">
-                      <span className="qa-value">{value}</span>
-                      <span className="qa-detail">{state?.detail ?? ""}</span>
+                      <span className={`qa-value ${tone}`}>{value}</span>
                     </div>
                     <button
                       type="button"
