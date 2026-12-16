@@ -58,6 +58,20 @@ The shell follows the Serverias-inspired design language:
 - Read-only web server, databases, runtimes, cron, processes, users and firewall
   sections.
 
+### Deploy
+
+- Smooth 8-stage deployment flow: Source (GitHub repo or local zip), Stack with real brand
+  icons, Services (Database, Redis, shared Storage, Nginx, Queue worker, Scheduler with
+  stack-aware suggestions, Test connection, explicit create confirm), Folder (Managed
+  releases or Simple), Scripts (Before/After with stack suggestions), Checks (optional health
+  URL, keep releases, failure alert), GitHub Actions templates, final Review with one
+  **Deployment** button and a quiet **Skip to Deployment** fast lane.
+- Deploy home with project cards, one-click Redeploy, project page, local History with
+  rollback confirm, Project settings, async queued deployments with live step progress,
+  elapsed times, toggleable live log, retry, rollback on failure, deploy lock, 5-minute
+  script timeout, health-check gate before the live symlink switch, managed rollback-safe
+  releases, and secrets kept in the OS keychain + shared `.env` only.
+
 ### Databases
 
 - PostgreSQL, MySQL/MariaDB and SQLite.
