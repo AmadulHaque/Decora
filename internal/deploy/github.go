@@ -1,0 +1,319 @@
+package deploy
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/zalando/go-keyring"
+	"golang.org/x/crypto/ssh"
+)
+
+const (
+	deployKeyringService = "daystack.deploy"
+	githubTokenAccount   = "github.token"
+	githubLoginSetting   = "github_login"
+)
+
+type SecretStore interface {
+	Set(service, user, secret string) error
+	Get(service, user string) (string, error)
+	Delete(service, user string) error
+}
+
+type keyringStore struct{}
+
+func (keyringStore) Set(service, user, secret string) error {
+	return keyring.Set(service, user, secret)
+}
+
+func (keyringStore) Get(service, user string) (string, error) {
+	return keyring.Get(service, user)
+}
+
+func (keyringStore) Delete(service, user string) error {
+	return keyring.Delete(service, user)
+}
+
+func (s *Service) githubBase() string {
+	if strings.TrimSpace(s.githubBaseURL) != "" {
+		return strings.TrimRight(s.githubBaseURL, "/")
+	}
+	return "https://api.github.com"
+}
+
+func (s *Service) client() *http.Client {
+	if s.httpClient != nil {
+		return s.httpClient
+	}
+	return &http.Client{Timeout: 20 * time.Second}
+}
+
+func (s *Service) storedGitHubToken() string {
+	if s.secrets == nil {
+		return ""
+	}
+	token, err := s.secrets.Get(deployKeyringService, githubTokenAccount)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(token)
+}
+
+func (s *Service) GitHubStatus(ctx context.Context) (GitHubStatus, error) {
+	token := s.storedGitHubToken()
+	if token == "" {
+		return GitHubStatus{Connected: false}, nil
+	}
+	login := ""
+	if s.settings != nil {
+		if value, ok, err := s.settings.Get(ctx, githubLoginSetting); err == nil && ok {
+			login = value
+		}
+	}
+	return GitHubStatus{Connected: true, Login: login}, nil
+}
+
+func (s *Service) githubRequest(ctx context.Context, method, path, token string, payload any) (int, []byte, error) {
+	var body io.Reader
+	if payload != nil {
+		encoded, err := json.Marshal(payload)
+		if err != nil {
+			return 0, nil, err
+		}
+		body = bytes.NewReader(encoded)
+	}
+	request, err := http.NewRequestWithContext(ctx, method, s.githubBase()+path, body)
+	if err != nil {
+		return 0, nil, err
+	}
+	request.Header.Set("Accept", "application/vnd.github+json")
+	request.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	request.Header.Set("User-Agent", "Daystack")
+	if payload != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	request.Header.Set("Cache-Control", "no-cache")
+	response, err := s.client().Do(request)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(response.Body, 2*1024*1024))
+	return response.StatusCode, data, err
+}
+
+func githubErrorMessage(status int, data []byte) string {
+	var payload struct {
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(data, &payload)
+	if payload.Message != "" {
+		return payload.Message
+	}
+	if status == http.StatusUnauthorized {
+		return "GitHub token is invalid or expired."
+	}
+	if status == http.StatusForbidden {
+		return "GitHub token does not have enough permission."
+	}
+	if status == http.StatusNotFound {
+		return "GitHub repository was not found or the token cannot access it."
+	}
+	return fmt.Sprintf("GitHub request failed (%d)", status)
+}
+
+func (s *Service) ConnectGitHub(ctx context.Context, token string) (GitHubStatus, error) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return GitHubStatus{}, errors.New("enter a GitHub personal access token")
+	}
+	status, data, err := s.githubRequest(ctx, http.MethodGet, "/user", token, nil)
+	if err != nil {
+		return GitHubStatus{}, err
+	}
+	if status != http.StatusOK {
+		return GitHubStatus{}, errors.New(githubErrorMessage(status, data))
+	}
+	var user struct {
+		Login string `json:"login"`
+	}
+	if err := json.Unmarshal(data, &user); err != nil || strings.TrimSpace(user.Login) == "" {
+		return GitHubStatus{}, errors.New("GitHub did not return an account name")
+	}
+	if s.secrets == nil {
+		return GitHubStatus{}, errors.New("secure storage is unavailable")
+	}
+	if err := s.secrets.Set(deployKeyringService, githubTokenAccount, token); err != nil {
+		return GitHubStatus{}, fmt.Errorf("save GitHub token securely: %w", err)
+	}
+	if s.settings != nil {
+		_ = s.settings.Set(ctx, githubLoginSetting, user.Login)
+	}
+	return GitHubStatus{Connected: true, Login: user.Login}, nil
+}
+
+func (s *Service) DisconnectGitHub(ctx context.Context) error {
+	if s.secrets != nil {
+		err := s.secrets.Delete(deployKeyringService, githubTokenAccount)
+		if err != nil && !errors.Is(err, keyring.ErrNotFound) && !strings.Contains(strings.ToLower(err.Error()), "not found") {
+			return err
+		}
+	}
+	if s.settings != nil {
+		_ = s.settings.Set(ctx, githubLoginSetting, "")
+	}
+	return nil
+}
+
+func normalizeKeyLine(line string) string {
+	fields := strings.Fields(strings.TrimSpace(line))
+	if len(fields) >= 2 {
+		return fields[0] + " " + fields[1]
+	}
+	return strings.TrimSpace(line)
+}
+
+func (s *Service) AddGitHubDeployKey(ctx context.Context, repository, publicKey, title string) error {
+	repository = strings.TrimSpace(repository)
+	if !safeRepoName.MatchString(repository) {
+		return errors.New("repository must look like owner/repo")
+	}
+	publicKey = strings.TrimSpace(publicKey)
+	if publicKey == "" {
+		return errors.New("generate a deploy key first")
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = "Daystack deploy key"
+	}
+	token := s.storedGitHubToken()
+	if token == "" {
+		return errors.New("connect GitHub first, or add the deploy key manually in repository Settings → Deploy keys")
+	}
+	status, data, err := s.githubRequest(ctx, http.MethodPost, "/repos/"+repository+"/keys", token, map[string]any{
+		"title":     title,
+		"key":       publicKey,
+		"read_only": true,
+	})
+	if err != nil {
+		return err
+	}
+	if status == http.StatusCreated {
+		return nil
+	}
+	if status == http.StatusUnprocessableEntity {
+		return errors.New("GitHub rejected the deploy key (it may already exist on this repository)")
+	}
+	return errors.New(githubErrorMessage(status, data))
+}
+
+func (s *Service) TestGitHubConnection(ctx context.Context, repository, publicKey string) (GitHubTestResult, error) {
+	repository = strings.TrimSpace(repository)
+	if !safeRepoName.MatchString(repository) {
+		return GitHubTestResult{}, errors.New("repository must look like owner/repo")
+	}
+	token := s.storedGitHubToken()
+	connected := token != ""
+	status, data, err := s.githubRequest(ctx, http.MethodGet, "/repos/"+repository, token, nil)
+	if err != nil {
+		return GitHubTestResult{OK: false, Connected: connected, Message: err.Error()}, nil
+	}
+	if status != http.StatusOK {
+		message := githubErrorMessage(status, data)
+		if !connected && status == http.StatusNotFound {
+			message = "GitHub is not connected. Add the deploy key manually under Settings → Deploy keys, then connect GitHub to test automatically."
+		}
+		return GitHubTestResult{OK: false, Connected: connected, Message: message}, nil
+	}
+	if !connected {
+		return GitHubTestResult{
+			OK:        true,
+			Connected: false,
+			Message:   "Repository is publicly reachable. Connect GitHub to test deploy keys automatically.",
+		}, nil
+	}
+	if strings.TrimSpace(publicKey) == "" {
+		status, data, err = s.githubRequest(ctx, http.MethodGet, "/repos/"+repository+"/keys?per_page=100", token, nil)
+		if err != nil || status != http.StatusOK {
+			message := "Repository is reachable, but deploy keys could not be listed."
+			if err != nil {
+				message = err.Error()
+			} else if status != http.StatusOK {
+				message = githubErrorMessage(status, data)
+			}
+			return GitHubTestResult{OK: false, Connected: true, Message: message}, nil
+		}
+		var keys []struct {
+			Key string `json:"key"`
+		}
+		_ = json.Unmarshal(data, &keys)
+		return GitHubTestResult{OK: true, Connected: true, Message: fmt.Sprintf("Connected to %s · %d deploy keys found.", repository, len(keys))}, nil
+	}
+	status, data, err = s.githubRequest(ctx, http.MethodGet, "/repos/"+repository+"/keys?per_page=100", token, nil)
+	if err != nil {
+		return GitHubTestResult{OK: false, Connected: true, Message: err.Error()}, nil
+	}
+	if status != http.StatusOK {
+		return GitHubTestResult{OK: false, Connected: true, Message: githubErrorMessage(status, data)}, nil
+	}
+	var keys []struct {
+		Key string `json:"key"`
+	}
+	_ = json.Unmarshal(data, &keys)
+	want := normalizeKeyLine(publicKey)
+	for _, key := range keys {
+		if normalizeKeyLine(key.Key) == want {
+			return GitHubTestResult{OK: true, Connected: true, Message: "Connected to " + repository + " · deploy key is present (read-only)."}, nil
+		}
+	}
+	return GitHubTestResult{OK: false, Connected: true, Message: "Repository is reachable, but this deploy key was not found. Add it manually or use Add deploy key."}, nil
+}
+
+func (s *Service) GenerateDeployKey(repository, title string) (DeployKeyResult, error) {
+	repository = strings.TrimSpace(repository)
+	if repository != "" && !safeRepoName.MatchString(repository) {
+		return DeployKeyResult{}, errors.New("repository must look like owner/repo")
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = "Daystack deploy key"
+	}
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return DeployKeyResult{}, err
+	}
+	signer, err := ssh.NewSignerFromKey(privateKey)
+	if err != nil {
+		return DeployKeyResult{}, err
+	}
+	publicKey := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
+	block, err := ssh.MarshalPrivateKey(privateKey, title)
+	if err != nil {
+		return DeployKeyResult{}, err
+	}
+	return DeployKeyResult{
+		Repository:  repository,
+		Title:       title,
+		PublicKey:   publicKey,
+		PrivateKey:  string(pem.EncodeToMemory(block)),
+		Fingerprint: ssh.FingerprintSHA256(signer.PublicKey()),
+	}, nil
+}
+
+// SetGitHubBaseURL is used by tests to point the GitHub API client at a local server.
+func (s *Service) SetGitHubBaseURL(baseURL string) {
+	s.githubBaseURL = strings.TrimSpace(baseURL)
+}
