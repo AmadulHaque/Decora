@@ -766,6 +766,60 @@ function mockBackend({ theme, brandName }) {
     "/var/www/html/.env": "APP_ENV=production\n",
   };
 
+  const DEPLOY_STACKS = [
+    { id: "laravel", label: "Laravel", description: "PHP framework with Artisan, queues and migrations.", icon: "layers" },
+    { id: "nextjs", label: "Next.js", description: "React framework with server rendering or static export.", icon: "globe" },
+    { id: "wordpress", label: "WordPress", description: "PHP content sites, themes and plugins.", icon: "edit" },
+    { id: "go", label: "Go", description: "Compiled Go binary or web service.", icon: "terminal" },
+    { id: "rust", label: "Rust", description: "Compiled Cargo binary or web service.", icon: "gear" },
+    { id: "rails", label: "Ruby on Rails", description: "Ruby web app with migrations and assets.", icon: "notes" },
+    { id: "spring", label: "Spring Boot", description: "Java or Kotlin service built with Maven or Gradle.", icon: "bolt" },
+    { id: "dotnet", label: ".NET", description: "ASP.NET Core app published with dotnet.", icon: "code" },
+    { id: "node", label: "Node.js", description: "JavaScript or TypeScript server and npm scripts.", icon: "package" },
+    { id: "python", label: "Python", description: "Django, Flask, FastAPI or other WSGI apps.", icon: "activity" },
+    { id: "php", label: "PHP", description: "Plain PHP apps and Composer projects.", icon: "code" },
+    { id: "static", label: "Static site", description: "Prebuilt HTML, CSS and browser assets.", icon: "file" },
+  ];
+  const deployMockScan = {
+    path: "/tmp/laravel-shop.zip",
+    name: "laravel-shop.zip",
+    size: 1843200,
+    fileCount: 128,
+    stack: "laravel",
+    stackLabel: "Laravel",
+    detectedSignals: ["Found artisan", "composer.json requires laravel/framework"],
+    archiveRoot: "laravel-shop",
+    suggestedFolder: "laravel-shop",
+  };
+  const deployState = {
+    github: { connected: false, login: "" },
+    deployments: [
+      {
+        id: "dep-1", serverId: "srv-1", source: "zip", stack: "laravel", mode: "managed",
+        targetPath: "/var/www", rootFolder: "laravel-shop", repository: "", branch: "",
+        beforeScript: "php artisan down --retry=30\n", afterScript: "php artisan migrate --force\nphp artisan config:cache\n",
+        healthCheckUrl: "https://shop.example.com/health", keepReleases: 5, environment: "production",
+        status: "success", message: "Deployed release 20261215-093000-a1b2 to /var/www/laravel-shop/current",
+        release: "20261215-093000-a1b2",
+        output: "==> Uploading archive...\n==> Before deploy\n==> Extracting laravel-shop.zip\n==> After deploy\n==> Health check passed\nRelease 20261215-093000-a1b2 is live at /var/www/laravel-shop/current",
+        createdAt: "2026-12-15T09:30:00Z", updatedAt: "2026-12-15T09:30:00Z",
+      },
+      {
+        id: "dep-2", serverId: "srv-1", source: "zip", stack: "nextjs", mode: "simple",
+        targetPath: "/var/www", rootFolder: "preview-site", repository: "", branch: "",
+        beforeScript: "", afterScript: "", healthCheckUrl: "https://preview.example.com/health", keepReleases: 5, environment: "production",
+        status: "failed", message: "Health check failed after direct deploy.",
+        release: "",
+        output: "==> Uploading archive...\n==> Extracting preview-site.zip\nHealth check failed after direct deploy.",
+        createdAt: "2026-12-14T18:05:00Z", updatedAt: "2026-12-14T18:05:00Z",
+      },
+    ],
+    releases: [
+      { id: "rel-1", serverId: "srv-1", targetPath: "/var/www", rootFolder: "laravel-shop", release: "20261215-093000-a1b2", active: true, createdAt: "2026-12-15T09:30:00Z" },
+      { id: "rel-2", serverId: "srv-1", targetPath: "/var/www", rootFolder: "laravel-shop", release: "20261214-180500-77cd", active: false, createdAt: "2026-12-14T18:05:00Z" },
+    ],
+  };
+
   const httpGo = {
     GetVersion: async () => "0.2.0",
     GetSettings: async () => settings,
@@ -1438,6 +1492,113 @@ function mockBackend({ theme, brandName }) {
     ],
     DockerAction: async () => ({ output: "", message: "Done", exitCode: 0 }),
     ServerExec: async (id, command) => ({ output: `$ ${command}\n(real output would appear here)\n`, cwd: "~", exitCode: 0 }),
+    DeployStatus: async () => ({
+      deployments: deployState.deployments.map((item) => ({ ...item })),
+      releases: deployState.releases.map((item) => ({ ...item })),
+      github: { ...deployState.github },
+      stacks: DEPLOY_STACKS,
+    }),
+    PickDeployZip: async () => ({ ...deployMockScan }),
+    ScanDeployZip: async () => ({ ...deployMockScan }),
+    DeployZip: async (serverId, input) => {
+      const mode = input.mode === "managed" ? "managed" : "simple";
+      const release = mode === "managed" ? "20261216-142200-9f2a" : "";
+      const base = `${String(input.targetPath).replace(/\/+$/, "")}/${input.rootFolder}`;
+      const id = `dep-${Date.now()}`;
+      const now = new Date().toISOString();
+      const message = mode === "managed"
+        ? `Deployed release ${release} to ${base}/current`
+        : `Deployed to ${base}`;
+      const output = [
+        "==> Uploading archive...",
+        "==> Before deploy",
+        `==> Extracting ${deployMockScan.name}`,
+        "==> After deploy",
+        ...(input.healthCheckUrl ? ["==> Health check passed"] : []),
+        mode === "managed" ? `Release ${release} is live at ${base}/current` : `Deploy complete: ${base}`,
+      ].join("\n");
+      const deployment = {
+        id, serverId, source: "zip", stack: input.stack, mode,
+        targetPath: input.targetPath, rootFolder: input.rootFolder, repository: "", branch: "",
+        beforeScript: input.beforeScript || "", afterScript: input.afterScript || "",
+        healthCheckUrl: input.healthCheckUrl || "", keepReleases: input.keepReleases || 5,
+        environment: "production", status: "success", message, release, output,
+        createdAt: now, updatedAt: now,
+      };
+      deployState.deployments.unshift(deployment);
+      if (mode === "managed") {
+        deployState.releases.forEach((item) => {
+          if (item.targetPath === input.targetPath && item.rootFolder === input.rootFolder) item.active = false;
+        });
+        deployState.releases.unshift({
+          id: `rel-${Date.now()}`, serverId, targetPath: input.targetPath, rootFolder: input.rootFolder,
+          release, active: true, createdAt: now,
+        });
+      }
+      return { success: true, message, output, exitCode: 0, release, deployment };
+    },
+    DeployRollback: async (serverId, targetPath, rootFolder, release) => {
+      deployState.releases.forEach((item) => {
+        if (item.targetPath === targetPath && item.rootFolder === rootFolder) {
+          item.active = item.release === release;
+        }
+      });
+      return {
+        success: true,
+        message: `Rolled back to ${release}`,
+        output: `==> Rolling back\nRolled back to ${release}.`,
+        exitCode: 0,
+        release,
+      };
+    },
+    DeployTemplate: async (input) => {
+      const label = (DEPLOY_STACKS.find((item) => item.id === input.stack) || { label: input.stack }).label;
+      const repository = input.repository || "owner/repo";
+      const branch = input.branch || "main";
+      const base = `${String(input.targetPath).replace(/\/+$/, "")}/${input.rootFolder}`;
+      const repoDir = input.mode === "managed" ? `${base}/repo` : base;
+      const workflow = `name: Deploy ${label} to server\n\non:\n  push:\n    branches:\n      - ${branch}\n  workflow_dispatch:\n\nconcurrency:\n  group: deploy-${input.rootFolder}\n  cancel-in-progress: false\n\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    env:\n      DEPLOY_STACK: ${input.stack}\n      DEPLOY_MODE: ${input.mode}\n    steps:\n      - name: Pull latest code and run deploy.sh on server\n        uses: appleboy/ssh-action@v1.0.3\n        with:\n          host: \${{ secrets.DEPLOY_HOST }}\n          username: \${{ secrets.DEPLOY_USER }}\n          key: \${{ secrets.DEPLOY_SSH_KEY }}\n          script_stop: true\n          script: |\n            set -euo pipefail\n            cd '${repoDir}'\n            git fetch --prune origin '${branch}'\n            git checkout -B '${branch}' 'origin/${branch}'\n            bash deploy.sh\n\n# Daystack does not set up the server.\n# On the server, clone ${repository} into ${repoDir}.\n# Add DEPLOY_HOST, DEPLOY_USER and DEPLOY_SSH_KEY as repository secrets.\n`;
+      const script = `#!/usr/bin/env bash\nset -u\nif [ "\${DAYSTACK_TIMEOUT_GUARD:-}" != "1" ] && command -v timeout >/dev/null 2>&1; then\n  export DAYSTACK_TIMEOUT_GUARD=1\n  exec timeout 300 bash "$0" "$@"\nfi\nexport APP_ENV=production\nexport NODE_ENV=production\nexport RAILS_ENV=production\nexport DEPLOY_ENV=production\n\n# ${label} · ${input.mode} deploy · generated by Daystack\nAPP_NAME='${input.rootFolder}'\nBASE='${base}'\nHEALTH_CHECK_URL='${input.healthCheckUrl || ""}'\nKEEP_RELEASES=${input.keepReleases || 5}\n\n# Before deploy script\n${input.beforeScript || "echo 'Starting deploy...'"}\n\n# ${input.mode === "managed" ? "Managed release: releases/<time> + shared/storage + atomic current symlink" : "Direct deploy into the target folder"}\n${input.mode === "managed" ? "RELEASE_ID=\"$(date -u +%Y%m%d-%H%M%S)-$$\"\nRELEASE_DIR=\"$BASE/releases/$RELEASE_ID\"\nmkdir -p \"$BASE/releases\" \"$BASE/shared/storage\"\ncp -a \"$(pwd)/.\" \"$RELEASE_DIR/\"\nln -s \"$BASE/shared/storage\" \"$RELEASE_DIR/storage\"" : "cd \"$BASE\""}\n\n# After deploy script\n${input.afterScript || "echo 'Deploy finished.'"}\n\nif [ -n "$HEALTH_CHECK_URL" ]; then\n  curl -fsS --max-time 10 --retry 5 --retry-delay 2 "$HEALTH_CHECK_URL" >/dev/null\nfi\n`;
+      return {
+        workflowPath: ".github/workflows/daystack-deploy.yml",
+        workflow,
+        scriptPath: "deploy.sh",
+        script,
+      };
+    },
+    GenerateDeployKey: async (repository, title) => ({
+      repository,
+      title: title || "Daystack deploy key",
+      publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDaystackDemoDeployKeyExampleOnly",
+      privateKey: "-----BEGIN OPENSSH PRIVATE KEY-----\nDaystackDemoPrivateKeyExampleOnly\n-----END OPENSSH PRIVATE KEY-----\n",
+      fingerprint: "SHA256:daystackDemoDeployKeyFingerprint",
+    }),
+    SaveDeployKey: async () => "/Users/amadulhaque/Downloads/owner-repo-deploy-key.pem",
+    ConnectGitHub: async () => {
+      deployState.github = { connected: true, login: "amadulhaque" };
+      return { ...deployState.github };
+    },
+    DisconnectGitHub: async () => {
+      deployState.github = { connected: false, login: "" };
+    },
+    AddGitHubDeployKey: async (repository, publicKey, title) => {
+      window.__deployAddedKey = { repository, publicKey, title };
+    },
+    TestGitHubConnection: async (repository) => {
+      if (deployState.github.connected) {
+        return {
+          ok: true,
+          connected: true,
+          message: `Connected to ${repository} · deploy key is present (read-only).`,
+        };
+      }
+      return {
+        ok: false,
+        connected: false,
+        message:
+          "GitHub is not connected. Add the deploy key manually under Settings → Deploy keys, then connect GitHub to test automatically.",
+      };
+    },
     QuickActionsStatus: async () => ({
       actions: {
         updates: { value: "18 pending", detail: "5 security updates", tone: "warn", enabled: false, available: true },
@@ -2883,6 +3044,7 @@ async function run(theme) {
   for (const [label, slug] of [
     ["Docker", "docker"],
     ["Web server", "web"],
+    ["Deploy", "deploy"],
     ["Databases", "databases"],
     ["Runtimes", "runtimes"],
     ["PM2", "pm2"],
@@ -2893,7 +3055,7 @@ async function run(theme) {
   ]) {
     await serverNav.getByRole("button", { name: label, exact: true }).click();
     await page.waitForTimeout(300);
-    if (label === "Web server") {
+    if (label === "Web server" || label === "Deploy") {
       await clearToasts();
       await page.locator(".content-scroll").evaluate((el) => {
         el.scrollTop = 0;
@@ -2979,6 +3141,130 @@ async function run(theme) {
       await shot(page, `server-web-add-site-${theme}`);
       await page.getByRole("button", { name: "Cancel" }).click();
       await page.waitForTimeout(200);
+    }
+    if (label === "Deploy") {
+      await page.locator(".dp-history-list").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await shot(page, `server-deploy-history-${theme}`);
+      await page
+        .locator(".dp-release-row")
+        .filter({ hasText: "20261214-180500-77cd" })
+        .getByRole("button", { name: "Rollback", exact: true })
+        .click();
+      await page.waitForSelector('[role="dialog"]');
+      await shot(page, `server-deploy-rollback-confirm-${theme}`);
+      await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.waitForTimeout(250);
+
+      await page.locator(".content-scroll").evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      await page.locator(".dp-source-card").filter({ hasText: "Local zip" }).click();
+      await page.waitForTimeout(150);
+      await page.getByRole("button", { name: "Choose zip file", exact: true }).click();
+      await page.waitForSelector(".dp-detected-stack.found");
+      const detected = await page.locator(".dp-detected-stack").textContent();
+      if (!detected || !detected.includes("Laravel")) {
+        throw new Error(`zip stack was not detected: ${detected}`);
+      }
+      if ((await page.getByLabel("Root folder name").inputValue()) !== "laravel-shop") {
+        throw new Error("zip scan did not suggest root folder");
+      }
+      await page.locator(".dp-detected-stack").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await shot(page, `server-deploy-zip-${theme}`);
+
+      await page.locator(".dp-mode-grid").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await shot(page, `server-deploy-modes-managed-${theme}`);
+      await page.locator(".dp-mode-card").filter({ hasText: "Simple direct" }).click();
+      await page.waitForTimeout(150);
+      await shot(page, `server-deploy-modes-simple-${theme}`);
+      await page.locator(".dp-mode-card").filter({ hasText: "Managed releases" }).click();
+      await page.waitForTimeout(150);
+
+      const scripts = page.locator(".dp-script-editor");
+      await scripts.nth(0).fill("php artisan down --retry=30");
+      await scripts.nth(1).fill("php artisan migrate --force\nphp artisan config:cache");
+      await page.getByLabel("Health check URL").fill("https://shop.example.com/health");
+      await page.locator(".dp-scripts-grid").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await shot(page, `server-deploy-scripts-${theme}`);
+
+      await page.getByRole("button", { name: /Upload & deploy/ }).click();
+      await page.waitForSelector(".dp-result.ok");
+      const resultText = await page.locator(".dp-result").textContent();
+      if (!resultText || !resultText.includes("20261216-142200-9f2a")) {
+        throw new Error(`deploy result did not show release: ${resultText}`);
+      }
+      await clearToasts();
+      await page.locator(".dp-result").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await shot(page, `server-deploy-result-${theme}`);
+      await page.locator(".dp-release-groups").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await shot(page, `server-deploy-releases-${theme}`);
+      await page.getByRole("button", { name: "Dismiss deploy result", exact: true }).click();
+
+      await page.locator(".content-scroll").evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      await page.waitForTimeout(150);
+      await page.locator(".dp-source-card").filter({ hasText: "GitHub repository" }).click();
+      await page.waitForTimeout(150);
+      await page.getByLabel("GitHub repository").fill("AmadulHaque/daystack-site");
+      await page.locator(".dp-github-card").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(150);
+      await page.locator(".dp-check input").check();
+      await page.waitForSelector(".dp-deploykey");
+      await shot(page, `server-deploy-github-${theme}`);
+
+      await page.getByRole("button", { name: "Generate deploy key", exact: true }).click();
+      await page.waitForSelector(".dp-key-panel");
+      const manualKey = await page.locator(".dp-key-value").textContent();
+      if (!manualKey || !manualKey.trim().startsWith("ssh-ed25519 ")) {
+        throw new Error("generated deploy key is invalid");
+      }
+      if ((await page.locator(".dp-steps li").count()) < 5) {
+        throw new Error("deploy-key steps were not rendered");
+      }
+      await page.locator(".dp-deploykey").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await shot(page, `server-deploy-github-key-manual-${theme}`);
+
+      await page.getByLabel("GitHub personal access token").fill("ghp_daystack_demo_token");
+      await page.getByRole("button", { name: "Connect GitHub", exact: true }).click();
+      await page.waitForTimeout(350);
+      const connectedText = await page.locator(".dp-github-connect").textContent();
+      if (!connectedText || !connectedText.includes("@amadulhaque")) {
+        throw new Error(`GitHub did not connect in mock: ${connectedText}`);
+      }
+      await page.getByRole("button", { name: "Generate new key", exact: true }).click();
+      await page.waitForTimeout(400);
+      const autoAdded = await page.evaluate(() => window.__deployAddedKey);
+      if (!autoAdded || autoAdded.repository !== "AmadulHaque/daystack-site") {
+        throw new Error(`deploy key was not auto-added via API: ${JSON.stringify(autoAdded)}`);
+      }
+      await page.locator(".dp-deploykey").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await shot(page, `server-deploy-github-key-connected-${theme}`);
+
+      await page.locator(".dp-launch-card").last().scrollIntoViewIfNeeded();
+      await page.waitForTimeout(150);
+      await page.getByRole("button", { name: "Generate templates", exact: true }).click();
+      await page.waitForSelector(".dp-template-card");
+      const workflow = await page.getByLabel("GitHub workflow template").textContent();
+      const deployScript = await page.getByLabel("deploy.sh template").textContent();
+      if (!workflow || !workflow.includes("appleboy/ssh-action") || !workflow.includes("bash deploy.sh")) {
+        throw new Error("workflow template is incomplete");
+      }
+      if (!deployScript || !deployScript.includes("APP_ENV=production") || !deployScript.includes("shared/storage")) {
+        throw new Error("deploy.sh template is incomplete");
+      }
+      await clearToasts();
+      await page.locator(".dp-template-grid").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await shot(page, `server-deploy-templates-${theme}`);
     }
     if (label === "PM2") {
       await page.locator(".pm2-table").scrollIntoViewIfNeeded();
