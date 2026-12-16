@@ -56,26 +56,21 @@ function formatWhen(value: string): string {
 function ScriptField(props: {
   label: string;
   value: string;
-  placeholder: string;
-  hint: string;
   onChange: (value: string) => void;
 }) {
   return (
     <label className="dp-script-field">
       <span className="dp-field-head">
         <strong>{props.label}</strong>
-        <span className="dp-field-badge">bash · 5 minute timeout</span>
       </span>
       <textarea
         className="dp-script-editor"
         value={props.value}
-        placeholder={props.placeholder}
         spellCheck={false}
         rows={7}
         wrap="off"
         onChange={(event) => props.onChange(event.target.value)}
       />
-      <span className="dp-field-hint">{props.hint}</span>
     </label>
   );
 }
@@ -436,7 +431,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                 <Icon name="link" size={11} /> {github.connected ? `GitHub @${github.login}` : "GitHub optional"}
               </span>
             </div>
-            <p>Ship an app from a zip or set up automatic deploys from GitHub. Deploys run inside this connected server.</p>
           </div>
         </div>
         <div className="dp-hero-stats">
@@ -500,7 +494,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
           <span className="dp-step-number">1</span>
           <div>
             <h3>Choose a source</h3>
-            <p>Start with where your app files come from.</p>
           </div>
         </div>
         <div className="dp-source-grid">
@@ -518,13 +511,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                 <strong>Local zip</strong>
                 {source === "zip" && <span className="ws-chip accent">Selected</span>}
               </span>
-              <span className="dp-source-desc">
-                Choose a zip file, detect its stack, pick target path and root folder, then upload and run deploy scripts inside this server.
-              </span>
-              <span className="dp-source-points">
-                <span><Icon name="check" size={12} /> Scan &amp; auto-detect stack</span>
-                <span><Icon name="check" size={12} /> Unzip on server</span>
-              </span>
             </span>
           </button>
           <button
@@ -541,13 +527,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                 <strong>GitHub repository</strong>
                 {source === "github" && <span className="ws-chip accent">Selected</span>}
               </span>
-              <span className="dp-source-desc">
-                Auto-deploy on push with a workflow and deploy.sh template per stack. Daystack does not configure the server.
-              </span>
-              <span className="dp-source-points">
-                <span><Icon name="check" size={12} /> .github/workflows template</span>
-                <span><Icon name="check" size={12} /> Deploy-key steps</span>
-              </span>
             </span>
           </button>
         </div>
@@ -559,7 +538,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
             <span className="dp-step-number">2</span>
             <div>
               <h3>Zip archive</h3>
-              <p>Choose a zip and scan it to detect the stack before uploading.</p>
             </div>
           </div>
           <div className="dp-card">
@@ -569,7 +547,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                   <Icon name="upload" size={22} />
                 </span>
                 <strong>Choose a .zip archive</strong>
-                <p>The file is scanned locally first; nothing is uploaded until you press Upload &amp; deploy.</p>
                 <button
                   type="button"
                   className="btn primary"
@@ -619,9 +596,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                     <strong>
                       {zipScan.stackLabel ? `Detected ${zipScan.stackLabel}` : "Stack not detected — choose one below"}
                     </strong>
-                    {zipScan.detectedSignals.length > 0 && (
-                      <span>{zipScan.detectedSignals.join(" · ")}</span>
-                    )}
                   </div>
                 </div>
               </div>
@@ -636,7 +610,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
             <span className="dp-step-number">2</span>
             <div>
               <h3>GitHub repository</h3>
-              <p>Daystack generates the workflow and deploy script; it does not connect to or change the server.</p>
             </div>
           </div>
           <div className="dp-card dp-github-card">
@@ -673,7 +646,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
               />
               <span>
                 <strong>This repository is private</strong>
-                <small>Show read-only deploy-key setup steps and automatic GitHub API support.</small>
               </span>
             </label>
 
@@ -685,10 +657,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                   {github.connected ? `Connected as @${github.login}` : "Not connected"}
                 </span>
               </div>
-              <p className="dp-muted">
-                Optional — connect a personal access token to add deploy keys with the API and
-                test repository access. Manual steps below always work.
-              </p>
               {github.connected ? (
                 <div className="dp-connected-row">
                   <span>
@@ -747,10 +715,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                     {deployKey ? "Generate new key" : "Generate deploy key"}
                   </button>
                 </div>
-                <p className="dp-muted">
-                  A deploy key lets the server pull this private repository read-only. Daystack
-                  generates the key pair for you.
-                </p>
                 {deployKey && (
                   <div className="dp-key-panel">
                     <div className="dp-key-row">
@@ -816,8 +780,7 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                   </li>
                   <li>
                     Put the matching private key on your server manually (for example{" "}
-                    <span className="mono">~/.ssh/daystack_deploy</span>, chmod 600). Daystack does
-                    not configure the server.
+                    <span className="mono">~/.ssh/daystack_deploy</span>, chmod 600).
                   </li>
                   <li>
                     Click <strong>Test connection</strong> to verify repository access and the deploy key.
@@ -847,18 +810,12 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
               <span className="dp-step-number">3</span>
               <div>
                 <h3>Stack &amp; deploy target</h3>
-                <p>Pick the framework, deploy type, and folder on this server.</p>
               </div>
             </div>
             <div className="dp-card">
               <div className="dp-subhead">
                 <Icon name="layers" size={15} />
                 <span>Stack</span>
-                <span className="dp-hint">
-                  {source === "zip" && zipScan?.stack
-                    ? `Detected ${zipScan.stackLabel || stack} in the zip — you can override it`
-                    : "12 supported stacks with ready templates"}
-                </span>
               </div>
               <div className="dp-stack-grid">
                 {stacks.map((item) => (
@@ -874,7 +831,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                     </span>
                     <span className="dp-stack-text">
                       <strong>{item.label}</strong>
-                      <small>{item.description}</small>
                     </span>
                     {stack === item.id && (
                       <span className="dp-stack-check">
@@ -903,11 +859,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                     <strong>
                       Managed releases <em>Recommended</em>
                     </strong>
-                    <span>
-                      Creates <code>releases/&lt;time&gt;</code>, keeps{" "}
-                      <code>shared/storage</code>, and switches <code>current</code> atomically
-                      after a successful release. Easy rollback from history.
-                    </span>
                   </span>
                 </button>
                 <button
@@ -921,10 +872,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                   </span>
                   <span className="dp-mode-text">
                     <strong>Simple direct</strong>
-                    <span>
-                      Extracts files directly into the target folder. Faster for small sites; no
-                      releases or automatic rollback.
-                    </span>
                   </span>
                 </button>
               </div>
@@ -962,11 +909,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                   <strong className="mono">
                     {mode === "managed" ? `${basePath}/current` : basePath}
                   </strong>
-                  <small>
-                    {mode === "managed"
-                      ? `${basePath}/releases/ · ${basePath}/shared/storage/ · current symlink switched atomically`
-                      : "Files are copied over this folder in place; create backups in Before deploy if needed"}
-                  </small>
                 </div>
               </div>
             </div>
@@ -977,29 +919,23 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
               <span className="dp-step-number">4</span>
               <div>
                 <h3>Scripts &amp; safeguards</h3>
-                <p>Two custom scripts run inside the server; no middle script is needed.</p>
               </div>
             </div>
             <div className="dp-card">
               <div className="dp-subhead">
                 <Icon name="terminal" size={15} />
                 <span>Custom scripts</span>
-                <span className="dp-hint">Exactly two — Before deploy and After deploy</span>
               </div>
               <div className="dp-scripts-grid">
                 <ScriptField
                   label="Before deploy"
                   value={beforeScript}
                   onChange={setBeforeScript}
-                  placeholder="#!/usr/bin/env bash&#10;# Runs inside the server before files are released.&#10;echo 'Preparing deploy...'"
-                  hint="Runs inside the server before the new release is activated. Good for backups or maintenance mode."
                 />
                 <ScriptField
                   label="After deploy"
                   value={afterScript}
                   onChange={setAfterScript}
-                  placeholder="#!/usr/bin/env bash&#10;# Runs inside the new release after files are unpacked.&#10;echo 'Finishing deploy...'"
-                  hint="Runs after files are unpacked and before the health check. Good for migrations or cache clears."
                 />
               </div>
 
@@ -1007,22 +943,18 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                 <div className="dp-safeguard">
                   <span>Timeout</span>
                   <strong>5 minutes</strong>
-                  <small>Applies to the deploy script.</small>
                 </div>
                 <div className="dp-safeguard">
                   <span>Environment</span>
                   <strong>production</strong>
-                  <small>APP_ENV, NODE_ENV and RAILS_ENV set.</small>
                 </div>
                 <div className="dp-safeguard">
                   <span>Deploy lock</span>
                   <strong>One at a time</strong>
-                  <small>Concurrent deploys to the same folder are blocked.</small>
                 </div>
                 <div className="dp-safeguard">
                   <span>Failure state</span>
                   <strong>Recorded</strong>
-                  <small>Status, message and output stay in history.</small>
                 </div>
               </div>
 
@@ -1039,9 +971,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                     aria-label="Health check URL"
                     spellCheck={false}
                   />
-                  <small className="dp-field-hint">
-                    Checked after deploy; a failed check rolls managed releases back.
-                  </small>
                 </label>
                 <label className="field">
                   <span>Keep releases</span>
@@ -1056,11 +985,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                     }
                     aria-label="Keep releases"
                   />
-                  <small className="dp-field-hint">
-                    {mode === "managed"
-                      ? "Older release folders beyond this limit are pruned after success."
-                      : "Used by managed releases only."}
-                  </small>
                 </label>
               </div>
             </div>
@@ -1072,7 +996,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                 <span className="dp-step-number">5</span>
                 <div>
                   <h3>Upload &amp; deploy</h3>
-                  <p>Daystack uploads the zip, unzips it on the server, then runs your scripts inside the server.</p>
                 </div>
               </div>
               <div className="dp-launch-card">
@@ -1095,11 +1018,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                   {busy === "deploy" ? "Uploading and deploying…" : "Upload & deploy"}
                 </button>
               </div>
-              {!zipReady && (
-                <p className="dp-launch-hint">
-                  Choose a zip and fill in a valid target path and root folder name.
-                </p>
-              )}
             </section>
           )}
 
@@ -1109,10 +1027,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                 <span className="dp-step-number">5</span>
                 <div>
                   <h3>GitHub Actions templates</h3>
-                  <p>
-                    Commit both files and push to <span className="mono">{branch.trim() || "main"}</span>.
-                    The workflow pulls on the server and executes <span className="mono">deploy.sh</span> inside it.
-                  </p>
                 </div>
               </div>
               <div className="dp-launch-card">
@@ -1189,7 +1103,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
             <h3>
               Recent deployments <span className="ws-count">{deployments.length}</span>
             </h3>
-            <p>Every deploy attempt, its state, output and managed release history.</p>
           </div>
           <div className="dp-head-tools">
             {query.refreshing && <Spinner size={13} />}
@@ -1253,7 +1166,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
           <div className="dp-card dp-empty">
             <Icon name="upload" size={20} />
             <strong>No deployments yet</strong>
-            <p>Choose a source above to ship your first release.</p>
           </div>
         ) : (
           <div className="dp-history-list">

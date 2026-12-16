@@ -247,10 +247,6 @@ export default function TerminalLibrary(props: TerminalLibraryProps) {
             </section>
           ))}
         </div>
-
-        <div className="terminal-library-foot">
-          Click a command to insert it · it only runs when you press Enter
-        </div>
       </div>
     </>
   );

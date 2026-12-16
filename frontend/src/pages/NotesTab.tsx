@@ -501,7 +501,6 @@ export default function NotesTab(props: {
             <div className="notes-empty-tree">
               <EmptyState
                 title="No folders or pages yet"
-                hint="Create a folder, then add pages inside it. Pages stay available offline."
                 mark={<Icon name="folder" size={20} />}
                 action={
                   <button
@@ -546,7 +545,6 @@ export default function NotesTab(props: {
           <div className="note-empty">
             <EmptyState
               title="Select a page or create a new one"
-              hint="Pages are stored locally with your notes, links and runbooks. Markdown is supported."
               mark={<Icon name="notes" size={20} />}
               action={
                 <button className="btn primary" onClick={() => void newPage("")}>

@@ -191,7 +191,6 @@ export default function Transactions(props: {
       <header className="page-header">
         <div>
           <h1 className="page-title">{t("transactions.title")}</h1>
-          <p className="page-subtitle">{t("transactions.subtitle")}</p>
         </div>
         <div className="page-actions">
           <div className="month-nav">
@@ -302,7 +301,6 @@ export default function Transactions(props: {
       ) : groups.length === 0 ? (
         <EmptyState
           title={t("transactions.empty")}
-          hint={hasFilters ? t("transactions.emptyFiltered") : undefined}
           action={
             hasFilters ? (
               <button className="btn secondary" onClick={clearFilters}>

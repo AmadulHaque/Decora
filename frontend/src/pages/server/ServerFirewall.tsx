@@ -237,15 +237,6 @@ export default function ServerFirewall(props: {
         {rules.length === 0 ? (
           <EmptyState
             title={installed ? "No rules yet" : "No rules to show"}
-            hint={
-              installed
-                ? isUfw
-                  ? "Allow SSH, HTTP and HTTPS or add the exact port you need."
-                  : "iptables has no active rules."
-                : isUfw
-                  ? "Switch to the iptables tab to inspect raw rules, or install ufw."
-                  : "iptables is not installed on this server."
-            }
             mark={<Icon name="shield" size={20} />}
           />
         ) : (
@@ -445,7 +436,6 @@ function AddRuleForm(props: {
             placeholder="80, 8000:8100 or empty for all"
             spellCheck={false}
           />
-          <small className="form-note">Single port or range (ranges need a protocol)</small>
         </label>
 
         <label className="field">
@@ -545,9 +535,6 @@ function DefaultPoliciesForm(props: {
             ))}
           </select>
         </label>
-        <p className="form-note">
-          Incoming blocks new connections by default on a typical server. Keep outgoing on allow.
-        </p>
       </form>
     </Modal>
   );

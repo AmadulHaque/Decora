@@ -100,7 +100,6 @@ export default function Loans(props: {
       <header className="page-header">
         <div>
           <h1 className="page-title">{t("loans.title")}</h1>
-          <p className="page-subtitle">{t("loans.subtitle")}</p>
         </div>
         <div className="page-actions">
           <button className="btn primary" onClick={() => setFormOpen(true)}>
@@ -148,7 +147,6 @@ export default function Loans(props: {
           title={
             side === "receivable" ? t("loans.emptyReceivable") : t("loans.emptyPayable")
           }
-          hint={t("loans.emptyHint")}
           mark={<Icon name="users" size={20} />}
           action={
             <button className="btn primary" onClick={() => setFormOpen(true)}>

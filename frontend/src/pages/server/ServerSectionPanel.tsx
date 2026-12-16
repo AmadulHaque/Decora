@@ -6,7 +6,6 @@ export default function ServerSectionPanel(props: {
   serverId: string;
   section: string;
   title: string;
-  description: string;
 }) {
   const query = useCachedQuery<string>(
     `server:${props.serverId}:section:${props.section}`,
@@ -18,9 +17,6 @@ export default function ServerSectionPanel(props: {
   return (
     <div>
       <div className="server-section-toolbar">
-        <p className="text-faint text-small" style={{ margin: 0 }}>
-          {props.description}
-        </p>
         <div className="spacer" />
         <button className="btn secondary" onClick={load} disabled={query.refreshing}>
           <Icon name="refresh" size={14} /> Refresh

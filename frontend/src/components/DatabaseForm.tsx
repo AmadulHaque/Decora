@@ -187,12 +187,6 @@ export default function DatabaseForm(props: {
           </label>
         )}
 
-        <p className="form-note">
-          {serverId && engine !== "sqlite"
-            ? "The connection is tunnelled through the saved server over SSH."
-            : "Credentials are stored locally and never leave this machine."}
-        </p>
-
         {error && <div className="form-error">{error}</div>}
       </form>
     </Modal>

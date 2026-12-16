@@ -60,7 +60,6 @@ export default function Tasks(props: { i18n: I18n; refreshKey: number }) {
       <header className="page-header">
         <div>
           <h1 className="page-title">{t("nav.tasks")}</h1>
-          <p className="page-subtitle">Small money chores, kept next to the ledger.</p>
         </div>
       </header>
 
@@ -89,7 +88,6 @@ export default function Tasks(props: { i18n: I18n; refreshKey: number }) {
       ) : tasks.length === 0 ? (
         <EmptyState
           title="No tasks yet"
-          hint="Add a small reminder for bills, transfers or anything you need to finish."
           mark={<Icon name="check" size={20} />}
         />
       ) : (

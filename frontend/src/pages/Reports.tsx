@@ -101,7 +101,6 @@ export default function Reports(props: { i18n: I18n; refreshKey: number }) {
       <header className="page-header">
         <div>
           <h1 className="page-title">{t("nav.reports")}</h1>
-          <p className="page-subtitle">{fill(t("reports.subtitle"), label)}</p>
         </div>
         <div className="month-nav">
           <button className="icon-button" onClick={() => shift(-1)} aria-label="Previous month">
