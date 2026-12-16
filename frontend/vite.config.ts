@@ -10,7 +10,7 @@ export default defineConfig({
   plugins: [react()],
   build: {
     outDir: "dist",
-    emptyOutDir: false,
+    emptyOutDir: true,
   },
   server: {
     port: 34115,

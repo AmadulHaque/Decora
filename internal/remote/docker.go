@@ -480,9 +480,9 @@ $SUDO mkdir -p "$APP_DIR"
 if [ ! -f "$APP_DIR/.env" ]; then
   printf 'APP_SECRET=%%s\n' '%s' | $SUDO tee "$APP_DIR/.env" >/dev/null
 fi
-cat <<'DAYSTACK_COMPOSE' | $SUDO tee "$APP_DIR/compose.yml" >/dev/null
+cat <<'DECORA_COMPOSE' | $SUDO tee "$APP_DIR/compose.yml" >/dev/null
 %s
-DAYSTACK_COMPOSE
+DECORA_COMPOSE
 printf '%%d\n' %d | $SUDO tee "$APP_DIR/.port" >/dev/null
 $SUDO chmod 755 "$APPS_ROOT" "$APP_DIR"
 $SUDO chmod 644 "$APP_DIR/compose.yml" "$APP_DIR/.port"
