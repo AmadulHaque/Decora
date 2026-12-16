@@ -23,6 +23,7 @@ import (
 var assets embed.FS
 
 var version = "dev"
+var edition = "personal"
 
 func main() {
 	dir, err := dataDir()

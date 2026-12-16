@@ -471,3 +471,66 @@ func TestConfirmQuitHonorsSettingAndTabs(t *testing.T) {
 	}
 	_ = ctx
 }
+
+func TestPublicEditionExcludesFinance(t *testing.T) {
+	previous := edition
+	edition = "public"
+	defer func() { edition = previous }()
+
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	app := newApp(st)
+	ctx := context.Background()
+	if err := app.ensureDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := app.GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings["brand_name"] != "Decora" {
+		t.Errorf("public brand = %q", settings["brand_name"])
+	}
+	if settings["enabled_services"] != `["servers","databases","notes"]` {
+		t.Errorf("public enabled services = %q", settings["enabled_services"])
+	}
+	if _, err := app.GetAccounts(false); err == nil || !strings.Contains(err.Error(), "public Decora") {
+		t.Errorf("expected finance API to be unavailable, got %v", err)
+	}
+	if _, err := app.GetServers(); err != nil {
+		t.Errorf("servers API should work in public build: %v", err)
+	}
+
+	// Existing personal-edition settings lose Finance without losing other services.
+	st2, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st2.Close()
+	app2 := newApp(st2)
+	if err := app2.SetSetting("enabled_services", `["finance","servers"]`); err != nil {
+		t.Fatal(err)
+	}
+	if err := app2.SetSetting("services_initialized", "true"); err != nil {
+		t.Fatal(err)
+	}
+	if err := app2.ensureDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
+	settings, err = app2.GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings["enabled_services"] != `["servers"]` {
+		t.Errorf("normalized public services = %q, want [\"servers\"]", settings["enabled_services"])
+	}
+}
+
+func TestPersonalEditionKeepsFinance(t *testing.T) {
+	if !financeEnabled() || !validService("finance") {
+		t.Fatal("personal edition must include Finance")
+	}
+}

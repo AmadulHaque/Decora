@@ -4,6 +4,8 @@ import {
   parseEnabledServices,
   serializeEnabledServices,
   serviceForTab,
+  servicesForEdition,
+  serviceMetaForEdition,
   tabIsEnabled,
 } from "./services";
 
@@ -43,5 +45,17 @@ describe("services", () => {
     expect(tabIsEnabled({ id: "f", kind: "finance", title: "Finance" }, ["servers"])).toBe(
       false,
     );
+  });
+
+  it("excludes Finance from the public edition while personal keeps it", () => {
+    expect(servicesForEdition("personal")).toEqual([
+      "finance",
+      "servers",
+      "databases",
+      "notes",
+    ]);
+    expect(servicesForEdition("public")).toEqual(["servers", "databases", "notes"]);
+    expect(serviceMetaForEdition("public").some((meta) => meta.id === "finance")).toBe(false);
+    expect(serviceMetaForEdition("personal").some((meta) => meta.id === "finance")).toBe(true);
   });
 });

@@ -1,4 +1,5 @@
 import type { ShellTab, TabKind } from "./types";
+import { APP_EDITION, type Edition } from "./edition";
 
 export type ServiceId = "finance" | "servers" | "databases" | "notes";
 
@@ -9,9 +10,17 @@ export interface ServiceMeta {
   description: string;
 }
 
-export const ALL_SERVICES: ServiceId[] = ["finance", "servers", "databases", "notes"];
+const ALL_SERVICE_IDS: ServiceId[] = ["finance", "servers", "databases", "notes"];
 
-export const SERVICE_META: ServiceMeta[] = [
+export function servicesForEdition(edition: Edition): ServiceId[] {
+  return edition === "public"
+    ? ALL_SERVICE_IDS.filter((id) => id !== "finance")
+    : [...ALL_SERVICE_IDS];
+}
+
+export const ALL_SERVICES: ServiceId[] = servicesForEdition(APP_EDITION);
+
+const ALL_SERVICE_META: ServiceMeta[] = [
   {
     id: "finance",
     label: "Finance",
@@ -37,6 +46,13 @@ export const SERVICE_META: ServiceMeta[] = [
     description: "Local markdown pages, runbooks and ideas.",
   },
 ];
+
+export function serviceMetaForEdition(edition: Edition): ServiceMeta[] {
+  const allowed = servicesForEdition(edition);
+  return ALL_SERVICE_META.filter((meta) => allowed.includes(meta.id));
+}
+
+export const SERVICE_META: ServiceMeta[] = serviceMetaForEdition(APP_EDITION);
 
 export function parseEnabledServices(raw?: string): ServiceId[] {
   if (!raw) return [...ALL_SERVICES];
