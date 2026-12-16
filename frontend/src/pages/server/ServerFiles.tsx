@@ -3,6 +3,8 @@ import { api, errorMessage } from "../../lib/api";
 import type { FileEntry } from "../../lib/types";
 import { EmptyState, Icon, Modal, Spinner } from "../../components/ui";
 import ConfirmDialog from "../../components/ConfirmDialog";
+import PermissionsDialog from "../../components/PermissionsDialog";
+import { fileKind } from "../../lib/fileIcons";
 import { toast } from "../../lib/toast";
 import { readCache, writeCache } from "../../lib/cache";
 
@@ -47,7 +49,7 @@ function pathLabel(dir: string): string {
   return parts[parts.length - 1] || "/";
 }
 
-type DialogKind = "folder" | "file" | "rename" | "chmod";
+type DialogKind = "folder" | "file" | "rename";
 type SortKey = "name" | "size" | "modified";
 type Tab = { id: string; path: string };
 type Clipboard = { op: "cut" | "copy"; entry: FileEntry };
@@ -74,14 +76,12 @@ const DIALOG_TITLES: Record<DialogKind, string> = {
   folder: "New folder",
   file: "New file",
   rename: "Rename",
-  chmod: "Permissions",
 };
 
 const DIALOG_ACTIONS: Record<DialogKind, string> = {
   folder: "Create folder",
   file: "Create file",
   rename: "Rename",
-  chmod: "Save permissions",
 };
 
 export default function ServerFiles(props: { serverId: string }) {
@@ -112,6 +112,7 @@ export default function ServerFiles(props: { serverId: string }) {
   });
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [dialog, setDialog] = useState<FileDialog | null>(null);
+  const [permissionEntry, setPermissionEntry] = useState<FileEntry | null>(null);
   const [pendingDelete, setPendingDelete] = useState<FileEntry | null>(null);
 
   const load = useCallback(
@@ -318,7 +319,7 @@ export default function ServerFiles(props: { serverId: string }) {
     setDialog({
       kind,
       entry,
-      value: kind === "rename" ? entry?.name ?? "" : kind === "chmod" ? entry?.modeOctal ?? "" : "",
+      value: kind === "rename" ? entry?.name ?? "" : "",
       error: "",
       busy: false,
     });
@@ -346,9 +347,6 @@ export default function ServerFiles(props: { serverId: string }) {
           siblingPath(dialog.entry.path, value),
         );
         toast(`Renamed to “${value}”`);
-      } else if (dialog.kind === "chmod" && dialog.entry) {
-        await api.chmodServerFile(props.serverId, dialog.entry.path, value);
-        toast(`Permissions updated for “${dialog.entry.name}”`);
       }
       setDialog(null);
       setSelectedPath(null);
@@ -693,6 +691,14 @@ export default function ServerFiles(props: { serverId: string }) {
             <Icon name="edit" size={14} /> <span>Rename</span>
           </button>
           <button
+            className="fm-tool"
+            onClick={() => selected && setPermissionEntry(selected)}
+            disabled={!selected}
+            title="Change permissions for the selected entry"
+          >
+            <Icon name="lock" size={14} /> <span>Permissions</span>
+          </button>
+          <button
             className="fm-tool danger"
             onClick={() => selected && setPendingDelete(selected)}
             disabled={!selected}
@@ -782,7 +788,9 @@ export default function ServerFiles(props: { serverId: string }) {
                 </tr>
               </thead>
               <tbody>
-                {visibleEntries.map((entry) => (
+                {visibleEntries.map((entry) => {
+                  const kind = fileKind(entry.name, entry.isDir);
+                  return (
                   <tr
                     key={entry.path}
                     className={`fm-row clickable ${
@@ -803,8 +811,8 @@ export default function ServerFiles(props: { serverId: string }) {
                   >
                     <td>
                       <span className="fm-name">
-                        <span className={`fm-file-icon ${entry.isDir ? "dir" : "file"}`}>
-                          <Icon name={entry.isDir ? "folder" : "file"} size={14} />
+                        <span className={`fm-file-icon ft-${kind.tone}`}>
+                          <Icon name={kind.icon} size={14} />
                         </span>
                         <span className="fm-name-text">{entry.name}</span>
                       </span>
@@ -820,7 +828,7 @@ export default function ServerFiles(props: { serverId: string }) {
                         title="Change permissions"
                         onClick={(e) => {
                           e.stopPropagation();
-                          openDialog("chmod", entry);
+                          setPermissionEntry(entry);
                         }}
                       >
                         {entry.mode}
@@ -831,7 +839,8 @@ export default function ServerFiles(props: { serverId: string }) {
                       {entry.group ? `:${entry.group}` : ""}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -865,6 +874,23 @@ export default function ServerFiles(props: { serverId: string }) {
             </>
           }
         >
+          <div className="fm-editor-meta">
+            {(() => {
+              const name = editor.path.slice(editor.path.lastIndexOf("/") + 1) || editor.path;
+              const kind = fileKind(name, false);
+              return (
+                <>
+                  <span className={`fm-editor-kind ft-${kind.tone}`}>
+                    <Icon name={kind.icon} size={15} />
+                  </span>
+                  <span className="fm-editor-path mono" title={editor.path}>
+                    {editor.path}
+                  </span>
+                  <span className="fm-editor-kind-label">{kind.label}</span>
+                </>
+              );
+            })()}
+          </div>
           {editor.loading ? (
             <p className="loading-line">Opening file…</p>
           ) : (
@@ -906,7 +932,7 @@ export default function ServerFiles(props: { serverId: string }) {
           }
         >
           <label className="field">
-            <span>{dialog.kind === "chmod" ? "Mode (octal)" : "Name"}</span>
+            <span>Name</span>
             <input
               autoFocus
               value={dialog.value}
@@ -917,15 +943,25 @@ export default function ServerFiles(props: { serverId: string }) {
                   void submitDialog();
                 }
               }}
-              placeholder={dialog.kind === "chmod" ? "0644" : "name"}
+              placeholder="name"
               spellCheck={false}
             />
           </label>
-          {dialog.kind === "chmod" && (
-            <p className="form-note">Use three or four octal digits, for example 0644 or 755.</p>
-          )}
           {dialog.error && <div className="form-error">{dialog.error}</div>}
         </Modal>
+      )}
+
+      {permissionEntry && (
+        <PermissionsDialog
+          serverId={props.serverId}
+          entry={permissionEntry}
+          onClose={() => setPermissionEntry(null)}
+          onApplied={() => {
+            setPermissionEntry(null);
+            setSelectedPath(null);
+            load(path);
+          }}
+        />
       )}
 
       {pendingDelete && (

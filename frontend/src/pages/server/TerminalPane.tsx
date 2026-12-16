@@ -51,10 +51,9 @@ export interface TerminalMeta {
 
 export interface TerminalPaneHandle {
   focus: () => void;
-  selectAll: () => void;
-  clearSelection: () => void;
-  hasSelection: () => boolean;
+  copyOutput: () => Promise<boolean>;
   insert: (text: string) => void;
+  runCommand: (command: string) => void;
 }
 
 interface TerminalPaneProps {
@@ -62,7 +61,6 @@ interface TerminalPaneProps {
   active: boolean;
   onTitle: (label: string, meta: TerminalMeta) => void;
   onStatus: (status: TerminalStatus, message?: string) => void;
-  onSelectionChange: (selected: boolean) => void;
   onReconnect: () => void;
 }
 
@@ -115,7 +113,6 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(
     const callbacks = useRef({
       onTitle: props.onTitle,
       onStatus: props.onStatus,
-      onSelectionChange: props.onSelectionChange,
     });
     const [status, setStatus] = useState<TerminalStatus>("connecting");
     const [error, setError] = useState("");
@@ -124,7 +121,6 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(
       callbacks.current = {
         onTitle: props.onTitle,
         onStatus: props.onStatus,
-        onSelectionChange: props.onSelectionChange,
       };
     });
 
@@ -132,30 +128,41 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(
       ref,
       () => ({
         focus: () => termRef.current?.focus(),
-        selectAll: () => {
+        copyOutput: async () => {
           const term = termRef.current;
-          if (!term) return;
-          const buffer = term.buffer.active;
-          let first = -1;
-          let last = -1;
-          for (let i = 0; i < buffer.length; i += 1) {
-            const line = buffer.getLine(i);
-            if (line && line.translateToString(true).trim()) {
-              if (first < 0) first = i;
-              last = i;
+          if (!term) return false;
+          let text = term.hasSelection() ? term.getSelection() : "";
+          if (!text) {
+            const buffer = term.buffer.active;
+            const lines: string[] = [];
+            for (let i = 0; i < buffer.length; i += 1) {
+              const line = buffer.getLine(i);
+              if (!line) continue;
+              const value = line.translateToString(true);
+              if (line.isWrapped && lines.length > 0) {
+                lines[lines.length - 1] += value;
+              } else {
+                lines.push(value);
+              }
             }
+            while (lines.length > 0 && !lines[lines.length - 1].trim()) lines.pop();
+            while (lines.length > 0 && !lines[0].trim()) lines.shift();
+            text = lines.join("\n");
           }
-          if (first >= 0) term.selectLines(first, last);
-          else term.selectAll();
-          term.focus();
+          if (!text.trim()) return false;
+          await writeClipboard(text);
+          return true;
         },
-        clearSelection: () => termRef.current?.clearSelection(),
-        hasSelection: () => termRef.current?.hasSelection() ?? false,
         insert: (text: string) => {
           const term = termRef.current;
           if (!term) return;
           term.paste(text);
           term.focus();
+        },
+        runCommand: (command: string) => {
+          if (!sessionRef.current) return;
+          void api.terminalWrite(sessionRef.current, `${command}\r`).catch(() => {});
+          termRef.current?.focus();
         },
       }),
       [],
@@ -227,9 +234,6 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(
       const input = term.onData((data) => {
         void api.terminalWrite(sessionId, data).catch(() => {});
       });
-      const selection = term.onSelectionChange(() => {
-        callbacks.current.onSelectionChange(term.hasSelection());
-      });
 
       term.attachCustomKeyEventHandler((event) => {
         if (event.type !== "keydown") return true;
@@ -293,7 +297,6 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(
         offData();
         offExit();
         input.dispose();
-        selection.dispose();
         void api.terminalClose(sessionId).catch(() => {});
         term.dispose();
         if (termRef.current === term) termRef.current = null;

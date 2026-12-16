@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../../components/ui";
 import type { ServerRecord } from "../../lib/types";
+import { toast } from "../../lib/toast";
 import TerminalPane, {
   type TerminalMeta,
   type TerminalPaneHandle,
   type TerminalStatus,
 } from "./TerminalPane";
 import TerminalLibrary from "./TerminalLibrary";
+import TerminalFiles from "./TerminalFiles";
 
 interface Tab {
   id: string;
@@ -29,20 +31,38 @@ function makeTab(): Tab {
   };
 }
 
+function cdCommand(path: string): string {
+  if (!path || path === "~") return "cd ~";
+  if (path.startsWith("~/")) {
+    const rest = path.slice(2).replace(/'/g, `'\\''`);
+    return `cd "$HOME"/'${rest}'`;
+  }
+  return `cd -- '${path.replace(/'/g, `'\\''`)}'`;
+}
+
 export default function ServerTerminal(props: { server?: ServerRecord; active?: boolean }) {
   const [tabs, setTabs] = useState<Tab[]>(() => [makeTab()]);
   const [activeId, setActiveId] = useState<string>(() => tabs[0].id);
   const [libraryOpen, setLibraryOpen] = useState(false);
-  const [highlighting, setHighlighting] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   const panes = useRef(new Map<string, TerminalPaneHandle>());
+  const copyTimer = useRef<number | null>(null);
 
   const serverId = props.server?.id ?? "";
+  const activeTab = tabs.find((tab) => tab.id === activeId) ?? null;
+
+  useEffect(
+    () => () => {
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    },
+    [],
+  );
 
   function addTab() {
     const tab = makeTab();
     setTabs((prev) => [...prev, tab]);
     setActiveId(tab.id);
-    setHighlighting(false);
   }
 
   useEffect(() => {
@@ -67,7 +87,6 @@ export default function ServerTerminal(props: { server?: ServerRecord; active?: 
       const next = prev.filter((tab) => tab.id !== id);
       if (id === activeId) {
         setActiveId(next.length > 0 ? next[next.length - 1].id : "");
-        setHighlighting(false);
       }
       return next;
     });
@@ -82,7 +101,6 @@ export default function ServerTerminal(props: { server?: ServerRecord; active?: 
           : tab,
       ),
     );
-    setHighlighting(false);
   }
 
   function updateStatus(id: string, status: TerminalStatus, message?: string) {
@@ -117,16 +135,27 @@ export default function ServerTerminal(props: { server?: ServerRecord; active?: 
     setLibraryOpen(false);
   }
 
-  function toggleHighlight() {
+  async function copyOutput() {
     const pane = panes.current.get(activeId);
     if (!pane) return;
-    if (highlighting) {
-      pane.clearSelection();
-      setHighlighting(false);
-    } else {
-      pane.selectAll();
-      setHighlighting(true);
+    const ok = await pane.copyOutput();
+    if (!ok) {
+      toast("Nothing to copy yet");
+      return;
     }
+    setCopied(true);
+    toast("Copied terminal output");
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => {
+      setCopied(false);
+      copyTimer.current = null;
+    }, 1600);
+  }
+
+  function cdTerminal(path: string) {
+    const pane = panes.current.get(activeId);
+    if (pane) pane.runCommand(cdCommand(path));
+    setFilesOpen(false);
   }
 
   return (
@@ -143,10 +172,7 @@ export default function ServerTerminal(props: { server?: ServerRecord; active?: 
               <button
                 className="term-tab-select"
                 type="button"
-                onClick={() => {
-                  setActiveId(tab.id);
-                  setHighlighting(false);
-                }}
+                onClick={() => setActiveId(tab.id)}
                 title={
                   tab.meta
                     ? `${tab.meta.user}@${tab.meta.host}:${tab.meta.cwd}`
@@ -184,7 +210,10 @@ export default function ServerTerminal(props: { server?: ServerRecord; active?: 
           <button
             className={`term-action ${libraryOpen ? "active" : ""}`}
             type="button"
-            onClick={() => setLibraryOpen((open) => !open)}
+            onClick={() => {
+              setFilesOpen(false);
+              setLibraryOpen((open) => !open);
+            }}
             aria-expanded={libraryOpen}
             title="Search the command library"
           >
@@ -192,14 +221,27 @@ export default function ServerTerminal(props: { server?: ServerRecord; active?: 
             <span>Commands</span>
           </button>
           <button
-            className={`term-action ${highlighting ? "active" : ""}`}
+            className={`term-action ${filesOpen ? "active" : ""}`}
             type="button"
-            onClick={toggleHighlight}
-            aria-pressed={highlighting}
-            title="Select all output — press ⌘C (Ctrl+Shift+C) to copy"
+            onClick={() => {
+              setLibraryOpen(false);
+              setFilesOpen((open) => !open);
+            }}
+            aria-expanded={filesOpen}
+            title="Browse folders and edit files"
           >
-            <Icon name="highlight" size={13} />
-            <span>Highlight output</span>
+            <Icon name="folder" size={13} />
+            <span>Files</span>
+          </button>
+          <button
+            className={`term-action ${copied ? "active copied" : ""}`}
+            type="button"
+            aria-label="Copy terminal output"
+            title="Copy selected text, or all terminal output"
+            onClick={() => void copyOutput()}
+          >
+            <Icon name="copy" size={13} />
+            <span>{copied ? "Copied" : "Copy"}</span>
           </button>
         </div>
       </div>
@@ -219,9 +261,6 @@ export default function ServerTerminal(props: { server?: ServerRecord; active?: 
               active={tab.id === activeId && (props.active ?? true)}
               onTitle={(label, meta) => updateTitle(tab.id, label, meta)}
               onStatus={(status, message) => updateStatus(tab.id, status, message)}
-              onSelectionChange={(selected) => {
-                if (tab.id === activeId) setHighlighting(selected);
-              }}
               onReconnect={() => reconnectTab(tab.id)}
             />
           ))
@@ -229,6 +268,16 @@ export default function ServerTerminal(props: { server?: ServerRecord; active?: 
 
         {libraryOpen && (
           <TerminalLibrary onInsert={insertCommand} onClose={() => setLibraryOpen(false)} />
+        )}
+
+        {filesOpen && (
+          <TerminalFiles
+            key={`files:${activeId}`}
+            serverId={serverId}
+            initialDir={activeTab?.meta?.cwd || "~"}
+            onCd={cdTerminal}
+            onClose={() => setFilesOpen(false)}
+          />
         )}
       </div>
     </div>

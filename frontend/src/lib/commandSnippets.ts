@@ -261,6 +261,62 @@ export const DEFAULT_SNIPPETS: CommandSnippet[] = [
     description: "Current user's scheduled jobs.",
     category: "System",
   },
+  {
+    id: "default-systemd-timers",
+    name: "Systemd timers",
+    command: "systemctl list-timers --all --no-pager",
+    description: "Scheduled cron-like timers and when they run next.",
+    category: "Services & logs",
+  },
+  {
+    id: "default-process-tree",
+    name: "Process tree",
+    command: "ps -eo pid,ppid,user,cmd --forest | head -40",
+    description: "Parent and child processes in a readable tree.",
+    category: "Processes",
+  },
+  {
+    id: "default-pm2-list",
+    name: "PM2 processes",
+    command: "pm2 list",
+    description: "PM2 process status, restarts, CPU and memory.",
+    category: "Processes",
+  },
+  {
+    id: "default-root-folders",
+    name: "Largest root folders",
+    command: "sudo du -xh --max-depth=1 / 2>/dev/null | sort -h",
+    description: "Find which top-level folders use the most disk.",
+    category: "Disk & memory",
+  },
+  {
+    id: "default-recent-files",
+    name: "Recently modified files",
+    command: "find <path> -xdev -type f -mmin -60 -ls 2>/dev/null | head -50",
+    description: "Files changed in the last hour under a path.",
+    category: "Files & search",
+  },
+  {
+    id: "default-search-text",
+    name: "Search text in files",
+    command: "grep -RIn --exclude-dir=.git --exclude-dir=node_modules -- '<text>' <path>",
+    description: "Recursive text search with line numbers.",
+    category: "Files & search",
+  },
+  {
+    id: "default-ssl-dates",
+    name: "SSL certificate dates",
+    command: "openssl s_client -connect <domain>:443 -servername <domain> </dev/null 2>/dev/null | openssl x509 -noout -subject -dates",
+    description: "Check a site certificate's subject and expiry dates.",
+    category: "Network & security",
+  },
+  {
+    id: "default-http-headers",
+    name: "HTTP response headers",
+    command: "curl -sSIL --max-time 10 <url>",
+    description: "Follow redirects and show status and headers.",
+    category: "Network & security",
+  },
 ];
 
 const STORAGE_KEY = "daystack.terminal.snippets.v1";
