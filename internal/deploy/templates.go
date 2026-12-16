@@ -166,16 +166,8 @@ func templateRepoDir(in DeployTemplateInput) string {
 	return base
 }
 
-func templateRepoLabel(in DeployTemplateInput) string {
-	if strings.TrimSpace(in.Repository) == "" {
-		return "owner/repo"
-	}
-	return in.Repository
-}
-
 func buildWorkflowTemplate(in DeployTemplateInput, spec StackSpec) string {
 	repoDir := templateRepoDir(in)
-	repoLabel := templateRepoLabel(in)
 	var b strings.Builder
 	b.WriteString("name: Deploy " + spec.Label + " to server\n\n")
 	b.WriteString("on:\n  push:\n    branches:\n      - " + in.Branch + "\n  workflow_dispatch:\n\n")
@@ -194,10 +186,7 @@ func buildWorkflowTemplate(in DeployTemplateInput, spec StackSpec) string {
 	b.WriteString("            cd " + shQuote(repoDir) + "\n")
 	b.WriteString("            git fetch --prune origin " + shQuote(in.Branch) + "\n")
 	b.WriteString("            git checkout -B " + shQuote(in.Branch) + " " + shQuote("origin/"+in.Branch) + "\n")
-	b.WriteString("            bash deploy.sh\n\n")
-	b.WriteString("# Daystack does not set up the server.\n")
-	b.WriteString("# On the server, clone " + repoLabel + " into " + repoDir + ".\n")
-	b.WriteString("# Add DEPLOY_HOST, DEPLOY_USER and DEPLOY_SSH_KEY as GitHub repository secrets.\n")
+	b.WriteString("            bash deploy.sh\n")
 	return b.String()
 }
 

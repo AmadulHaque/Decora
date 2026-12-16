@@ -129,7 +129,6 @@ export default function ServerRuntimes(props: { serverId: string; reloadKey?: nu
           <div className="svc-card svc-empty-large">
             <EmptyState
               title={`No ${label} version installed yet`}
-              hint="Install a version below. It can be made the default afterwards."
               mark={<Icon name="code" size={20} />}
             />
           </div>
@@ -230,7 +229,6 @@ export default function ServerRuntimes(props: { serverId: string; reloadKey?: nu
               </button>
             )}
           </div>
-          <p className="svc-hint">{current?.note}</p>
         </div>
       </section>
 
@@ -240,10 +238,6 @@ export default function ServerRuntimes(props: { serverId: string; reloadKey?: nu
             <h3>nvm</h3>
           </div>
           <div className="svc-card svc-card-pad">
-            <p className="svc-hint">
-              Per-user versions, for that user&apos;s interactive shells. Services, cron and other users don&apos;t see
-              them: use a system version above for those.
-            </p>
             <div className="svc-install">
               <label className="svc-inline-field">
                 <span>Install nvm for</span>
