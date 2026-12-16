@@ -21,7 +21,7 @@ import (
 
 	"github.com/zalando/go-keyring"
 
-	"daystack/internal/settings"
+	"decora/internal/settings"
 )
 
 // Service owns the Google OAuth session, the Sheets client and the finance
@@ -149,12 +149,12 @@ func (s *Service) oauthConnect(ctx context.Context) (Connection, error) {
 		values := r.URL.Query()
 		result := callbackResult{code: values.Get("code"), state: values.Get("state"), err: values.Get("error")}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		message := "Google sign-in complete. You can close this window and return to Daystack."
+		message := "Google sign-in complete. You can close this window and return to Decora."
 		if result.err != "" || result.code == "" {
 			w.WriteHeader(http.StatusBadRequest)
-			message = "Google sign-in failed. Return to Daystack and try again."
+			message = "Google sign-in failed. Return to Decora and try again."
 		}
-		fmt.Fprintf(w, "<!doctype html><meta charset=\"utf-8\"><title>Daystack</title><body style=\"font-family:system-ui;padding:40px\">%s</body>", message)
+		fmt.Fprintf(w, "<!doctype html><meta charset=\"utf-8\"><title>Decora</title><body style=\"font-family:system-ui;padding:40px\">%s</body>", message)
 		select {
 		case results <- result:
 		default:
@@ -196,7 +196,7 @@ func (s *Service) oauthConnect(ctx context.Context) (Connection, error) {
 		return Connection{}, err
 	}
 	if token.RefreshToken == "" {
-		return Connection{}, errors.New("google_no_refresh_token: remove Daystack from your Google account access and try again")
+		return Connection{}, errors.New("google_no_refresh_token: remove Decora from your Google account access and try again")
 	}
 	if err := s.secrets.Set(KeychainService, SecretRefreshToken, token.RefreshToken); err != nil {
 		return Connection{}, fmt.Errorf("store the Google refresh token in the OS keychain: %w", err)

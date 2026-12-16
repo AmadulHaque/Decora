@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	deployKeyringService = "daystack.deploy"
+	deployKeyringService = "decora.deploy"
 	githubTokenAccount   = "github.token"
 	githubLoginSetting   = "github_login"
 )
@@ -98,7 +98,7 @@ func (s *Service) githubRequest(ctx context.Context, method, path, token string,
 	}
 	request.Header.Set("Accept", "application/vnd.github+json")
 	request.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	request.Header.Set("User-Agent", "Daystack")
+	request.Header.Set("User-Agent", "Decora")
 	if payload != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
@@ -197,7 +197,7 @@ func (s *Service) AddGitHubDeployKey(ctx context.Context, repository, publicKey,
 	}
 	title = strings.TrimSpace(title)
 	if title == "" {
-		title = "Daystack deploy key"
+		title = "Decora deploy key"
 	}
 	token := s.storedGitHubToken()
 	if token == "" {
@@ -289,7 +289,7 @@ func (s *Service) GenerateDeployKey(repository, title string) (DeployKeyResult, 
 	}
 	title = strings.TrimSpace(title)
 	if title == "" {
-		title = "Daystack deploy key"
+		title = "Decora deploy key"
 	}
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

@@ -184,9 +184,9 @@ else
   printf 'firewall_backend=none\nfirewall_state=inactive\n'
 fi
 
-if command -v sshd >/dev/null 2>&1 && sshd -T >/tmp/daystack-sshd 2>/dev/null; then
-  grep -Ei '^(port|permitrootlogin|passwordauthentication) ' /tmp/daystack-sshd
-  rm -f /tmp/daystack-sshd
+if command -v sshd >/dev/null 2>&1 && sshd -T >/tmp/decora-sshd 2>/dev/null; then
+  grep -Ei '^(port|permitrootlogin|passwordauthentication) ' /tmp/decora-sshd
+  rm -f /tmp/decora-sshd
 else
   for f in /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf; do
     [ -f "$f" ] && grep -Eih '^[[:space:]]*(port|permitrootlogin|passwordauthentication)[[:space:]]' "$f"
@@ -703,9 +703,9 @@ fi`
 		if enabled {
 			script += `if command -v apt-get >/dev/null 2>&1; then
 $SUDO env DEBIAN_FRONTEND=noninteractive apt-get -y install unattended-upgrades >/dev/null
-printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' > /tmp/daystack-auto-upgrades
-$SUDO cp /tmp/daystack-auto-upgrades /etc/apt/apt.conf.d/20auto-upgrades
-rm -f /tmp/daystack-auto-upgrades
+printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' > /tmp/decora-auto-upgrades
+$SUDO cp /tmp/decora-auto-upgrades /etc/apt/apt.conf.d/20auto-upgrades
+rm -f /tmp/decora-auto-upgrades
 $SUDO systemctl enable --now unattended-upgrades 2>/dev/null || true
 elif command -v dnf >/dev/null 2>&1; then
 $SUDO dnf -y install dnf-automatic >/dev/null
@@ -716,9 +716,9 @@ echo 'Automatic updates enabled.'`
 			return script, "Automatic updates enabled", nil
 		}
 		script += `if [ -f /etc/apt/apt.conf.d/20auto-upgrades ]; then
-printf '%s\n' 'APT::Periodic::Update-Package-Lists "0";' 'APT::Periodic::Unattended-Upgrade "0";' > /tmp/daystack-auto-upgrades
-$SUDO cp /tmp/daystack-auto-upgrades /etc/apt/apt.conf.d/20auto-upgrades
-rm -f /tmp/daystack-auto-upgrades
+printf '%s\n' 'APT::Periodic::Update-Package-Lists "0";' 'APT::Periodic::Unattended-Upgrade "0";' > /tmp/decora-auto-upgrades
+$SUDO cp /tmp/decora-auto-upgrades /etc/apt/apt.conf.d/20auto-upgrades
+rm -f /tmp/decora-auto-upgrades
 $SUDO systemctl disable --now unattended-upgrades 2>/dev/null || true
 fi
 if command -v systemctl >/dev/null 2>&1; then $SUDO systemctl disable --now dnf-automatic.timer 2>/dev/null || true; fi
@@ -797,22 +797,22 @@ echo '` + label + `.'`
 		script := sudoPreamble + `drop=/etc/ssh/sshd_config.d/99-daystack.conf
 conf=/etc/ssh/sshd_config
 $SUDO mkdir -p /etc/ssh/sshd_config.d
-printf 'PermitRootLogin ` + permitRoot + `\nPasswordAuthentication ` + passwordAuth + `\n' > /tmp/daystack-sshd.conf
-$SUDO cp /tmp/daystack-sshd.conf "$drop"
-rm -f /tmp/daystack-sshd.conf
+printf 'PermitRootLogin ` + permitRoot + `\nPasswordAuthentication ` + passwordAuth + `\n' > /tmp/decora-sshd.conf
+$SUDO cp /tmp/decora-sshd.conf "$drop"
+rm -f /tmp/decora-sshd.conf
 if ! $SUDO grep -qF "Include ` + "$drop" + `" "$conf" 2>/dev/null; then
   tmp=$(mktemp)
   { printf 'Include %s\n' "$drop"; cat "$conf" 2>/dev/null; } > "$tmp"
   $SUDO cp "$tmp" "$conf"
   rm -f "$tmp"
 fi
-if ! $SUDO sshd -t 2>/tmp/daystack-sshd-test; then
-  cat /tmp/daystack-sshd-test >&2
-  $SUDO rm -f "$drop" /tmp/daystack-sshd-test
+if ! $SUDO sshd -t 2>/tmp/decora-sshd-test; then
+  cat /tmp/decora-sshd-test >&2
+  $SUDO rm -f "$drop" /tmp/decora-sshd-test
   echo "sshd rejected the configuration; the change was reverted." >&2
   exit 1
 fi
-rm -f /tmp/daystack-sshd-test
+rm -f /tmp/decora-sshd-test
 if $SUDO systemctl reload ssh 2>/dev/null; then :; elif $SUDO systemctl reload sshd 2>/dev/null; then :; else $SUDO service ssh reload 2>/dev/null || true; fi
 echo 'SSH login policy updated.'`
 		return script, "SSH login policy updated", nil
@@ -834,14 +834,14 @@ drop=/etc/ssh/sshd_config.d/99-daystack.conf
 conf=/etc/ssh/sshd_config
 $SUDO mkdir -p /etc/ssh/sshd_config.d
 if [ -f "$drop" ]; then
-  printf 'Port ` + portText + `\n' > /tmp/daystack-sshd-port
+  printf 'Port ` + portText + `\n' > /tmp/decora-sshd-port
   $SUDO sed -i '/^Port /d' "$drop"
-  $SUDO tee -a "$drop" < /tmp/daystack-sshd-port >/dev/null
-  rm -f /tmp/daystack-sshd-port
+  $SUDO tee -a "$drop" < /tmp/decora-sshd-port >/dev/null
+  rm -f /tmp/decora-sshd-port
 else
-  printf 'Port ` + portText + `\n' > /tmp/daystack-sshd-port
-  $SUDO cp /tmp/daystack-sshd-port "$drop"
-  rm -f /tmp/daystack-sshd-port
+  printf 'Port ` + portText + `\n' > /tmp/decora-sshd-port
+  $SUDO cp /tmp/decora-sshd-port "$drop"
+  rm -f /tmp/decora-sshd-port
 fi
 if ! $SUDO grep -qF "Include $drop" "$conf" 2>/dev/null; then
   tmp=$(mktemp)
@@ -849,13 +849,13 @@ if ! $SUDO grep -qF "Include $drop" "$conf" 2>/dev/null; then
   $SUDO cp "$tmp" "$conf"
   rm -f "$tmp"
 fi
-if ! $SUDO sshd -t 2>/tmp/daystack-sshd-test; then
-  cat /tmp/daystack-sshd-test >&2
-  $SUDO rm -f "$drop" /tmp/daystack-sshd-test
+if ! $SUDO sshd -t 2>/tmp/decora-sshd-test; then
+  cat /tmp/decora-sshd-test >&2
+  $SUDO rm -f "$drop" /tmp/decora-sshd-test
   echo "sshd rejected the configuration; the change was reverted." >&2
   exit 1
 fi
-rm -f /tmp/daystack-sshd-test
+rm -f /tmp/decora-sshd-test
 if $SUDO systemctl reload ssh 2>/dev/null; then :; elif $SUDO systemctl reload sshd 2>/dev/null; then :; else $SUDO service ssh reload 2>/dev/null || true; fi
 echo 'sshd now listens on port ` + portText + `.'`
 		return script, fmt.Sprintf("SSH port changed to %d", port), nil
@@ -920,9 +920,9 @@ exit 0`
 			return "", "", errors.New("swappiness must be between 0 and 100")
 		}
 		script := sudoPreamble + `swappiness=` + strconv.Itoa(swappiness) + `
-printf 'vm.swappiness=%s\n' "$swappiness" > /tmp/daystack-swap.conf
-$SUDO cp /tmp/daystack-swap.conf /etc/sysctl.d/99-daystack-swap.conf
-rm -f /tmp/daystack-swap.conf
+printf 'vm.swappiness=%s\n' "$swappiness" > /tmp/decora-swap.conf
+$SUDO cp /tmp/decora-swap.conf /etc/sysctl.d/99-daystack-swap.conf
+rm -f /tmp/decora-swap.conf
 $SUDO sysctl -w "vm.swappiness=$swappiness" >/dev/null
 `
 		if sizeMB > 0 {
@@ -940,9 +940,9 @@ $SUDO chmod 600 /swapfile
 $SUDO mkswap /swapfile >/dev/null
 $SUDO swapon /swapfile
 if ! $SUDO grep -qs '^/swapfile[[:space:]]' /etc/fstab; then
-  printf '/swapfile none swap sw 0 0\n' > /tmp/daystack-fstab
-  $SUDO tee -a /etc/fstab < /tmp/daystack-fstab >/dev/null
-  rm -f /tmp/daystack-fstab
+  printf '/swapfile none swap sw 0 0\n' > /tmp/decora-fstab
+  $SUDO tee -a /etc/fstab < /tmp/decora-fstab >/dev/null
+  rm -f /tmp/decora-fstab
 fi
 echo "Swap file set to ${size} MB."`
 			return script, fmt.Sprintf("Swap set to %d MB", sizeMB), nil
@@ -978,18 +978,18 @@ fi`
 		enabled := quickParamBool(params, "enabled")
 		if enabled {
 			script := sudoPreamble + `$SUDO modprobe tcp_bbr 2>/dev/null || true
-printf 'net.core.default_qdisc=fq\nnet.ipv4.tcp_congestion_control=bbr\n' > /tmp/daystack-bbr.conf
-$SUDO cp /tmp/daystack-bbr.conf /etc/sysctl.d/99-daystack-bbr.conf
-rm -f /tmp/daystack-bbr.conf
+printf 'net.core.default_qdisc=fq\nnet.ipv4.tcp_congestion_control=bbr\n' > /tmp/decora-bbr.conf
+$SUDO cp /tmp/decora-bbr.conf /etc/sysctl.d/99-daystack-bbr.conf
+rm -f /tmp/decora-bbr.conf
 $SUDO sysctl -w net.core.default_qdisc=fq >/dev/null
 $SUDO sysctl -w net.ipv4.tcp_congestion_control=bbr >/dev/null
 $SUDO sysctl net.ipv4.tcp_congestion_control`
 			return script, "BBR enabled", nil
 		}
 		script := sudoPreamble + `$SUDO rm -f /etc/sysctl.d/99-daystack-bbr.conf
-printf 'net.core.default_qdisc=fq_codel\nnet.ipv4.tcp_congestion_control=cubic\n' > /tmp/daystack-bbr.conf
-$SUDO cp /tmp/daystack-bbr.conf /etc/sysctl.d/99-daystack-bbr.conf
-rm -f /tmp/daystack-bbr.conf
+printf 'net.core.default_qdisc=fq_codel\nnet.ipv4.tcp_congestion_control=cubic\n' > /tmp/decora-bbr.conf
+$SUDO cp /tmp/decora-bbr.conf /etc/sysctl.d/99-daystack-bbr.conf
+rm -f /tmp/decora-bbr.conf
 $SUDO sysctl -w net.core.default_qdisc=fq_codel >/dev/null
 $SUDO sysctl -w net.ipv4.tcp_congestion_control=cubic >/dev/null
 $SUDO sysctl net.ipv4.tcp_congestion_control`
@@ -1006,12 +1006,12 @@ $SUDO sysctl net.ipv4.tcp_congestion_control`
 			fsMax = 2097152
 		}
 		fsMaxText := strconv.Itoa(fsMax)
-		script := sudoPreamble + `printf '* soft nofile ` + limitText + `\n* hard nofile ` + limitText + `\nroot soft nofile ` + limitText + `\nroot hard nofile ` + limitText + `\n' > /tmp/daystack-limits.conf
-$SUDO cp /tmp/daystack-limits.conf /etc/security/limits.d/99-daystack.conf
-rm -f /tmp/daystack-limits.conf
-printf 'fs.file-max=` + fsMaxText + `\n' > /tmp/daystack-files.conf
-$SUDO cp /tmp/daystack-files.conf /etc/sysctl.d/99-daystack-files.conf
-rm -f /tmp/daystack-files.conf
+		script := sudoPreamble + `printf '* soft nofile ` + limitText + `\n* hard nofile ` + limitText + `\nroot soft nofile ` + limitText + `\nroot hard nofile ` + limitText + `\n' > /tmp/decora-limits.conf
+$SUDO cp /tmp/decora-limits.conf /etc/security/limits.d/99-daystack.conf
+rm -f /tmp/decora-limits.conf
+printf 'fs.file-max=` + fsMaxText + `\n' > /tmp/decora-files.conf
+$SUDO cp /tmp/decora-files.conf /etc/sysctl.d/99-daystack-files.conf
+rm -f /tmp/decora-files.conf
 $SUDO sysctl -w fs.file-max=` + fsMaxText + ` >/dev/null || true
 echo 'Open file limit set to ` + limitText + ` per process. New sessions pick it up.'`
 		return script, fmt.Sprintf("Open files limit set to %s", groupDigits(limit)), nil
@@ -1022,9 +1022,9 @@ echo 'Open file limit set to ` + limitText + ` per process. New sessions pick it
 			return "", "", errors.New("invalid file watch limit")
 		}
 		watchesText := strconv.Itoa(watches)
-		script := sudoPreamble + `printf 'fs.inotify.max_user_watches=` + watchesText + `\n' > /tmp/daystack-inotify.conf
-$SUDO cp /tmp/daystack-inotify.conf /etc/sysctl.d/99-daystack-inotify.conf
-rm -f /tmp/daystack-inotify.conf
+		script := sudoPreamble + `printf 'fs.inotify.max_user_watches=` + watchesText + `\n' > /tmp/decora-inotify.conf
+$SUDO cp /tmp/decora-inotify.conf /etc/sysctl.d/99-daystack-inotify.conf
+rm -f /tmp/decora-inotify.conf
 $SUDO sysctl -w fs.inotify.max_user_watches=` + watchesText + ` >/dev/null
 echo 'File watch limit set to ` + watchesText + `.'`
 		return script, fmt.Sprintf("File watch limit set to %s", groupDigits(watches)), nil
@@ -1089,9 +1089,9 @@ fi
 echo 'Journal size limit reset to the default.'`
 		} else {
 			script += `$SUDO mkdir -p /etc/systemd/journald.conf.d
-printf '[Journal]\nSystemMaxUse=` + size + `\n' > /tmp/daystack-journal.conf
-$SUDO cp /tmp/daystack-journal.conf /etc/systemd/journald.conf.d/99-daystack.conf
-rm -f /tmp/daystack-journal.conf
+printf '[Journal]\nSystemMaxUse=` + size + `\n' > /tmp/decora-journal.conf
+$SUDO cp /tmp/decora-journal.conf /etc/systemd/journald.conf.d/99-daystack.conf
+rm -f /tmp/decora-journal.conf
 echo 'Journal size limit set to ` + size + `.'`
 		}
 		script += `

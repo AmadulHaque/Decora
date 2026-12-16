@@ -10,9 +10,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"daystack/internal/accounts"
-	"daystack/internal/ledger"
-	"daystack/internal/store"
+	"decora/internal/accounts"
+	"decora/internal/ledger"
+	"decora/internal/store"
 )
 
 func setup(t *testing.T) (*store.Store, *ledger.Service, string, string) {

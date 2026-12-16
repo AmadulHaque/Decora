@@ -242,7 +242,7 @@ func TestBuildUpdateWebServerSiteScript(t *testing.T) {
 		t.Fatalf("message = %q", message)
 	}
 	for _, want := range []string{
-		"BACKUP=/tmp/daystack-site-backup-$$",
+		"BACKUP=/tmp/decora-site-backup-$$",
 		"was_enabled=1",
 		"server_name www.example.com;",
 		"proxy_pass http://127.0.0.1:3000;",

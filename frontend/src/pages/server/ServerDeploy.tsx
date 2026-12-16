@@ -256,7 +256,7 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
     try {
       const key = await api.generateDeployKey(
         repo,
-        repo ? `${repo.split("/")[1] || "repo"}-daystack` : "Daystack deploy key",
+        repo ? `${repo.split("/")[1] || "repo"}-decora` : "Decora deploy key",
       );
       setDeployKey(key);
       if (github.connected && repo) {
@@ -780,7 +780,7 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                   </li>
                   <li>
                     Put the matching private key on your server manually (for example{" "}
-                    <span className="mono">~/.ssh/daystack_deploy</span>, chmod 600).
+                    <span className="mono">~/.ssh/decora_deploy</span>, chmod 600).
                   </li>
                   <li>
                     Click <strong>Test connection</strong> to verify repository access and the deploy key.
@@ -1037,7 +1037,7 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                       {stackSpec?.label || stack} · {mode === "managed" ? "Managed releases" : "Simple direct"}
                     </strong>
                     <span>
-                      {repository.trim() || "owner/repo"} · .github/workflows/daystack-deploy.yml + deploy.sh
+                      {repository.trim() || "owner/repo"} · .github/workflows/decora-deploy.yml + deploy.sh
                     </span>
                   </div>
                 </div>

@@ -10,8 +10,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"daystack/internal/apperr"
-	"daystack/internal/ledger"
+	"decora/internal/apperr"
+	"decora/internal/ledger"
 )
 
 type Person struct {
@@ -251,7 +251,7 @@ func (s *Service) Update(ctx context.Context, id string, in Input) (Loan, error)
 		ORDER BY created_at LIMIT 1`, id).Scan(&principalTx)
 	switch {
 	case err == sql.ErrNoRows:
-		// A loan imported from outside Daystack may not have an opening entry.
+		// A loan imported from outside Decora may not have an opening entry.
 		principalTx = uuid.NewString()
 		if _, err := tx.ExecContext(ctx, `INSERT INTO transactions
 			(id, kind, amount, date, account_id, person_id, loan_id, note, created_at, updated_at)

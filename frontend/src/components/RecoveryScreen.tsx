@@ -12,7 +12,7 @@ export default function RecoveryScreen(props: {
         </span>
         <h1 className="recovery-title">Something went wrong</h1>
         <p className="recovery-message">
-          Daystack hit an unexpected error. Your saved data is safe. Go back to Home or
+          Decora hit an unexpected error. Your saved data is safe. Go back to Home or
           reload the app.
         </p>
         <div className="recovery-error-message">{props.error.message}</div>

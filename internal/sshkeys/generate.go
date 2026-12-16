@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"daystack/internal/apperr"
+	"decora/internal/apperr"
 )
 
 var nameCleaner = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
@@ -41,7 +41,7 @@ func defaultComment(comment, name string) string {
 	if name == "" {
 		name = "key"
 	}
-	return "daystack@" + name
+	return "decora@" + name
 }
 
 func authorizedLine(pub ssh.PublicKey, comment string) string {

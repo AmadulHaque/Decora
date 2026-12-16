@@ -288,7 +288,7 @@ export default function Home(props: {
         <div className="home-inner">
           <div className="home-hero">
             <div>
-              <div className="home-title">{props.brandName || "Daystack"}</div>
+              <div className="home-title">{props.brandName || "Decora"}</div>
             </div>
             {props.brandIcon && (
               <span className="brand-preview" style={{ width: 48, height: 48 }}>

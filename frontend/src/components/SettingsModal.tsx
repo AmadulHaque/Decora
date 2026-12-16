@@ -101,7 +101,7 @@ function General(props: {
   onThemeChange: (mode: ThemeMode) => void;
 }) {
   const settings = props.settings;
-  const brandName = settings.brand_name || "Daystack";
+  const brandName = settings.brand_name || "Decora";
   const brandIcon = settings.brand_icon || "";
 
   const [name, setName] = useState(brandName);
@@ -110,7 +110,7 @@ function General(props: {
   const [folder, setFolder] = useState("");
   const [savedAt, setSavedAt] = useState<number | null>(() => getSavedAt());
 
-  useEffect(() => setName(settings.brand_name || "Daystack"), [settings.brand_name]);
+  useEffect(() => setName(settings.brand_name || "Decora"), [settings.brand_name]);
 
   useEffect(() => {
     api
@@ -121,7 +121,7 @@ function General(props: {
   }, []);
 
   async function saveName() {
-    const next = name.trim() || "Daystack";
+    const next = name.trim() || "Decora";
     if (next === brandName) return;
     try {
       await props.onChange("brand_name", next);
@@ -272,7 +272,11 @@ function General(props: {
           <div className="setting-label">About</div>
         </div>
       </div>
-      <div className="setting-row">
+      <div className="kv-list">
+        <dt>App</dt>
+        <dd>Decora</dd>
+        <dt>Version</dt>
+        <dd className="mono">{props.version || "dev"}</dd>
       </div>
 
       <div className="divider" />
@@ -485,7 +489,7 @@ function Connection() {
   const [message, setMessage] = useState("");
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
-  const [sheetName, setSheetName] = useState("Daystack Finance");
+  const [sheetName, setSheetName] = useState("Decora Finance");
   const [busy, setBusy] = useState("");
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const initialized = useRef(false);
@@ -497,7 +501,7 @@ function Connection() {
       if (!initialized.current) {
         initialized.current = true;
         setClientId(next.clientId);
-        setSheetName(next.sheetName || "Daystack Finance");
+        setSheetName(next.sheetName || "Decora Finance");
       }
     } catch (e) {
       setError(errorMessage(e));
@@ -565,7 +569,7 @@ function Connection() {
     setBusy("connect");
     setMessage("Waiting for Google sign-in in your browser…");
     try {
-      if (clientId.trim() !== status?.clientId || clientSecret || sheetName.trim() !== (status?.sheetName || "Daystack Finance")) {
+      if (clientId.trim() !== status?.clientId || clientSecret || sheetName.trim() !== (status?.sheetName || "Decora Finance")) {
         await api.financeConfigure(clientId.trim(), clientSecret, sheetName.trim());
       }
       const next = await api.financeConnect();
@@ -751,7 +755,7 @@ function Connection() {
           <input
             className="text-input"
             value={sheetName}
-            placeholder="Daystack Finance"
+            placeholder="Decora Finance"
             onChange={(event) => setSheetName(event.target.value)}
           />
         </label>
@@ -795,7 +799,7 @@ function Connection() {
       <div className="conn-privacy">
         <Icon name="info" size={14} />
         <span>
-          Financial data will live in a Google Drive spreadsheet created by Daystack. Local
+          Financial data will live in a Google Drive spreadsheet created by Decora. Local
           storage remains the default. The spreadsheet is never deleted when you disconnect.
         </span>
       </div>
@@ -805,7 +809,7 @@ function Connection() {
           title="Disconnect Google Sheets"
           message={
             <p>
-              Daystack will stop syncing. The spreadsheet in Google Drive is left untouched,
+              Decora will stop syncing. The spreadsheet in Google Drive is left untouched,
               and all finance data stays on this device.
             </p>
           }

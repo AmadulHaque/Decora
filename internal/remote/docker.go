@@ -135,15 +135,15 @@ const dockerInstallScript = `if command -v docker >/dev/null 2>&1; then
   exit 0
 fi
 if command -v curl >/dev/null 2>&1; then
-  curl -fsSL https://get.docker.com -o /tmp/daystack-docker-install.sh
+  curl -fsSL https://get.docker.com -o /tmp/decora-docker-install.sh
 elif command -v wget >/dev/null 2>&1; then
-  wget -qO /tmp/daystack-docker-install.sh https://get.docker.com
+  wget -qO /tmp/decora-docker-install.sh https://get.docker.com
 else
   echo 'curl or wget is required to download the Docker installer.' >&2
   exit 1
 fi
-$SUDO sh /tmp/daystack-docker-install.sh
-rm -f /tmp/daystack-docker-install.sh
+$SUDO sh /tmp/decora-docker-install.sh
+rm -f /tmp/decora-docker-install.sh
 if command -v systemctl >/dev/null 2>&1; then
   $SUDO systemctl enable --now docker >/dev/null 2>&1 || true
 fi

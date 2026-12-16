@@ -8,7 +8,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"daystack/internal/apperr"
+	"decora/internal/apperr"
 )
 
 const maxLocalKeySize = 256 * 1024

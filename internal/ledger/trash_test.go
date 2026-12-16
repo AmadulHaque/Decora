@@ -5,10 +5,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"daystack/internal/accounts"
-	"daystack/internal/ledger"
-	"daystack/internal/loans"
-	"daystack/internal/store"
+	"decora/internal/accounts"
+	"decora/internal/ledger"
+	"decora/internal/loans"
+	"decora/internal/store"
 )
 
 func TestAccountDeleteRequiresUnusedAccount(t *testing.T) {

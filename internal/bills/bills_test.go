@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"daystack/internal/accounts"
-	"daystack/internal/ledger"
-	"daystack/internal/store"
+	"decora/internal/accounts"
+	"decora/internal/ledger"
+	"decora/internal/store"
 )
 
 func TestStatusForDates(t *testing.T) {

@@ -2,7 +2,7 @@ package remote
 
 import "testing"
 
-const testKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK test@daystack"
+const testKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK test@decora"
 
 func TestAppendAuthorizedKeyIsIdempotent(t *testing.T) {
 	content := "# managed by hand\nssh-rsa AAAAB3 other@host\n"

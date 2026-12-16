@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"daystack/internal/apperr"
+	"decora/internal/apperr"
 )
 
 type Category struct {

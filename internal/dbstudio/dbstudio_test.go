@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"daystack/internal/databases"
-	"daystack/internal/dbstudio"
-	"daystack/internal/store"
+	"decora/internal/databases"
+	"decora/internal/dbstudio"
+	"decora/internal/store"
 )
 
 func setupSQLite(t *testing.T) (*dbstudio.Service, string, func()) {

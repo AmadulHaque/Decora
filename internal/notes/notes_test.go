@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"daystack/internal/apperr"
-	"daystack/internal/notes"
-	"daystack/internal/store"
+	"decora/internal/apperr"
+	"decora/internal/notes"
+	"decora/internal/store"
 )
 
 func newService(t *testing.T) (*notes.Service, func()) {

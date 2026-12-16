@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"daystack/internal/accounts"
-	"daystack/internal/categories"
-	"daystack/internal/ledger"
-	"daystack/internal/loans"
-	"daystack/internal/store"
+	"decora/internal/accounts"
+	"decora/internal/categories"
+	"decora/internal/ledger"
+	"decora/internal/loans"
+	"decora/internal/store"
 )
 
 func fixedNow(year int, month time.Month, day int) func() time.Time {

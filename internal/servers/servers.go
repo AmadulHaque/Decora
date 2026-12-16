@@ -10,10 +10,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/zalando/go-keyring"
 
-	"daystack/internal/apperr"
+	"decora/internal/apperr"
 )
 
-const keyringService = "daystack.servers"
+const keyringService = "decora.servers"
 
 type Server struct {
 	ID                 string `json:"id"`

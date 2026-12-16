@@ -953,19 +953,19 @@ func (s *Service) AddWebServerSite(ctx context.Context, serverID string, in WebS
 		script += "$SUDO mkdir -p " + quote(in.Folder) + "\n"
 		script += "if [ ! -e " + quote(in.Folder+"/index.html") + " ]; then printf '%s' " + quote(welcome) + " | $SUDO tee " + quote(in.Folder+"/index.html") + " >/dev/null; fi\n"
 	}
-	script += "cat > /tmp/daystack-site.conf <<'DAYSTACK_SITE_EOF'\n" + config + "\nDAYSTACK_SITE_EOF\n"
+	script += "cat > /tmp/decora-site.conf <<'DECORA_SITE_EOF'\n" + config + "\nDECORA_SITE_EOF\n"
 	script += "if [ -e " + quote(configPath) + " ]; then site_existed=1; else site_existed=0; fi\n"
-	script += "$SUDO cp /tmp/daystack-site.conf " + quote(configPath) + "\n"
-	script += "rm -f /tmp/daystack-site.conf\n"
+	script += "$SUDO cp /tmp/decora-site.conf " + quote(configPath) + "\n"
+	script += "rm -f /tmp/decora-site.conf\n"
 	script += "$SUDO ln -sf " + quote(configPath) + " " + quote(enabledPath) + "\n"
-	script += "if $SUDO nginx -t >/tmp/daystack-nginx-test 2>&1; then\n"
+	script += "if $SUDO nginx -t >/tmp/decora-nginx-test 2>&1; then\n"
 	script += "  $SUDO systemctl reload nginx 2>/dev/null || $SUDO service nginx reload 2>/dev/null || true\n"
-	script += "  cat /tmp/daystack-nginx-test\n"
-	script += "  rm -f /tmp/daystack-nginx-test\n"
+	script += "  cat /tmp/decora-nginx-test\n"
+	script += "  rm -f /tmp/decora-nginx-test\n"
 	script += "  echo " + quote("Site "+in.Domain+" created.") + "\n"
 	script += "else\n"
-	script += "  cat /tmp/daystack-nginx-test\n"
-	script += "  rm -f /tmp/daystack-nginx-test\n"
+	script += "  cat /tmp/decora-nginx-test\n"
+	script += "  rm -f /tmp/decora-nginx-test\n"
 	script += "  $SUDO rm -f " + quote(enabledPath) + "\n"
 	script += "  if [ \"$site_existed\" = \"0\" ]; then $SUDO rm -f " + quote(configPath) + "; fi\n"
 	script += "  echo 'The configuration test failed, so the site was not enabled.' >&2\n"
@@ -1004,20 +1004,20 @@ func buildUpdateWebServerSiteScript(name string, in WebServerAddSiteInput) (stri
 		b.WriteString("$SUDO mkdir -p " + quote(in.Folder) + "\n")
 		b.WriteString("if [ ! -e " + quote(in.Folder+"/index.html") + " ]; then printf '%s' " + quote(welcome) + " | $SUDO tee " + quote(in.Folder+"/index.html") + " >/dev/null; fi\n")
 	}
-	b.WriteString("BACKUP=/tmp/daystack-site-backup-$$\n")
+	b.WriteString("BACKUP=/tmp/decora-site-backup-$$\n")
 	b.WriteString("if [ -e " + quote(configPath) + " ]; then $SUDO cp " + quote(configPath) + " \"$BACKUP\"; had_config=1; else had_config=0; fi\n")
 	b.WriteString("if [ -e " + quote(enabledPath) + " ]; then was_enabled=1; else was_enabled=0; fi\n")
-	b.WriteString("cat > /tmp/daystack-site-$$.conf <<'DAYSTACK_SITE_EOF'\n" + config + "\nDAYSTACK_SITE_EOF\n")
-	b.WriteString("$SUDO cp /tmp/daystack-site-$$.conf " + quote(configPath) + "\n")
-	b.WriteString("rm -f /tmp/daystack-site-$$.conf\n")
-	b.WriteString("if $SUDO nginx -t >/tmp/daystack-nginx-test 2>&1; then\n")
+	b.WriteString("cat > /tmp/decora-site-$$.conf <<'DECORA_SITE_EOF'\n" + config + "\nDECORA_SITE_EOF\n")
+	b.WriteString("$SUDO cp /tmp/decora-site-$$.conf " + quote(configPath) + "\n")
+	b.WriteString("rm -f /tmp/decora-site-$$.conf\n")
+	b.WriteString("if $SUDO nginx -t >/tmp/decora-nginx-test 2>&1; then\n")
 	b.WriteString("  if [ \"$was_enabled\" = \"1\" ]; then $SUDO systemctl reload nginx 2>/dev/null || $SUDO service nginx reload 2>/dev/null || true; fi\n")
-	b.WriteString("  cat /tmp/daystack-nginx-test\n")
-	b.WriteString("  rm -f /tmp/daystack-nginx-test \"$BACKUP\"\n")
+	b.WriteString("  cat /tmp/decora-nginx-test\n")
+	b.WriteString("  rm -f /tmp/decora-nginx-test \"$BACKUP\"\n")
 	b.WriteString("  echo " + quote("Site "+in.Domain+" updated.") + "\n")
 	b.WriteString("else\n")
-	b.WriteString("  cat /tmp/daystack-nginx-test\n")
-	b.WriteString("  rm -f /tmp/daystack-nginx-test\n")
+	b.WriteString("  cat /tmp/decora-nginx-test\n")
+	b.WriteString("  rm -f /tmp/decora-nginx-test\n")
 	b.WriteString("  if [ \"$had_config\" = \"1\" ]; then $SUDO cp \"$BACKUP\" " + quote(configPath) + "; else $SUDO rm -f " + quote(configPath) + "; fi\n")
 	b.WriteString("  rm -f \"$BACKUP\"\n")
 	b.WriteString("  echo 'The configuration test failed, so the site was not changed.' >&2\n")
@@ -1050,11 +1050,11 @@ func (s *Service) DeleteWebServerSite(ctx context.Context, serverID, name string
 
 	script := sudoPreamble +
 		"$SUDO rm -f " + quote("/etc/nginx/sites-enabled/"+name) + " " + quote("/etc/nginx/sites-available/"+name) + "\n" +
-		"if $SUDO nginx -t >/tmp/daystack-nginx-test 2>&1; then\n" +
+		"if $SUDO nginx -t >/tmp/decora-nginx-test 2>&1; then\n" +
 		"  $SUDO systemctl reload nginx 2>/dev/null || $SUDO service nginx reload 2>/dev/null || true\n" +
 		"fi\n" +
-		"cat /tmp/daystack-nginx-test 2>/dev/null\n" +
-		"rm -f /tmp/daystack-nginx-test\n" +
+		"cat /tmp/decora-nginx-test 2>/dev/null\n" +
+		"rm -f /tmp/decora-nginx-test\n" +
 		"echo " + quote("Site "+name+" removed.")
 
 	out, code, err := s.run(ctx, serverID, script)

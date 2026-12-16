@@ -3,7 +3,7 @@ import type { SettingsMap } from "./lib/types";
 type Dict = Record<string, string>;
 
 const en: Dict = {
-  "app.name": "Daystack",
+  "app.name": "Decora",
   "app.tagline": "Your day, one stack",
   "service.finance": "Finance",
   "nav.home": "Home",
@@ -375,7 +375,7 @@ const en: Dict = {
   "settings.about": "About",
   "settings.version": "Version",
   "settings.dataNote":
-    "Finance data lives in a SQLite file on your computer by default. If you connect Google Sheets in Settings → Connection, a Daystack Finance spreadsheet is mirrored in your Google Drive.",
+    "Finance data lives in a SQLite file on your computer by default. If you connect Google Sheets in Settings → Connection, a Decora Finance spreadsheet is mirrored in your Google Drive.",
 };
 
 export type I18n = {

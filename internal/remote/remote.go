@@ -15,7 +15,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 
-	"daystack/internal/servers"
+	"decora/internal/servers"
 )
 
 // KeyProvider resolves private keys stored by the SSH keys manager.

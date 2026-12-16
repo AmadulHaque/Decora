@@ -7,14 +7,14 @@ import (
 )
 
 const (
-	KeychainService    = "daystack.finance.google"
+	KeychainService    = "decora.finance.google"
 	SecretClientSecret = "client_secret"
 	SecretRefreshToken = "refresh_token"
 
 	DriveFileScope = "https://www.googleapis.com/auth/drive.file"
 
 	SchemaVersion      = "1"
-	SpreadsheetTitle   = "Daystack Finance"
+	SpreadsheetTitle   = "Decora Finance"
 	SpreadsheetTabMeta = "_meta"
 
 	DefaultAuthURL       = "https://accounts.google.com/o/oauth2/v2/auth"

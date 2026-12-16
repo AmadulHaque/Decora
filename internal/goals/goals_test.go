@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"daystack/internal/accounts"
-	"daystack/internal/goals"
-	"daystack/internal/store"
+	"decora/internal/accounts"
+	"decora/internal/goals"
+	"decora/internal/store"
 )
 
 func setup(t *testing.T) (*store.Store, *goals.Service, string) {

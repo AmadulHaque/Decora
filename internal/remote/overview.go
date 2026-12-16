@@ -105,7 +105,7 @@ func (s *Service) Overview(ctx context.Context, serverID string) (Overview, erro
 	return out, nil
 }
 
-// LocalOverview inspects the machine daystack is running on.
+// LocalOverview inspects the machine Decora is running on.
 func (s *Service) LocalOverview() (Overview, error) {
 	cmd := func(script string) string {
 		out, _ := localShell(script)

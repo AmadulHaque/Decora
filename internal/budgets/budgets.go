@@ -8,8 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"daystack/internal/apperr"
-	"daystack/internal/ledger"
+	"decora/internal/apperr"
+	"decora/internal/ledger"
 )
 
 type Budget struct {

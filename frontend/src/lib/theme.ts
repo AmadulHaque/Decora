@@ -1,7 +1,7 @@
 export type ThemeMode = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
 
-const STORAGE_KEY = "daystack.theme";
+const STORAGE_KEY = "decora.theme";
 
 /** Reads the cached theme mode written by the inline boot script + Settings. */
 export function readCachedTheme(): ThemeMode {

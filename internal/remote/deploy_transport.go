@@ -65,7 +65,7 @@ func (s *Service) WriteDeployFile(ctx context.Context, serverID, remotePath stri
 // RemoveDeployDir removes a temporary deployment directory on the remote host.
 func (s *Service) RemoveDeployDir(ctx context.Context, serverID, remoteDir string) error {
 	remoteDir = strings.TrimSpace(remoteDir)
-	if !strings.HasPrefix(remoteDir, "/tmp/daystack-deploy-") || strings.Contains(remoteDir, "..") {
+	if !strings.HasPrefix(remoteDir, "/tmp/decora-deploy-") || strings.Contains(remoteDir, "..") {
 		return fmt.Errorf("invalid deploy temp directory")
 	}
 	sc, cleanup, err := s.sftpClient(ctx, serverID)
@@ -80,7 +80,7 @@ func (s *Service) RemoveDeployDir(ctx context.Context, serverID, remoteDir strin
 // with a server-side timeout and returns combined output and exit code.
 func (s *Service) RunDeployScript(ctx context.Context, serverID, remoteScript string) (string, int, error) {
 	remoteScript = strings.TrimSpace(remoteScript)
-	if !strings.HasPrefix(remoteScript, "/tmp/daystack-deploy-") || strings.Contains(remoteScript, "..") {
+	if !strings.HasPrefix(remoteScript, "/tmp/decora-deploy-") || strings.Contains(remoteScript, "..") {
 		return "", -1, fmt.Errorf("invalid deploy script path")
 	}
 	command := "if command -v timeout >/dev/null 2>&1; then timeout 300 bash " + quote(remoteScript) +

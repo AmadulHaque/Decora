@@ -6,11 +6,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"daystack/internal/accounts"
-	"daystack/internal/apperr"
-	"daystack/internal/ledger"
-	"daystack/internal/loans"
-	"daystack/internal/store"
+	"decora/internal/accounts"
+	"decora/internal/apperr"
+	"decora/internal/ledger"
+	"decora/internal/loans"
+	"decora/internal/store"
 )
 
 func setup(t *testing.T) (*store.Store, *loans.Service, *ledger.Service, string) {

@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"daystack/internal/databases"
-	"daystack/internal/store"
+	"decora/internal/databases"
+	"decora/internal/store"
 )
 
 func newService(t *testing.T) (*databases.Service, func()) {
