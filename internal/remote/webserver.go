@@ -10,16 +10,26 @@ import (
 )
 
 type WebServerInfo struct {
-	Name        string `json:"name"`
-	Label       string `json:"label"`
-	Version     string `json:"version"`
-	Active      bool   `json:"active"`
-	BootEnabled bool   `json:"bootEnabled"`
-	BootState   string `json:"bootState"`
-	ConfigDir   string `json:"configDir"`
-	LogAccess   string `json:"logAccess"`
-	LogError    string `json:"logError"`
-	Description string `json:"description"`
+	Name          string `json:"name"`
+	Label         string `json:"label"`
+	Version       string `json:"version"`
+	Active        bool   `json:"active"`
+	BootEnabled   bool   `json:"bootEnabled"`
+	BootState     string `json:"bootState"`
+	ConfigDir     string `json:"configDir"`
+	LogAccess     string `json:"logAccess"`
+	LogError      string `json:"logError"`
+	Description   string `json:"description"`
+	Package       string `json:"package,omitempty"`
+	PackageStatus string `json:"packageStatus,omitempty"`
+	PackageDetail string `json:"packageDetail,omitempty"`
+}
+
+type WebServerPrerequisite struct {
+	Key    string `json:"key"`
+	Label  string `json:"label"`
+	Status string `json:"status"`
+	Detail string `json:"detail"`
 }
 
 type WebServerCertificate struct {
@@ -55,12 +65,13 @@ type ListeningPort struct {
 }
 
 type WebServerStatus struct {
-	Installed   []WebServerInfo `json:"installed"`
-	Sites       []WebServerSite `json:"sites"`
-	Ports       []ListeningPort `json:"ports"`
-	Available   []WebServerInfo `json:"available"`
-	ConfigFiles []string        `json:"configFiles"`
-	ServerIP    string          `json:"serverIp"`
+	Installed     []WebServerInfo         `json:"installed"`
+	Sites         []WebServerSite         `json:"sites"`
+	Ports         []ListeningPort         `json:"ports"`
+	Available     []WebServerInfo         `json:"available"`
+	ConfigFiles   []string                `json:"configFiles"`
+	ServerIP      string                  `json:"serverIp"`
+	Prerequisites []WebServerPrerequisite `json:"prerequisites"`
 }
 
 type WebServerActionResult struct {
@@ -81,6 +92,42 @@ const sudoMaybePreamble = `if [ "$(id -u)" = "0" ]; then SUDO=""; elif command -
 
 const webServerStatusScript = `
 printf 'IP\t%s\n' "$(hostname -I 2>/dev/null | awk '{print $1}')"
+if [ "$(id -u)" = "0" ]; then
+  printf 'PREREQ\tsudo\tok\tRunning as root\n'
+elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+  printf 'PREREQ\tsudo\tok\tPasswordless sudo is available\n'
+else
+  printf 'PREREQ\tsudo\tmissing\tRoot or passwordless sudo is required to install and manage web servers.\n'
+fi
+PKG_MANAGER=""
+for pm in apt-get dnf yum apk; do
+  if command -v "$pm" >/dev/null 2>&1; then PKG_MANAGER="$pm"; break; fi
+done
+if [ -n "$PKG_MANAGER" ]; then
+  printf 'PREREQ\tpackage_manager\tok\tUsing %s\n' "$PKG_MANAGER"
+else
+  printf 'PREREQ\tpackage_manager\tmissing\tNo supported package manager (apt-get, dnf, yum, apk) was found.\n'
+fi
+if command -v systemctl >/dev/null 2>&1; then
+  printf 'PREREQ\tservice_manager\tok\tUsing systemd (systemctl)\n'
+elif command -v service >/dev/null 2>&1; then
+  printf 'PREREQ\tservice_manager\twarning\tsystemd not found; falling back to SysV service commands.\n'
+else
+  printf 'PREREQ\tservice_manager\tmissing\tNo systemctl or service command was found.\n'
+fi
+PHP_FPM=""
+if command -v php-fpm >/dev/null 2>&1; then
+  PHP_FPM=1
+else
+  for p in /usr/sbin/php-fpm* /usr/sbin/php*fpm; do
+    if [ -x "$p" ]; then PHP_FPM=1; break; fi
+  done
+fi
+if [ -n "$PHP_FPM" ]; then
+  printf 'PREREQ\tphp_fpm\tok\tPHP-FPM is ready for PHP sites\n'
+else
+  printf 'PREREQ\tphp_fpm\tmissing\tPHP-FPM is required before adding PHP sites.\n'
+fi
 for name in nginx apache2 httpd caddy openlitespeed lighttpd; do
   if command -v "$name" >/dev/null 2>&1 || systemctl cat "$name.service" >/dev/null 2>&1; then
     ver=""
@@ -94,6 +141,25 @@ for name in nginx apache2 httpd caddy openlitespeed lighttpd; do
     active=$(systemctl is-active "$name" 2>/dev/null)
     enabled=$(systemctl is-enabled "$name" 2>/dev/null)
     printf 'SRV\t%s\t%s\t%s\t%s\n' "$name" "$ver" "$active" "$enabled"
+  fi
+done
+for name in apache2 caddy openlitespeed lighttpd nginx; do
+  if command -v "$name" >/dev/null 2>&1 || systemctl cat "$name.service" >/dev/null 2>&1; then continue; fi
+  pkg="$name"
+  if [ "$name" = "apache2" ]; then
+    case "$PKG_MANAGER" in dnf|yum|apk) pkg="httpd" ;; esac
+  fi
+  if [ "$PKG_MANAGER" = "apt-get" ]; then
+    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2; exit}')"
+    if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
+      printf 'PKG\t%s\tavailable\t%s %s is available from configured apt sources.\n' "$name" "$pkg" "$cand"
+    else
+      printf 'PKG\t%s\tmissing\t%s is not in configured apt sources. Add the vendor repository, then refresh package lists.\n' "$name" "$pkg"
+    fi
+  elif [ -n "$PKG_MANAGER" ]; then
+    printf 'PKG\t%s\tunknown\tPackage %s will be resolved by %s during install.\n' "$name" "$pkg" "$PKG_MANAGER"
+  else
+    printf 'PKG\t%s\tmissing\tCannot check package %s without a supported package manager.\n' "$name" "$pkg"
   fi
 done
 if command -v nginx >/dev/null 2>&1; then
@@ -223,12 +289,18 @@ type siteDraft struct {
 
 func parseWebServerStatus(out string) WebServerStatus {
 	status := WebServerStatus{
-		Installed:   []WebServerInfo{},
-		Sites:       []WebServerSite{},
-		Ports:       []ListeningPort{},
-		Available:   []WebServerInfo{},
-		ConfigFiles: []string{},
+		Installed:     []WebServerInfo{},
+		Sites:         []WebServerSite{},
+		Ports:         []ListeningPort{},
+		Available:     []WebServerInfo{},
+		ConfigFiles:   []string{},
+		Prerequisites: []WebServerPrerequisite{},
 	}
+	type packageCheck struct {
+		status string
+		detail string
+	}
+	pkgChecks := map[string]packageCheck{}
 	certs := map[string]WebServerCertificate{}
 	installedNames := map[string]bool{}
 	drafts := []siteDraft{}
@@ -247,6 +319,28 @@ func parseWebServerStatus(out string) WebServerStatus {
 		switch {
 		case strings.HasPrefix(line, "IP\t"):
 			status.ServerIP = strings.TrimSpace(strings.TrimPrefix(line, "IP\t"))
+		case strings.HasPrefix(line, "PREREQ\t"):
+			fields := strings.Split(line, "\t")
+			if len(fields) >= 3 {
+				detail := ""
+				if len(fields) > 3 {
+					detail = strings.TrimSpace(strings.Join(fields[3:], "\t"))
+				}
+				status.Prerequisites = append(status.Prerequisites, WebServerPrerequisite{
+					Key:    strings.TrimSpace(fields[1]),
+					Label:  prerequisiteLabel(strings.TrimSpace(fields[1])),
+					Status: strings.TrimSpace(fields[2]),
+					Detail: detail,
+				})
+			}
+		case strings.HasPrefix(line, "PKG\t"):
+			fields := strings.Split(line, "\t")
+			if len(fields) >= 4 {
+				pkgChecks[strings.TrimSpace(fields[1])] = packageCheck{
+					status: strings.TrimSpace(fields[2]),
+					detail: strings.TrimSpace(fields[3]),
+				}
+			}
 		case strings.HasPrefix(line, "SRV\t"):
 			fields := strings.Split(line, "\t")
 			if len(fields) >= 5 {
@@ -285,7 +379,39 @@ func parseWebServerStatus(out string) WebServerStatus {
 	}
 	status.Ports = parseListeningPorts(portLines)
 	status.Available = availableWebServers(installedNames)
+	for i := range status.Available {
+		name := status.Available[i].Name
+		if check, ok := pkgChecks[name]; ok {
+			status.Available[i].PackageStatus = check.status
+			status.Available[i].PackageDetail = check.detail
+		} else {
+			status.Available[i].PackageStatus = "unknown"
+			status.Available[i].PackageDetail = "Package availability is checked during install."
+		}
+	}
 	return status
+}
+
+func prerequisiteLabel(key string) string {
+	switch key {
+	case "sudo":
+		return "Privileged access"
+	case "package_manager":
+		return "Package manager"
+	case "service_manager":
+		return "Service manager"
+	case "php_fpm":
+		return "PHP-FPM"
+	default:
+		return key
+	}
+}
+
+func webPackageFor(name string) string {
+	if pkg, ok := webServicePackages[name]; ok {
+		return pkg
+	}
+	return name
 }
 
 func buildWebServerInfo(name, rawVersion, active, enabled string) WebServerInfo {
@@ -555,6 +681,7 @@ func availableWebServers(installed map[string]bool) []WebServerInfo {
 			ConfigDir:   configDir,
 			LogAccess:   logAccess,
 			LogError:    logError,
+			Package:     webPackageFor(spec.name),
 		})
 	}
 	return out
@@ -588,21 +715,66 @@ func webConfigTestCommand(name string) string {
 	}
 }
 
+var webBinaryPaths = map[string][]string{
+	"nginx":         {"/usr/sbin/nginx", "/usr/local/sbin/nginx"},
+	"apache2":       {"/usr/sbin/apache2", "/usr/sbin/httpd"},
+	"httpd":         {"/usr/sbin/httpd", "/usr/sbin/apache2"},
+	"caddy":         {"/usr/bin/caddy", "/usr/local/bin/caddy"},
+	"openlitespeed": {"/usr/local/lsws/bin/openlitespeed"},
+	"lighttpd":      {"/usr/sbin/lighttpd", "/usr/local/sbin/lighttpd"},
+}
+
+func webNotInstalledCondition(name string) string {
+	cond := fmt.Sprintf("! command -v %s >/dev/null 2>&1 && ! systemctl cat %s >/dev/null 2>&1", quote(name), quote(name+".service"))
+	for _, path := range webBinaryPaths[name] {
+		cond += " && [ ! -x " + quote(path) + " ]"
+	}
+	return cond
+}
+
+func webActionPreamble(name string, requireInstalled bool) string {
+	script := sudoPreamble +
+		`if [ "$(id -u)" != "0" ] && [ -z "$SUDO" ]; then echo 'Root or passwordless sudo is required to manage web servers on this server.' >&2; exit 1; fi` + "\n"
+	if requireInstalled {
+		script += "if " + webNotInstalledCondition(name) + "; then echo " + quote(labelFor(name)+" is not installed on this server. Install it first.") + " >&2; exit 1; fi\n"
+	}
+	return script
+}
+
+func webInstallHint(name string) string {
+	switch name {
+	case "caddy":
+		return "Caddy needs the official Caddy package repository on Debian/Ubuntu. Add the repository, refresh package lists, then try again."
+	case "openlitespeed":
+		return "OpenLiteSpeed needs the LiteSpeed package repository configured for this distribution. Add the repository, refresh package lists, then try again."
+	default:
+		return "Check the package sources and network connection, then try again."
+	}
+}
+
 func installWebServerScript(name string) string {
 	pkg := webServicePackages[name]
 	rpmPkg := pkg
 	if name == "apache2" {
 		rpmPkg = "httpd"
 	}
+	label := labelFor(name)
+	failure := "Could not install " + label + ". " + webInstallHint(name)
 	return `if command -v apt-get >/dev/null 2>&1; then
-$SUDO env DEBIAN_FRONTEND=noninteractive apt-get -y install ` + quote(pkg) + `
-elif command -v dnf >/dev/null 2>&1; then $SUDO dnf -y install ` + quote(rpmPkg) + `
-elif command -v yum >/dev/null 2>&1; then $SUDO yum -y install ` + quote(rpmPkg) + `
-elif command -v apk >/dev/null 2>&1; then $SUDO apk add ` + quote(pkg) + `
+$SUDO env DEBIAN_FRONTEND=noninteractive apt-get -y install ` + quote(pkg) + ` || { echo ` + quote(failure) + ` >&2; exit 1; }
+elif command -v dnf >/dev/null 2>&1; then $SUDO dnf -y install ` + quote(rpmPkg) + ` || { echo ` + quote(failure) + ` >&2; exit 1; }
+elif command -v yum >/dev/null 2>&1; then $SUDO yum -y install ` + quote(rpmPkg) + ` || { echo ` + quote(failure) + ` >&2; exit 1; }
+elif command -v apk >/dev/null 2>&1; then $SUDO apk add ` + quote(pkg) + ` || { echo ` + quote(failure) + ` >&2; exit 1; }
 else echo "No supported package manager found." >&2; exit 1
 fi
-if command -v systemctl >/dev/null 2>&1; then $SUDO systemctl enable --now ` + quote(name) + ` 2>/dev/null || true; fi
-echo ` + quote(labelFor(name)+" installed.") + `
+if ` + webNotInstalledCondition(name) + `; then echo ` + quote(label+" package installed, but no command or service was found.") + ` >&2; exit 1; fi
+if command -v systemctl >/dev/null 2>&1; then
+  $SUDO systemctl enable ` + quote(name) + ` >/dev/null 2>&1 || true
+  $SUDO systemctl start ` + quote(name) + ` >/dev/null 2>&1 || true
+elif command -v service >/dev/null 2>&1; then
+  $SUDO service ` + quote(name) + ` start >/dev/null 2>&1 || true
+fi
+echo ` + quote(label+" installed.") + `
 `
 }
 
@@ -612,13 +784,18 @@ func uninstallWebServerScript(name string) string {
 	if name == "apache2" {
 		rpmPkg = "httpd"
 	}
-	return `if command -v apt-get >/dev/null 2>&1; then
-$SUDO env DEBIAN_FRONTEND=noninteractive apt-get -y purge ` + quote(pkg) + `
-elif command -v dnf >/dev/null 2>&1; then $SUDO dnf -y remove ` + quote(rpmPkg) + `
-elif command -v yum >/dev/null 2>&1; then $SUDO yum -y remove ` + quote(rpmPkg) + `
-elif command -v apk >/dev/null 2>&1; then $SUDO apk del ` + quote(pkg) + `
+	label := labelFor(name)
+	failure := "Could not uninstall " + label + ". Check the package manager output, then try again."
+	return `$SUDO systemctl stop ` + quote(name) + ` >/dev/null 2>&1 || $SUDO service ` + quote(name) + ` stop >/dev/null 2>&1 || true
+$SUDO systemctl disable ` + quote(name) + ` >/dev/null 2>&1 || true
+if command -v apt-get >/dev/null 2>&1; then
+$SUDO env DEBIAN_FRONTEND=noninteractive apt-get -y purge ` + quote(pkg) + ` || { echo ` + quote(failure) + ` >&2; exit 1; }
+elif command -v dnf >/dev/null 2>&1; then $SUDO dnf -y remove ` + quote(rpmPkg) + ` || { echo ` + quote(failure) + ` >&2; exit 1; }
+elif command -v yum >/dev/null 2>&1; then $SUDO yum -y remove ` + quote(rpmPkg) + ` || { echo ` + quote(failure) + ` >&2; exit 1; }
+elif command -v apk >/dev/null 2>&1; then $SUDO apk del ` + quote(pkg) + ` || { echo ` + quote(failure) + ` >&2; exit 1; }
 else echo "No supported package manager found." >&2; exit 1
 fi
+echo ` + quote(label+" removed.") + `
 `
 }
 
@@ -637,7 +814,7 @@ func RunWebServerActionScript(action, name string) (string, string, error) {
 	switch action {
 	case "reload", "restart", "start", "stop":
 		past := map[string]string{"reload": "Reloaded", "restart": "Restarted", "start": "Started", "stop": "Stopped"}[action]
-		script := sudoPreamble + fmt.Sprintf(
+		script := webActionPreamble(name, true) + fmt.Sprintf(
 			"if $SUDO systemctl %s %s 2>/dev/null; then :; else $SUDO service %s %s; fi\necho %s",
 			action, quote(name), quote(name), action, quote(past+" "+name),
 		)
@@ -647,18 +824,18 @@ func RunWebServerActionScript(action, name string) (string, string, error) {
 		if action == "disable" {
 			past = "Disabled"
 		}
-		script := sudoPreamble + fmt.Sprintf("$SUDO systemctl %s %s\necho %s", action, quote(name), quote(past+" "+name))
+		script := webActionPreamble(name, true) + fmt.Sprintf("$SUDO systemctl %s %s\necho %s", action, quote(name), quote(past+" "+name))
 		return script, past + " " + name, nil
 	case "test":
 		command := webConfigTestCommand(name)
 		if command == "" {
 			return "", "", fmt.Errorf("configuration test is not supported for %q", name)
 		}
-		return sudoPreamble + command, "Configuration tested", nil
+		return webActionPreamble(name, true) + command, "Configuration tested", nil
 	case "install":
-		return sudoPreamble + installWebServerScript(name), labelFor(name) + " installed", nil
+		return webActionPreamble(name, false) + installWebServerScript(name), labelFor(name) + " installed", nil
 	case "uninstall":
-		return sudoPreamble + uninstallWebServerScript(name), labelFor(name) + " removed", nil
+		return webActionPreamble(name, true) + uninstallWebServerScript(name), labelFor(name) + " removed", nil
 	default:
 		return "", "", fmt.Errorf("unknown action %q", action)
 	}

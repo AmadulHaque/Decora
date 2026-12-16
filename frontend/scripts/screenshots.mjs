@@ -1727,77 +1727,159 @@ function mockBackend({ theme, brandName }) {
       noteFolders = noteFolders.filter((folder) => !ids.has(folder.id));
     },
 
-    WebServerStatus: async () => ({
-      installed: [
-        {
-          name: "nginx",
-          label: "Nginx",
-          version: "v1.24.0 (Ubuntu)",
-          active: true,
-          bootEnabled: true,
-          bootState: "enabled",
-          configDir: "/etc/nginx",
-          logAccess: "/var/log/nginx/access.log",
-          logError: "/var/log/nginx/error.log",
-          description: "High-performance web server and reverse proxy",
-        },
-      ],
-      sites: [
-        {
-          name: "default",
-          domains: [],
-          kind: "static",
-          default: true,
-          enabled: true,
-          folder: "/var/www/html",
-          configPath: "/etc/nginx/sites-available/default",
-          lines: "1-78",
-          proxyTarget: "",
-          https: false,
-          logAccess: "/var/log/nginx/access.log",
-          logError: "/var/log/nginx/error.log",
-          sharedLogs: true,
-          serverIp: "103.42.5.212",
-        },
-        {
-          name: "rongomonch",
-          domains: ["www.rongomonch.com", "rongomonch.com"],
-          kind: "proxy",
-          default: false,
-          enabled: true,
-          folder: "/var/www/rongomonch/current/public",
-          configPath: "/etc/nginx/sites-available/rongomonch",
-          lines: "6-62, 65-77",
-          proxyTarget: "http://127.0.0.1:8010",
-          https: true,
-          certificate: {
-            path: "/etc/nginx/ssl/rongomonch.pem",
-            subject:
-              'C=US, O="CloudFlare, Inc.", OU=CloudFlare Origin SSL Certificate Authority, L=San Francisco, ST=California',
-            expires: "Dec 1 23:59:59 2041 GMT",
-            days: 5468,
+    WebServerStatus: async () => {
+      const sudoMissing = Boolean(window.__webSudoMissing);
+      const phpMissing = Boolean(window.__webPhpMissing);
+      return {
+        installed: [
+          {
+            name: "nginx",
+            label: "Nginx",
+            version: "v1.24.0 (Ubuntu)",
+            active: true,
+            bootEnabled: true,
+            bootState: "enabled",
+            configDir: "/etc/nginx",
+            logAccess: "/var/log/nginx/access.log",
+            logError: "/var/log/nginx/error.log",
+            description: "High-performance web server and reverse proxy",
           },
-          logAccess: "/var/log/nginx/access.log",
-          logError: "/var/log/nginx/error.log",
-          sharedLogs: true,
-          serverIp: "103.42.5.212",
-        },
-      ],
-      ports: [
-        { proto: "tcp", local: "0.0.0.0:443", process: "", raw: 'LISTEN 0      511          0.0.0.0:443      0.0.0.0:*    users:(("nginx",pid=904,fd=10),("nginx",pid=903,fd=10),("nginx",pid=902,fd=10),("nginx",pid=901,fd=10),("nginx",pid=899,fd=10))' },
-        { proto: "tcp", local: "0.0.0.0:80", process: "", raw: 'LISTEN 0      511          0.0.0.0:80       0.0.0.0:*    users:(("nginx",pid=904,fd=7),("nginx",pid=903,fd=7),("nginx",pid=902,fd=7),("nginx",pid=901,fd=7),("nginx",pid=899,fd=7))' },
-        { proto: "tcp", local: "[::]:443", process: "", raw: 'LISTEN 0      511             [::]:443         [::]:*    users:(("nginx",pid=904,fd=9),("nginx",pid=903,fd=9),("nginx",pid=902,fd=9),("nginx",pid=901,fd=9),("nginx",pid=899,fd=9))' },
-        { proto: "tcp", local: "[::]:80", process: "", raw: 'LISTEN 0      511             [::]:80          [::]:*    users:(("nginx",pid=904,fd=8),("nginx",pid=903,fd=8),("nginx",pid=902,fd=8),("nginx",pid=901,fd=8),("nginx",pid=899,fd=8))' },
-      ],
-      available: [
-        { name: "apache2", label: "Apache HTTP Server", version: "", active: false, bootEnabled: false, bootState: "", configDir: "/etc/apache2", logAccess: "/var/log/apache2/access.log", logError: "/var/log/apache2/error.log", description: "The classic, module-rich web server" },
-        { name: "caddy", label: "Caddy", version: "", active: false, bootEnabled: false, bootState: "", configDir: "/etc/caddy", logAccess: "", logError: "", description: "Modern web server with automatic HTTPS" },
-        { name: "openlitespeed", label: "OpenLiteSpeed", version: "", active: false, bootEnabled: false, bootState: "", configDir: "/usr/local/lsws/conf", logAccess: "", logError: "", description: "Event-driven server with built-in caching and web admin" },
-        { name: "lighttpd", label: "Lighttpd", version: "", active: false, bootEnabled: false, bootState: "", configDir: "/etc/lighttpd", logAccess: "", logError: "", description: "Lightweight server for low-resource machines" },
-      ],
-      configFiles: ["/etc/nginx/nginx.conf", "/etc/nginx/sites-available/default", "/etc/nginx/sites-available/rongomonch"],
-      serverIp: "103.42.5.212",
-    }),
+        ],
+        sites: [
+          {
+            name: "default",
+            domains: [],
+            kind: "static",
+            default: true,
+            enabled: true,
+            folder: "/var/www/html",
+            configPath: "/etc/nginx/sites-available/default",
+            lines: "1-78",
+            proxyTarget: "",
+            https: false,
+            logAccess: "/var/log/nginx/access.log",
+            logError: "/var/log/nginx/error.log",
+            sharedLogs: true,
+            serverIp: "103.42.5.212",
+          },
+          {
+            name: "rongomonch",
+            domains: ["www.rongomonch.com", "rongomonch.com"],
+            kind: "proxy",
+            default: false,
+            enabled: true,
+            folder: "/var/www/rongomonch/current/public",
+            configPath: "/etc/nginx/sites-available/rongomonch",
+            lines: "6-62, 65-77",
+            proxyTarget: "http://127.0.0.1:8010",
+            https: true,
+            certificate: {
+              path: "/etc/nginx/ssl/rongomonch.pem",
+              subject:
+                'C=US, O="CloudFlare, Inc.", OU=CloudFlare Origin SSL Certificate Authority, L=San Francisco, ST=California',
+              expires: "Dec 1 23:59:59 2041 GMT",
+              days: 5468,
+            },
+            logAccess: "/var/log/nginx/access.log",
+            logError: "/var/log/nginx/error.log",
+            sharedLogs: true,
+            serverIp: "103.42.5.212",
+          },
+        ],
+        ports: [
+          { proto: "tcp", local: "0.0.0.0:443", process: "nginx", raw: 'LISTEN 0      511          0.0.0.0:443      0.0.0.0:*    users:(("nginx",pid=904,fd=10),("nginx",pid=903,fd=10))' },
+          { proto: "tcp", local: "0.0.0.0:80", process: "nginx", raw: 'LISTEN 0      511          0.0.0.0:80       0.0.0.0:*    users:(("nginx",pid=904,fd=7),("nginx",pid=903,fd=7))' },
+          { proto: "tcp", local: "[::]:443", process: "nginx", raw: 'LISTEN 0      511             [::]:443         [::]:*    users:(("nginx",pid=904,fd=9),("nginx",pid=903,fd=9))' },
+          { proto: "tcp", local: "[::]:80", process: "nginx", raw: 'LISTEN 0      511             [::]:80          [::]:*    users:(("nginx",pid=904,fd=8),("nginx",pid=903,fd=8))' },
+        ],
+        available: [
+          {
+            name: "apache2",
+            label: "Apache HTTP Server",
+            version: "",
+            active: false,
+            bootEnabled: false,
+            bootState: "",
+            configDir: "/etc/apache2",
+            logAccess: "/var/log/apache2/access.log",
+            logError: "/var/log/apache2/error.log",
+            description: "The classic, module-rich web server",
+            package: "apache2",
+            packageStatus: "available",
+            packageDetail: "apache2 2.4.58-1ubuntu8.4 is available from configured apt sources.",
+          },
+          {
+            name: "caddy",
+            label: "Caddy",
+            version: "",
+            active: false,
+            bootEnabled: false,
+            bootState: "",
+            configDir: "/etc/caddy",
+            logAccess: "",
+            logError: "",
+            description: "Modern web server with automatic HTTPS",
+            package: "caddy",
+            packageStatus: "missing",
+            packageDetail:
+              "caddy is not in configured apt sources. Add the official Caddy repository, then refresh package lists.",
+          },
+          {
+            name: "openlitespeed",
+            label: "OpenLiteSpeed",
+            version: "",
+            active: false,
+            bootEnabled: false,
+            bootState: "",
+            configDir: "/usr/local/lsws/conf",
+            logAccess: "",
+            logError: "",
+            description: "Event-driven server with built-in caching and web admin",
+            package: "openlitespeed",
+            packageStatus: "missing",
+            packageDetail:
+              "openlitespeed is not in configured apt sources. Add the LiteSpeed repository, then refresh package lists.",
+          },
+          {
+            name: "lighttpd",
+            label: "Lighttpd",
+            version: "",
+            active: false,
+            bootEnabled: false,
+            bootState: "",
+            configDir: "/etc/lighttpd",
+            logAccess: "/var/log/lighttpd/access.log",
+            logError: "/var/log/lighttpd/error.log",
+            description: "Lightweight server for low-resource machines",
+            package: "lighttpd",
+            packageStatus: "available",
+            packageDetail: "lighttpd 1.4.73-1ubuntu3 is available from configured apt sources.",
+          },
+        ],
+        configFiles: ["/etc/nginx/nginx.conf", "/etc/nginx/sites-available/default", "/etc/nginx/sites-available/rongomonch"],
+        serverIp: "103.42.5.212",
+        prerequisites: [
+          {
+            key: "sudo",
+            label: "Privileged access",
+            status: sudoMissing ? "missing" : "ok",
+            detail: sudoMissing
+              ? "Root or passwordless sudo is required to install and manage web servers."
+              : "Running as root",
+          },
+          { key: "package_manager", label: "Package manager", status: "ok", detail: "Using apt-get" },
+          { key: "service_manager", label: "Service manager", status: "ok", detail: "Using systemd (systemctl)" },
+          {
+            key: "php_fpm",
+            label: "PHP-FPM",
+            status: phpMissing ? "missing" : "ok",
+            detail: phpMissing
+              ? "PHP-FPM is required before adding PHP sites."
+              : "PHP-FPM is ready for PHP sites",
+          },
+        ],
+      };
+    },
     WebServerAction: async (serverId, action, name) => ({ output: `${action} ${name}`, message: `${name}: ${action} ok`, exitCode: 0 }),
     WebServerLogs: async () =>
       "2026/12/12 09:14:02 [error] 904#904: *182 upstream timed out (110: Connection timed out) while reading response header\n2026/12/12 09:15:44 [warn] 904#904: *183 an upstream response is buffered to a temporary file",
@@ -2810,12 +2892,86 @@ async function run(theme) {
   ]) {
     await serverNav.getByRole("button", { name: label, exact: true }).click();
     await page.waitForTimeout(300);
+    if (label === "Web server") {
+      await clearToasts();
+      await page.locator(".content-scroll").evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      await page.waitForTimeout(150);
+    }
     await shot(page, `server-${slug}-${theme}`);
     if (label === "Web server") {
-      await page.locator(".ws-available-grid").scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
+      if ((await page.locator(".wsp-prereq-chip").count()) < 4) {
+        throw new Error("Web server prerequisite strip did not render all checks");
+      }
+      const caddyCard = page.locator(".wsp-available-card").filter({ hasText: "Caddy" });
+      await caddyCard.waitFor();
+      if (!(await caddyCard.getByRole("button", { name: "Install", exact: true }).isDisabled())) {
+        throw new Error("Caddy install should be disabled when its package prerequisite is missing");
+      }
+      if (!(await caddyCard.locator(".ws-chip").filter({ hasText: "Prerequisite missing" }).count())) {
+        throw new Error("Caddy card did not show the missing prerequisite chip");
+      }
+      const apacheCard = page.locator(".wsp-available-card").filter({ hasText: "Apache HTTP Server" });
+      if (await apacheCard.getByRole("button", { name: "Install", exact: true }).isDisabled()) {
+        throw new Error("Apache install should be enabled when its package is available");
+      }
+      await page.locator(".wsp-available-grid").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(250);
       await shot(page, `server-web-available-${theme}`);
-      await page.getByRole("button", { name: "Add site" }).click();
+      await page.locator(".ws-site-list").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(250);
+      await shot(page, `server-web-sites-${theme}`);
+
+      await page.evaluate(() => {
+        window.__webSudoMissing = true;
+      });
+      await page.locator(".wsp-refresh").click();
+      await page.waitForTimeout(400);
+      if ((await page.locator(".wsp-alert.danger").count()) !== 1) {
+        throw new Error("missing prerequisite alert did not render");
+      }
+      if (!(await page.locator(".wsp-server-card").getByRole("button", { name: "Stop", exact: true }).isDisabled())) {
+        throw new Error("Stop should be disabled when privileged access is missing");
+      }
+      if (!(await apacheCard.getByRole("button", { name: "Install", exact: true }).isDisabled())) {
+        throw new Error("Install should be disabled when privileged access is missing");
+      }
+      await page.locator(".content-scroll").evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      await page.locator(".wsp-hero").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await shot(page, `server-web-prereq-missing-${theme}`);
+      await page.locator(".wsp-available-grid").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await shot(page, `server-web-prereq-missing-available-${theme}`);
+      await page.evaluate(() => {
+        window.__webSudoMissing = false;
+        window.__webPhpMissing = true;
+      });
+      await page.locator(".wsp-refresh").click();
+      await page.waitForTimeout(400);
+      await page.locator(".content-scroll").evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      await page.getByRole("button", { name: "Add site", exact: true }).click();
+      await page.waitForSelector('[role="dialog"]');
+      const phpOption = page.locator(".ws-kind-option").filter({ hasText: "PHP" });
+      if (!(await phpOption.isDisabled())) {
+        throw new Error("PHP site option should be disabled when PHP-FPM is missing");
+      }
+      await page.getByRole("button", { name: /Show the configuration/ }).click();
+      await page.waitForTimeout(200);
+      await shot(page, `server-web-add-site-php-missing-${theme}`);
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.waitForTimeout(200);
+      await page.evaluate(() => {
+        window.__webPhpMissing = false;
+      });
+      await page.locator(".wsp-refresh").click();
+      await page.waitForTimeout(350);
+      await page.getByRole("button", { name: "Add site", exact: true }).click();
       await page.waitForSelector('[role="dialog"]');
       await page.getByRole("button", { name: /Show the configuration/ }).click();
       await page.waitForTimeout(200);
