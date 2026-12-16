@@ -85,6 +85,15 @@ import type {
   WebServerActionResult,
   WebServerAddSiteInput,
   WebServerStatus,
+  DeployStatus,
+  DeployZipScan,
+  DeployZipInput,
+  DeployResult,
+  DeployTemplateInput,
+  DeployTemplateResult,
+  DeployKeyResult,
+  GitHubStatus,
+  GitHubTestResult,
 } from "./types";
 
 import { noteSaved } from "./saved";
@@ -171,6 +180,11 @@ const WRITE_METHODS = new Set([
   "InstallSshKeyBulk",
   "SaveSshKeySource",
   "BackupNow",
+  "DeployZip",
+  "DeployRollback",
+  "ConnectGitHub",
+  "DisconnectGitHub",
+  "AddGitHubDeployKey",
 ]);
 
 async function call<T>(method: string, ...args: unknown[]): Promise<T> {
@@ -544,6 +558,26 @@ export const api = {
     call<void>("MoveNoteFolder", id, parentId),
   deleteNoteFolder: (id: string, mode: "move" | "delete") =>
     call<void>("DeleteNoteFolder", id, mode),
+
+  deployStatus: (serverId: string) => call<DeployStatus>("DeployStatus", serverId),
+  pickDeployZip: () => call<DeployZipScan>("PickDeployZip"),
+  scanDeployZip: (path: string) => call<DeployZipScan>("ScanDeployZip", path),
+  deployZip: (serverId: string, input: DeployZipInput) =>
+    call<DeployResult>("DeployZip", serverId, input),
+  deployRollback: (serverId: string, targetPath: string, rootFolder: string, release: string) =>
+    call<DeployResult>("DeployRollback", serverId, targetPath, rootFolder, release),
+  deployTemplate: (input: DeployTemplateInput) =>
+    call<DeployTemplateResult>("DeployTemplate", input),
+  generateDeployKey: (repository: string, title: string) =>
+    call<DeployKeyResult>("GenerateDeployKey", repository, title),
+  saveDeployKey: (privateKey: string, repository: string) =>
+    call<string>("SaveDeployKey", privateKey, repository),
+  connectGitHub: (token: string) => call<GitHubStatus>("ConnectGitHub", token),
+  disconnectGitHub: () => call<void>("DisconnectGitHub"),
+  addGitHubDeployKey: (repository: string, publicKey: string, title: string) =>
+    call<void>("AddGitHubDeployKey", repository, publicKey, title),
+  testGitHubConnection: (repository: string, publicKey: string) =>
+    call<GitHubTestResult>("TestGitHubConnection", repository, publicKey),
 
   setOpenTabCount: (count: number) => call<void>("SetOpenTabCount", count),
   logClientError: (message: string, stack = "") =>
