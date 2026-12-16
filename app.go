@@ -16,24 +16,24 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
-	"daystack/internal/accounts"
-	"daystack/internal/bills"
-	"daystack/internal/budgets"
-	"daystack/internal/categories"
-	"daystack/internal/databases"
-	"daystack/internal/dbstudio"
-	"daystack/internal/deploy"
-	"daystack/internal/finsync"
-	"daystack/internal/goals"
-	"daystack/internal/ledger"
-	"daystack/internal/loans"
-	"daystack/internal/notes"
-	"daystack/internal/remote"
-	"daystack/internal/servers"
-	"daystack/internal/settings"
-	"daystack/internal/sshkeys"
-	"daystack/internal/store"
-	"daystack/internal/tasks"
+	"decora/internal/accounts"
+	"decora/internal/bills"
+	"decora/internal/budgets"
+	"decora/internal/categories"
+	"decora/internal/databases"
+	"decora/internal/dbstudio"
+	"decora/internal/deploy"
+	"decora/internal/finsync"
+	"decora/internal/goals"
+	"decora/internal/ledger"
+	"decora/internal/loans"
+	"decora/internal/notes"
+	"decora/internal/remote"
+	"decora/internal/servers"
+	"decora/internal/settings"
+	"decora/internal/sshkeys"
+	"decora/internal/store"
+	"decora/internal/tasks"
 )
 
 type App struct {
@@ -138,7 +138,7 @@ func (a *App) ensureDefaults(ctx context.Context) error {
 		"language":             "en",
 		"numerals":             "latin",
 		"theme":                "system",
-		"brand_name":           "Daystack",
+		"brand_name":           "Decora",
 		"brand_icon":           "",
 		"confirm_quit":         "true",
 		"lock_timeout":         "15",
@@ -146,7 +146,7 @@ func (a *App) ensureDefaults(ctx context.Context) error {
 		"backup_keep":          "30",
 		"sync_enabled":         "false",
 		"finance_storage":      "local",
-		"google_sheet_name":    "Daystack Finance",
+		"google_sheet_name":    "Decora Finance",
 		"enabled_services":     `["finance"]`,
 		"services_initialized": "true",
 		"onboarding_done":      "true",
@@ -1387,7 +1387,7 @@ func (a *App) BackupNow() (BackupInfo, error) {
 		return BackupInfo{}, fmt.Errorf("create backup folder: %w", err)
 	}
 	now := time.Now()
-	name := "Daystack-" + now.Format("20060102-150405") + fmt.Sprintf("-%03d", now.Nanosecond()/1e6) + ".db"
+	name := "Decora-" + now.Format("20060102-150405") + fmt.Sprintf("-%03d", now.Nanosecond()/1e6) + ".db"
 	dest := filepath.Join(dir, name)
 	if _, err := a.store.DB.Exec(`VACUUM INTO ?`, dest); err != nil {
 		return BackupInfo{}, fmt.Errorf("backup database: %w", err)
@@ -1539,7 +1539,7 @@ func (a *App) SaveDeployKey(privateKey, repository string) (string, error) {
 	if strings.TrimSpace(privateKey) == "" {
 		return "", fmt.Errorf("there is no private key to save")
 	}
-	filename := "daystack-deploy-key.pem"
+	filename := "decora-deploy-key.pem"
 	if repo := strings.TrimSpace(repository); repo != "" {
 		filename = strings.ReplaceAll(repo, "/", "-") + "-deploy-key.pem"
 	}

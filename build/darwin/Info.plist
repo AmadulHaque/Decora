@@ -8,6 +8,7 @@
         <key>CFBundleExecutable</key>
         <string>{{.OutputFilename}}</string>
         <key>CFBundleIdentifier</key>
+        <!-- Kept as com.amadulhaque.daystack to preserve macOS app identity across the Decora rename. -->
         <string>com.amadulhaque.daystack</string>
         <key>CFBundleVersion</key>
         <string>{{.Info.ProductVersion}}</string>

@@ -12,8 +12,8 @@ import (
 
 	"github.com/zalando/go-keyring"
 
-	"daystack/internal/servers"
-	"daystack/internal/store"
+	"decora/internal/servers"
+	"decora/internal/store"
 )
 
 type fakeSecrets struct {
@@ -196,15 +196,15 @@ func TestAgentAuthAndValidation(t *testing.T) {
 }
 
 func TestKeychainMigrationIntegration(t *testing.T) {
-	if os.Getenv("DAYSTACK_KEYCHAIN_TEST") != "1" {
-		t.Skip("set DAYSTACK_KEYCHAIN_TEST=1 to exercise the real OS keychain")
+	if os.Getenv("DECORA_KEYCHAIN_TEST") != "1" {
+		t.Skip("set DECORA_KEYCHAIN_TEST=1 to exercise the real OS keychain")
 	}
 	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_ = keyring.Delete("daystack.servers", "server:keychain-integration:password")
+		_ = keyring.Delete("decora.servers", "server:keychain-integration:password")
 		_ = st.Close()
 	})
 	svc := servers.New(st.DB)
@@ -237,7 +237,7 @@ func TestKeychainMigrationIntegration(t *testing.T) {
 	if err := svc.Delete(ctx, "keychain-integration"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := keyring.Get("daystack.servers", "server:keychain-integration:password"); !errors.Is(err, keyring.ErrNotFound) {
+	if _, err := keyring.Get("decora.servers", "server:keychain-integration:password"); !errors.Is(err, keyring.ErrNotFound) {
 		t.Fatalf("keychain entry after delete: %v", err)
 	}
 }

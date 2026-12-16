@@ -1213,7 +1213,7 @@ function KeyDetailDialog(props: {
           title="Reveal private key?"
           message={
             <p>
-              Anyone looking at your screen or clipboard can read this key. Daystack hides it
+              Anyone looking at your screen or clipboard can read this key. Decora hides it
               again after 30 seconds.
             </p>
           }
@@ -1394,7 +1394,7 @@ function DeleteKeyDialog(props: {
       }
     >
       <p>
-        <strong>{key.name}</strong> will be removed from Daystack and from your OS keychain. This
+        <strong>{key.name}</strong> will be removed from Decora and from your OS keychain. This
         cannot be undone.
       </p>
       {serverNames.length > 0 ? (
@@ -1412,7 +1412,7 @@ function DeleteKeyDialog(props: {
             checked={removeRemote}
             onChange={(event) => setRemoveRemote(event.target.checked)}
           />
-          Also remove this key from authorized_keys on the servers where Daystack installed it
+          Also remove this key from authorized_keys on the servers where Decora installed it
         </label>
       )}
       {failures.length > 0 && (

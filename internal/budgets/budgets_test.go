@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"daystack/internal/accounts"
-	"daystack/internal/budgets"
-	"daystack/internal/ledger"
-	"daystack/internal/store"
+	"decora/internal/accounts"
+	"decora/internal/budgets"
+	"decora/internal/ledger"
+	"decora/internal/store"
 )
 
 func TestBudgetProgress(t *testing.T) {

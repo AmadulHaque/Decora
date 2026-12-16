@@ -15,9 +15,9 @@ import (
 	"github.com/zalando/go-keyring"
 	"golang.org/x/crypto/ssh"
 
-	"daystack/internal/apperr"
-	"daystack/internal/sshkeys"
-	"daystack/internal/store"
+	"decora/internal/apperr"
+	"decora/internal/sshkeys"
+	"decora/internal/store"
 )
 
 type fakeSecrets map[string]string
@@ -147,7 +147,7 @@ func TestCreateListRevealDelete(t *testing.T) {
 	if err := svc.Delete(ctx, key.ID); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
-	if _, ok := secrets[secretKey("daystack.sshkeys", "key:"+key.ID)]; ok {
+	if _, ok := secrets[secretKey("decora.sshkeys", "key:"+key.ID)]; ok {
 		t.Error("secure entry was not deleted")
 	}
 	if list, _ := svc.List(ctx); len(list) != 0 {

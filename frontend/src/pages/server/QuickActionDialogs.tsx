@@ -573,7 +573,7 @@ function OpenFilesDialog(props: {
         value: String(preset),
         label: `${preset.toLocaleString("en-US")} per process${preset === props.details.openFiles ? " (current)" : ""}`,
       }))}
-      note="Writes /etc/security/limits.d/99-daystack.conf and raises fs.file-max. New SSH sessions pick up the limit."
+      note="Writes a limits drop-in under /etc/security/limits.d/ and raises fs.file-max. New SSH sessions pick up the limit."
       busy={busy}
       error={error}
       output={output}
@@ -638,7 +638,7 @@ function LogSizeDialog(props: {
         { value: "1G", label: "1 GB" },
         { value: "2G", label: "2 GB" },
       ]}
-      note="Writes /etc/systemd/journald.conf.d/99-daystack.conf and restarts systemd-journald."
+      note="Writes a journald drop-in under /etc/systemd/journald.conf.d/ and restarts systemd-journald."
       busy={busy}
       error={error}
       output={output}

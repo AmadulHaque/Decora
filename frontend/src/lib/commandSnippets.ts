@@ -319,7 +319,7 @@ export const DEFAULT_SNIPPETS: CommandSnippet[] = [
   },
 ];
 
-const STORAGE_KEY = "daystack.terminal.snippets.v1";
+const STORAGE_KEY = "decora.terminal.snippets.v1";
 
 export function loadCustomSnippets(): CommandSnippet[] {
   try {

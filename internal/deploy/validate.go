@@ -201,7 +201,7 @@ func deployBasePath(targetPath, rootFolder string) string {
 
 func lockPathFor(targetPath, rootFolder string) string {
 	sum := sha1.Sum([]byte(deployBasePath(targetPath, rootFolder)))
-	return "/tmp/daystack-deploy-" + hex.EncodeToString(sum[:6]) + ".lock"
+	return "/tmp/decora-deploy-" + hex.EncodeToString(sum[:6]) + ".lock"
 }
 
 func validReleaseID(release string) bool {

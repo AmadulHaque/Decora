@@ -13,7 +13,7 @@ const OUT_ROOT = resolve(ROOT, "..", "docs", "screenshots");
 const PHASE = process.argv[2] || "phase1";
 const ONLY = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7);
 const ONLY_SHOTS = (process.env.ONLY_SHOTS || "").split(",").filter(Boolean);
-const BRAND_NAME = process.env.BRAND_NAME || "Daystack";
+const BRAND_NAME = process.env.BRAND_NAME || "Decora";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
 const OUT = join(OUT_ROOT, PHASE);
 const PORT = 4173;
@@ -67,7 +67,7 @@ function mockBackend({ theme, brandName }) {
     enabled_services: JSON.stringify(["finance", "servers", "databases", "notes"]),
     services_initialized: "true",
     finance_storage: "local",
-    google_sheet_name: "Daystack Finance",
+    google_sheet_name: "Decora Finance",
   };
 
   let financeStatus = {
@@ -76,7 +76,7 @@ function mockBackend({ theme, brandName }) {
     connected: false,
     secretStored: false,
     clientId: "",
-    sheetName: "Daystack Finance",
+    sheetName: "Decora Finance",
     sheetId: "",
     sheetUrl: "",
     email: "",
@@ -313,7 +313,7 @@ function mockBackend({ theme, brandName }) {
     name: input.name || "New key",
     type: input.type || "ed25519",
     fingerprint: "SHA256:9aB8cD1eF4gH7iJ0kL8fJ0m8m2vQ1kX9pQ3sT7uW2yZ5a",
-    publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAInewkey owner@daystack",
+    publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAInewkey owner@decora",
     comment: input.comment || "",
     hasPrivate: extra?.hasPrivate !== false,
     passphraseProtected: Boolean(input.passphrase),
@@ -323,8 +323,8 @@ function mockBackend({ theme, brandName }) {
   });
 
   let databases = [
-    { id: "db-1", name: "Prod PostgreSQL", engine: "postgresql", host: "127.0.0.1", port: 5432, username: "app", databaseName: "daystack", serverId: "srv-1", sortOrder: 1, hasSecret: true, createdAt: now, updatedAt: now },
-    { id: "db-2", name: "Local SQLite", engine: "sqlite", host: "", port: 0, username: "", databaseName: "", filePath: "~/Projects/daystack/data.db", sortOrder: 2, hasSecret: false, createdAt: now, updatedAt: now },
+    { id: "db-1", name: "Prod PostgreSQL", engine: "postgresql", host: "127.0.0.1", port: 5432, username: "app", databaseName: "decora", serverId: "srv-1", sortOrder: 1, hasSecret: true, createdAt: now, updatedAt: now },
+    { id: "db-2", name: "Local SQLite", engine: "sqlite", host: "", port: 0, username: "", databaseName: "", filePath: "~/Projects/decora/data.db", sortOrder: 2, hasSecret: false, createdAt: now, updatedAt: now },
     { id: "db-3", name: "MariaDB", engine: "mysql", host: "10.0.0.24", port: 3306, username: "root", databaseName: "analytics", serverId: "srv-2", sortOrder: 3, hasSecret: true, createdAt: now, updatedAt: now },
   ];
 
@@ -355,7 +355,7 @@ function mockBackend({ theme, brandName }) {
   };
 
   const noteContent = {
-    "note-1": "# Runbook — production\n\n## Deploy\n1. Pull the latest build\n2. Restart the service\n3. Check health\n\n```bash\nsystemctl restart daystack\ncurl -s localhost:8080/health\n```\n\n> Keep a backup before every migration.\n",
+    "note-1": "# Runbook — production\n\n## Deploy\n1. Pull the latest build\n2. Restart the service\n3. Check health\n\n```bash\nsystemctl restart decora\ncurl -s localhost:8080/health\n```\n\n> Keep a backup before every migration.\n",
     "note-2": "# December budget notes\n\n- Groceries under ৳8,000\n- Rent paid on the 2nd\n- Move ৳5,000 to savings\n",
     "note-3": "# Reading list\n\n- **Designing Data-Intensive Applications** — chapter 5\n- The Art of Doing Science and Engineering\n",
     "note-4": "# Deploy checklist\n\n- [ ] Pull the latest build\n- [ ] Run the test suite\n- [ ] Verify /health\n",
@@ -1353,7 +1353,7 @@ function mockBackend({ theme, brandName }) {
     PickSshKeyFolder: async () => "/Users/owner/.ssh",
     ReadLocalSshKey: async () =>
       "-----BEGIN OPENSSH PRIVATE KEY-----\nlocal@laptop\n-----END OPENSSH PRIVATE KEY-----",
-    ExportSshPublicKey: async () => "/tmp/daystack-key.pub",
+    ExportSshPublicKey: async () => "/tmp/decora-key.pub",
     ServerOverview: async () => overview,
     ServerProbe: async () => ({
       hostname: "prod-01",
@@ -1365,7 +1365,7 @@ function mockBackend({ theme, brandName }) {
     ServerSection: async (id, section) => {
       const outputs = {
         docker: "NAMES        IMAGE                 STATUS         PORTS\nweb-1        ghcr.io/acme/web:2    Up 3 days      0.0.0.0:443->443/tcp\ndb-1         postgres:16           Up 3 days      5432/tcp\n\nREPOSITORY           TAG       SIZE\nghcr.io/acme/web     2         184MB\npostgres             16        432MB",
-        web: "● nginx.service - A high performance web server\n   Active: active (running) since Mon 2026-12-08\n\n--- server_name / listen ---\nlisten 443 ssl;\nserver_name daystack.app;\nlisten 80;\nserver_name daystack.app;",
+        web: "● nginx.service - A high performance web server\n   Active: active (running) since Mon 2026-12-08\n\n--- server_name / listen ---\nlisten 443 ssl;\nserver_name decora.app;\nlisten 80;\nserver_name decora.app;",
         databases: "postgresql     active\nmysql          inactive\nmariadb        inactive\nredis-server   active\n\npsql (PostgreSQL) 16.4",
         runtimes: "node       v22.11.0\nnpm        10.9.0\ngo         go1.27.4\npython3    Python 3.12.3\nphp        not installed\nruby       not installed\njava       not installed\ndocker     Docker version 27.3.1",
         cron: "--- user crontab ---\n0 3 * * * /usr/local/bin/backup.sh\n\n--- system timers ---\nNEXT  LEFT  UNIT\nTue   3h    certbot.timer",
@@ -1558,9 +1558,9 @@ function mockBackend({ theme, brandName }) {
       const base = `${String(input.targetPath).replace(/\/+$/, "")}/${input.rootFolder}`;
       const repoDir = input.mode === "managed" ? `${base}/repo` : base;
       const workflow = `name: Deploy ${label} to server\n\non:\n  push:\n    branches:\n      - ${branch}\n  workflow_dispatch:\n\nconcurrency:\n  group: deploy-${input.rootFolder}\n  cancel-in-progress: false\n\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    env:\n      DEPLOY_STACK: ${input.stack}\n      DEPLOY_MODE: ${input.mode}\n    steps:\n      - name: Pull latest code and run deploy.sh on server\n        uses: appleboy/ssh-action@v1.0.3\n        with:\n          host: \${{ secrets.DEPLOY_HOST }}\n          username: \${{ secrets.DEPLOY_USER }}\n          key: \${{ secrets.DEPLOY_SSH_KEY }}\n          script_stop: true\n          script: |\n            set -euo pipefail\n            cd '${repoDir}'\n            git fetch --prune origin '${branch}'\n            git checkout -B '${branch}' 'origin/${branch}'\n            bash deploy.sh\n`;
-      const script = `#!/usr/bin/env bash\nset -u\nif [ "\${DAYSTACK_TIMEOUT_GUARD:-}" != "1" ] && command -v timeout >/dev/null 2>&1; then\n  export DAYSTACK_TIMEOUT_GUARD=1\n  exec timeout 300 bash "$0" "$@"\nfi\nexport APP_ENV=production\nexport NODE_ENV=production\nexport RAILS_ENV=production\nexport DEPLOY_ENV=production\n\n# ${label} · ${input.mode} deploy · generated by Daystack\nAPP_NAME='${input.rootFolder}'\nBASE='${base}'\nHEALTH_CHECK_URL='${input.healthCheckUrl || ""}'\nKEEP_RELEASES=${input.keepReleases || 5}\n\n# Before deploy script\n${input.beforeScript || "echo 'Starting deploy...'"}\n\n# ${input.mode === "managed" ? "Managed release: releases/<time> + shared/storage + atomic current symlink" : "Direct deploy into the target folder"}\n${input.mode === "managed" ? "RELEASE_ID=\"$(date -u +%Y%m%d-%H%M%S)-$$\"\nRELEASE_DIR=\"$BASE/releases/$RELEASE_ID\"\nmkdir -p \"$BASE/releases\" \"$BASE/shared/storage\"\ncp -a \"$(pwd)/.\" \"$RELEASE_DIR/\"\nln -s \"$BASE/shared/storage\" \"$RELEASE_DIR/storage\"" : "cd \"$BASE\""}\n\n# After deploy script\n${input.afterScript || "echo 'Deploy finished.'"}\n\nif [ -n "$HEALTH_CHECK_URL" ]; then\n  curl -fsS --max-time 10 --retry 5 --retry-delay 2 "$HEALTH_CHECK_URL" >/dev/null\nfi\n`;
+      const script = `#!/usr/bin/env bash\nset -u\nif [ "\${DAYSTACK_TIMEOUT_GUARD:-}" != "1" ] && command -v timeout >/dev/null 2>&1; then\n  export DAYSTACK_TIMEOUT_GUARD=1\n  exec timeout 300 bash "$0" "$@"\nfi\nexport APP_ENV=production\nexport NODE_ENV=production\nexport RAILS_ENV=production\nexport DEPLOY_ENV=production\n\n# ${label} · ${input.mode} deploy · generated by Decora\nAPP_NAME='${input.rootFolder}'\nBASE='${base}'\nHEALTH_CHECK_URL='${input.healthCheckUrl || ""}'\nKEEP_RELEASES=${input.keepReleases || 5}\n\n# Before deploy script\n${input.beforeScript || "echo 'Starting deploy...'"}\n\n# ${input.mode === "managed" ? "Managed release: releases/<time> + shared/storage + atomic current symlink" : "Direct deploy into the target folder"}\n${input.mode === "managed" ? "RELEASE_ID=\"$(date -u +%Y%m%d-%H%M%S)-$$\"\nRELEASE_DIR=\"$BASE/releases/$RELEASE_ID\"\nmkdir -p \"$BASE/releases\" \"$BASE/shared/storage\"\ncp -a \"$(pwd)/.\" \"$RELEASE_DIR/\"\nln -s \"$BASE/shared/storage\" \"$RELEASE_DIR/storage\"" : "cd \"$BASE\""}\n\n# After deploy script\n${input.afterScript || "echo 'Deploy finished.'"}\n\nif [ -n "$HEALTH_CHECK_URL" ]; then\n  curl -fsS --max-time 10 --retry 5 --retry-delay 2 "$HEALTH_CHECK_URL" >/dev/null\nfi\n`;
       return {
-        workflowPath: ".github/workflows/daystack-deploy.yml",
+        workflowPath: ".github/workflows/decora-deploy.yml",
         workflow,
         scriptPath: "deploy.sh",
         script,
@@ -1568,10 +1568,10 @@ function mockBackend({ theme, brandName }) {
     },
     GenerateDeployKey: async (repository, title) => ({
       repository,
-      title: title || "Daystack deploy key",
-      publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDaystackDemoDeployKeyExampleOnly",
-      privateKey: "-----BEGIN OPENSSH PRIVATE KEY-----\nDaystackDemoPrivateKeyExampleOnly\n-----END OPENSSH PRIVATE KEY-----\n",
-      fingerprint: "SHA256:daystackDemoDeployKeyFingerprint",
+      title: title || "Decora deploy key",
+      publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDecoraDemoDeployKeyExampleOnly",
+      privateKey: "-----BEGIN OPENSSH PRIVATE KEY-----\nDecoraDemoPrivateKeyExampleOnly\n-----END OPENSSH PRIVATE KEY-----\n",
+      fingerprint: "SHA256:decoraDemoDeployKeyFingerprint",
     }),
     SaveDeployKey: async () => "/Users/amadulhaque/Downloads/owner-repo-deploy-key.pem",
     ConnectGitHub: async () => {
@@ -1741,8 +1741,8 @@ function mockBackend({ theme, brandName }) {
     DeleteDatabase: async (id) => {
       databases = databases.filter((database) => database.id !== id);
     },
-    DatabaseConnect: async () => ({ engine: "postgresql", database: "daystack", schema: "public", databases: ["daystack", "postgres"], schemas: ["public", "audit"], tables }),
-    GetDatabaseInfo: async () => ({ engine: "postgresql", database: "daystack", schema: "public", databases: ["daystack", "postgres"], schemas: ["public", "audit"], tables }),
+    DatabaseConnect: async () => ({ engine: "postgresql", database: "decora", schema: "public", databases: ["decora", "postgres"], schemas: ["public", "audit"], tables }),
+    GetDatabaseInfo: async () => ({ engine: "postgresql", database: "decora", schema: "public", databases: ["decora", "postgres"], schemas: ["public", "audit"], tables }),
     GetDatabaseSchemas: async (id, db) => (db === "postgres" ? ["public"] : ["public", "audit"]),
     GetDatabaseTables: async (id, db, schema) => tables.filter((t) => t.schema === schema),
     GetDatabaseTableData: async () => ({
@@ -2136,7 +2136,7 @@ function mockBackend({ theme, brandName }) {
     DatabaseConsole: async (serverId, engine, database, statement) => ({ output: `${engine} ${database}: ${statement}\n(1 row)`, message: "Query executed", exitCode: 0 }),
     DatabaseLogs: async () => "2026-12-12 09:14:02.104 UTC [904] LOG:  database system is ready to accept connections\n2026-12-12 09:16:44.553 UTC [1042] ERROR:  relation \"users\" does not exist",
     DatabaseUserGrants: async (serverId, engine, user) => `Role name | Attributes | Member of\n----------+------------+-----------\n${user}   |            | {}`,
-    ReadSystemFile: async (serverId, path) => `# ${path}\n# managed by Daystack\nlisten_addresses = 'localhost'\nport = 5432\nmax_connections = 100\n`,
+    ReadSystemFile: async (serverId, path) => `# ${path}\n# managed by Decora\nlisten_addresses = 'localhost'\nport = 5432\nmax_connections = 100\n`,
     CreateSystemDatabase: async () => ({ output: "", message: "Database created", exitCode: 0 }),
     DeleteSystemDatabase: async (serverId, engine, name) => ({ output: "", message: `Database ${name} deleted`, exitCode: 0 }),
     CreateDatabaseUser: async () => ({ output: "", message: "User created", exitCode: 0 }),
@@ -2319,9 +2319,9 @@ function mockBackend({ theme, brandName }) {
       if (!clientId) throw new Error("enter the Google OAuth Client ID");
       if (!clientId.endsWith(".apps.googleusercontent.com")) throw new Error("the Google OAuth Client ID should end with .apps.googleusercontent.com");
       if (!clientSecret && !financeStatus.secretStored) throw new Error("enter the Google OAuth Client secret");
-      financeStatus = { ...financeStatus, configured: true, secretStored: true, clientId, sheetName: sheetName || "Daystack Finance" };
+      financeStatus = { ...financeStatus, configured: true, secretStored: true, clientId, sheetName: sheetName || "Decora Finance" };
       settings.google_client_id = clientId;
-      settings.google_sheet_name = sheetName || "Daystack Finance";
+      settings.google_sheet_name = sheetName || "Decora Finance";
       return { ...financeStatus };
     },
     FinanceConnect: async () => {
@@ -2372,9 +2372,9 @@ function mockBackend({ theme, brandName }) {
       { id: 2, at: new Date().toISOString(), level: "info", message: "Connected to Google Sheets and pushed local finance data." },
       { id: 1, at: new Date().toISOString(), level: "info", message: "Backed up the local database." },
     ],
-    BackupNow: async () => ({ name: "Daystack-2026-12-10-120000-000.db", path: "/Users/me/Library/Application Support/Daystack/data/backups/Daystack-2026-12-10-120000-000.db", size: 48210, modTime: new Date().toISOString() }),
-    ListBackups: async () => [{ name: "Daystack-2026-12-10-090000-000.db", path: "/Users/me/Library/Application Support/Daystack/data/backups/Daystack-2026-12-10-090000-000.db", size: 48210, modTime: now }],
-    DataFolder: async () => "/Users/me/Library/Application Support/Daystack/data",
+    BackupNow: async () => ({ name: "Decora-2026-12-10-120000-000.db", path: "/Users/me/Library/Application Support/Decora/data/backups/Decora-2026-12-10-120000-000.db", size: 48210, modTime: new Date().toISOString() }),
+    ListBackups: async () => [{ name: "Decora-2026-12-10-090000-000.db", path: "/Users/me/Library/Application Support/Decora/data/backups/Decora-2026-12-10-090000-000.db", size: 48210, modTime: now }],
+    DataFolder: async () => "/Users/me/Library/Application Support/Decora/data",
     RevealDataFolder: async () => {},
     SetOpenTabCount: async () => {},
     LogClientError: async () => {},
@@ -2406,7 +2406,7 @@ function mockBackend({ theme, brandName }) {
   window.__serverFileContents = serverFileContents;
   window.__serverFilesData = serverFilesData;
   try {
-    localStorage.setItem("daystack.theme", theme);
+    localStorage.setItem("decora.theme", theme);
   } catch {}
 }
 
@@ -2443,7 +2443,7 @@ async function run(theme) {
   await page.waitForSelector(".topbar", { timeout: 8000 });
   await page.waitForTimeout(300);
   const pageTitle = await page.title();
-  if (pageTitle !== "Daystack") {
+  if (pageTitle !== "Decora") {
     console.log(`[${theme}] unexpected page title: ${pageTitle}`);
   }
 
@@ -2942,7 +2942,7 @@ async function run(theme) {
   if (!initialContent.includes("Production is healthy")) {
     throw new Error(`editor did not load selected file: ${initialContent.slice(0, 80)}`);
   }
-  await editor.fill(`${initialContent}\n<!-- edited from the Daystack terminal -->\n`);
+  await editor.fill(`${initialContent}\n<!-- edited from the Decora terminal -->\n`);
   await shot(page, `server-terminal-editor-dirty-${theme}`);
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await page.waitForTimeout(400);
@@ -2950,7 +2950,7 @@ async function run(theme) {
   if (
     !savedFile ||
     savedFile.file !== "/var/www/html/index.html" ||
-    !savedFile.content.includes("edited from the Daystack terminal")
+    !savedFile.content.includes("edited from the Decora terminal")
   ) {
     throw new Error(`editor did not save back: ${JSON.stringify(savedFile).slice(0, 200)}`);
   }
@@ -3212,7 +3212,7 @@ async function run(theme) {
       await page.waitForTimeout(150);
       await page.locator(".dp-source-card").filter({ hasText: "GitHub repository" }).click();
       await page.waitForTimeout(150);
-      await page.getByLabel("GitHub repository").fill("AmadulHaque/daystack-site");
+      await page.getByLabel("GitHub repository").fill("AmadulHaque/decora-site");
       await page.locator(".dp-github-card").scrollIntoViewIfNeeded();
       await page.waitForTimeout(150);
       await page.locator(".dp-check input").check();
@@ -3232,7 +3232,7 @@ async function run(theme) {
       await page.waitForTimeout(200);
       await shot(page, `server-deploy-github-key-manual-${theme}`);
 
-      await page.getByLabel("GitHub personal access token").fill("ghp_daystack_demo_token");
+      await page.getByLabel("GitHub personal access token").fill("ghp_decora_demo_token");
       await page.getByRole("button", { name: "Connect GitHub", exact: true }).click();
       await page.waitForTimeout(350);
       const connectedText = await page.locator(".dp-github-connect").textContent();
@@ -3242,7 +3242,7 @@ async function run(theme) {
       await page.getByRole("button", { name: "Generate new key", exact: true }).click();
       await page.waitForTimeout(400);
       const autoAdded = await page.evaluate(() => window.__deployAddedKey);
-      if (!autoAdded || autoAdded.repository !== "AmadulHaque/daystack-site") {
+      if (!autoAdded || autoAdded.repository !== "AmadulHaque/decora-site") {
         throw new Error(`deploy key was not auto-added via API: ${JSON.stringify(autoAdded)}`);
       }
       await page.locator(".dp-deploykey").scrollIntoViewIfNeeded();

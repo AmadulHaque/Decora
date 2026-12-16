@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"daystack/internal/settings"
-	"daystack/internal/store"
+	"decora/internal/settings"
+	"decora/internal/store"
 )
 
 type memorySecrets struct {
@@ -139,7 +139,7 @@ func TestBuildZipDeployScriptSyntax(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		script := BuildZipDeployScript(input, "deploy123", "20260101-100000-ab12", "/tmp/daystack-deploy-deploy123", "/tmp/daystack-deploy-deploy123/archive.zip", "app")
+		script := BuildZipDeployScript(input, "deploy123", "20260101-100000-ab12", "/tmp/decora-deploy-deploy123", "/tmp/decora-deploy-deploy123/archive.zip", "app")
 		checkShellSyntax(t, "zip-"+mode+".sh", script)
 		for _, want := range []string{
 			"export APP_ENV=production",
@@ -201,7 +201,7 @@ func TestGenerateTemplatesForAllStacks(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s/%s: %v", spec.ID, mode, err)
 			}
-			if result.WorkflowPath != ".github/workflows/daystack-deploy.yml" || result.ScriptPath != "deploy.sh" {
+			if result.WorkflowPath != ".github/workflows/decora-deploy.yml" || result.ScriptPath != "deploy.sh" {
 				t.Fatalf("unexpected template paths: %+v", result)
 			}
 			checkShellSyntax(t, spec.ID+"-"+mode+".sh", result.Script)
@@ -266,7 +266,7 @@ func TestGitHubConnectionAndDeployKeyAPI(t *testing.T) {
 			}
 			keys := []map[string]string{}
 			if generatedPublicKey != "" {
-				keys = append(keys, map[string]string{"key": generatedPublicKey, "title": "Daystack deploy key"})
+				keys = append(keys, map[string]string{"key": generatedPublicKey, "title": "Decora deploy key"})
 			}
 			_ = json.NewEncoder(w).Encode(keys)
 			return

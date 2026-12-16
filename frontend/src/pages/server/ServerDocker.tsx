@@ -750,7 +750,7 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
                   <div>
                     <h3>Install an app in one click</h3>
                     <p>
-                      Ready-made apps run with Docker Compose in /opt/daystack-apps. They listen on
+                      Ready-made apps run with Docker Compose on this server. They listen on
                       127.0.0.1 only, so they open through your SSH connection, or on a domain with
                       HTTPS. Start, stop, update and remove them from here.
                     </p>

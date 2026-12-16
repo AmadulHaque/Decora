@@ -527,8 +527,8 @@ volumes:
 		Icon:        "database", Color: "#336791", Port: 5432,
 		compose: singleServiceCompose("postgres:16-alpine", 5432,
 			envList(
-				env("POSTGRES_DB", "daystack"),
-				env("POSTGRES_USER", "daystack"),
+				env("POSTGRES_DB", "decora"),
+				env("POSTGRES_USER", "decora"),
 				env("POSTGRES_PASSWORD", "{secret}"),
 			),
 			volList(vol("app_data", "/var/lib/postgresql/data")), "",
@@ -541,8 +541,8 @@ volumes:
 		compose: singleServiceCompose("mysql:8.4", 3306,
 			envList(
 				env("MYSQL_ROOT_PASSWORD", "{secret}"),
-				env("MYSQL_DATABASE", "daystack"),
-				env("MYSQL_USER", "daystack"),
+				env("MYSQL_DATABASE", "decora"),
+				env("MYSQL_USER", "decora"),
 				env("MYSQL_PASSWORD", "{secret}"),
 			),
 			volList(vol("app_data", "/var/lib/mysql")), "",
@@ -563,7 +563,7 @@ volumes:
 		Icon:        "database", Color: "#47a248", Port: 27017,
 		compose: singleServiceCompose("mongo:7", 27017,
 			envList(
-				env("MONGO_INITDB_ROOT_USERNAME", "daystack"),
+				env("MONGO_INITDB_ROOT_USERNAME", "decora"),
 				env("MONGO_INITDB_ROOT_PASSWORD", "{secret}"),
 			),
 			volList(vol("app_data", "/data/db")), "",

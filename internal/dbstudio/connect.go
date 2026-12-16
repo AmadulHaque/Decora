@@ -22,8 +22,8 @@ import (
 	"golang.org/x/crypto/ssh"
 	_ "modernc.org/sqlite"
 
-	"daystack/internal/databases"
-	"daystack/internal/remote"
+	"decora/internal/databases"
+	"decora/internal/remote"
 )
 
 type TableInfo struct {

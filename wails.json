@@ -1,7 +1,7 @@
 {
   "$schema": "https://wails.io/schemas/config.v2.json",
-  "name": "Daystack",
-  "outputfilename": "Daystack",
+  "name": "Decora",
+  "outputfilename": "Decora",
   "frontend:install": "npm install --include=dev",
   "frontend:build": "npm run build",
   "frontend:dev:watcher": "npm run dev",
@@ -10,8 +10,8 @@
     "name": "Amadul Haque"
   },
   "info": {
-    "companyName": "Daystack",
-    "productName": "Daystack",
+    "companyName": "Decora",
+    "productName": "Decora",
     "productVersion": "0.1.0",
     "copyright": "© 2026 Amadul Haque"
   }

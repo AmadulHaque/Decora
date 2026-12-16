@@ -13,8 +13,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"daystack/internal/remote"
-	"daystack/internal/settings"
+	"decora/internal/remote"
+	"decora/internal/settings"
 )
 
 type Service struct {
@@ -232,7 +232,7 @@ func (s *Service) DeployZip(ctx context.Context, serverID string, in DeployZipIn
 	if err := s.insertDeployment(ctx, d); err != nil {
 		return DeployResult{}, err
 	}
-	tmpDir := "/tmp/daystack-deploy-" + strings.ReplaceAll(deployID, "-", "")
+	tmpDir := "/tmp/decora-deploy-" + strings.ReplaceAll(deployID, "-", "")
 	archivePath := tmpDir + "/archive.zip"
 	defer func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -338,7 +338,7 @@ func (s *Service) DeployRollback(ctx context.Context, serverID, targetPath, root
 		WHERE server_id = ? AND target_path = ? AND root_folder = ?
 		ORDER BY created_at DESC LIMIT 1`, serverID, targetPath, rootFolder).Scan(&healthURL)
 	script := BuildRollbackScript(targetPath, rootFolder, release, healthURL)
-	tmpDir := "/tmp/daystack-deploy-rollback-" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	tmpDir := "/tmp/decora-deploy-rollback-" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	defer func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()

@@ -84,7 +84,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Daystack-macos-universal
+          name: Decora-macos-universal
           path: |
             release/*.dmg
             release/*.sha256

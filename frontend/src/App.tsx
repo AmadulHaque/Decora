@@ -73,7 +73,7 @@ export default function App() {
   const [notesSelectedId, setNotesSelectedId] = useState<string | undefined>();
 
   const i18n = useMemo(() => makeI18n(settings), [settings]);
-  const brandName = settings.brand_name || "Daystack";
+  const brandName = settings.brand_name || "Decora";
   const brandIcon = settings.brand_icon || undefined;
   const enabledServices = useMemo(
     () => parseEnabledServices(settings.enabled_services),

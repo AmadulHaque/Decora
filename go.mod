@@ -1,4 +1,4 @@
-module daystack
+module decora
 
 go 1.27.4
 

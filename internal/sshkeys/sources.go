@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"daystack/internal/apperr"
+	"decora/internal/apperr"
 )
 
 // KeySource is a remote SSH folder configured for one server user.

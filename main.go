@@ -14,7 +14,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/mac"
 
-	"daystack/internal/store"
+	"decora/internal/store"
 )
 
 //go:embed all:frontend/dist
@@ -35,7 +35,7 @@ func main() {
 	app := newApp(st)
 
 	err = wails.Run(&options.App{
-		Title:            "Daystack",
+		Title:            "Decora",
 		Width:            1280,
 		Height:           800,
 		MinWidth:         960,

@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"daystack/internal/store"
+	"decora/internal/store"
 )
 
 func TestOpenAppliesMigrationsAndSeedsCategories(t *testing.T) {

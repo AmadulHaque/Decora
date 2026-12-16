@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"daystack/internal/store"
-	"daystack/internal/tasks"
+	"decora/internal/store"
+	"decora/internal/tasks"
 )
 
 func TestTaskLifecycle(t *testing.T) {

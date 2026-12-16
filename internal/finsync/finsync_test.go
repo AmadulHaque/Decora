@@ -20,15 +20,15 @@ import (
 
 	"github.com/zalando/go-keyring"
 
-	"daystack/internal/accounts"
-	"daystack/internal/bills"
-	"daystack/internal/budgets"
-	"daystack/internal/categories"
-	"daystack/internal/goals"
-	"daystack/internal/ledger"
-	"daystack/internal/loans"
-	"daystack/internal/settings"
-	"daystack/internal/store"
+	"decora/internal/accounts"
+	"decora/internal/bills"
+	"decora/internal/budgets"
+	"decora/internal/categories"
+	"decora/internal/goals"
+	"decora/internal/ledger"
+	"decora/internal/loans"
+	"decora/internal/settings"
+	"decora/internal/store"
 )
 
 var fixedNow = time.Date(2026, 12, 13, 1, 12, 0, 0, time.UTC)
@@ -361,7 +361,7 @@ func setup(t *testing.T) *testEnv {
 
 func (e *testEnv) configure(t *testing.T) {
 	t.Helper()
-	if _, err := e.service.Configure(context.Background(), "client-id.apps.googleusercontent.com", "client-secret", "Daystack Finance"); err != nil {
+	if _, err := e.service.Configure(context.Background(), "client-id.apps.googleusercontent.com", "client-secret", "Decora Finance"); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
 }
@@ -377,7 +377,7 @@ func TestConfigureStoresSecretOnlyInKeychain(t *testing.T) {
 	if all[SettingClientID] != "client-id.apps.googleusercontent.com" {
 		t.Fatalf("client id = %q", all[SettingClientID])
 	}
-	if all[SettingSheetName] != "Daystack Finance" {
+	if all[SettingSheetName] != "Decora Finance" {
 		t.Fatalf("sheet name = %q", all[SettingSheetName])
 	}
 	for key, value := range all {
@@ -402,10 +402,10 @@ func TestConfigureStoresSecretOnlyInKeychain(t *testing.T) {
 	if err := env.secrets.Delete(KeychainService, SecretClientSecret); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.service.Configure(context.Background(), "client-id.apps.googleusercontent.com", "", "Daystack Finance"); err == nil {
+	if _, err := env.service.Configure(context.Background(), "client-id.apps.googleusercontent.com", "", "Decora Finance"); err == nil {
 		t.Fatal("expected missing secret error")
 	}
-	if _, err := env.service.Configure(context.Background(), "not-a-client-id", "secret", "Daystack Finance"); err == nil {
+	if _, err := env.service.Configure(context.Background(), "not-a-client-id", "secret", "Decora Finance"); err == nil {
 		t.Fatal("expected invalid client id error")
 	}
 }

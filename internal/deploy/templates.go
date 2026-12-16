@@ -151,7 +151,7 @@ func GenerateTemplate(in DeployTemplateInput) (DeployTemplateResult, error) {
 	}
 	spec, _ := stackSpec(in.Stack)
 	return DeployTemplateResult{
-		WorkflowPath: ".github/workflows/daystack-deploy.yml",
+		WorkflowPath: ".github/workflows/decora-deploy.yml",
 		Workflow:     buildWorkflowTemplate(in, spec),
 		ScriptPath:   "deploy.sh",
 		Script:       buildTemplateScript(in, spec),
@@ -202,8 +202,8 @@ func buildTemplateScript(in DeployTemplateInput, spec StackSpec) string {
 	stackBody := stackTemplateCommands[in.Stack]
 	var b strings.Builder
 	b.WriteString("#!/usr/bin/env bash\nset -u\n")
-	b.WriteString(`if [ "${DAYSTACK_TIMEOUT_GUARD:-}" != "1" ] && command -v timeout >/dev/null 2>&1; then
-  export DAYSTACK_TIMEOUT_GUARD=1
+	b.WriteString(`if [ "${DECORA_TIMEOUT_GUARD:-}" != "1" ] && command -v timeout >/dev/null 2>&1; then
+  export DECORA_TIMEOUT_GUARD=1
   exec timeout 300 bash "$0" "$@"
 fi
 `)
@@ -212,13 +212,13 @@ fi
 	b.WriteString("BASE=" + shQuote(deployBasePath(in.TargetPath, in.RootFolder)) + "\n")
 	b.WriteString("HEALTH_CHECK_URL=" + shQuote(in.HealthCheckURL) + "\n")
 	b.WriteString(fmt.Sprintf("KEEP_RELEASES=%d\n", in.KeepReleases))
-	b.WriteString("BEFORE_FILE=\"/tmp/daystack-deploy-before-$$.sh\"\n")
-	b.WriteString("AFTER_FILE=\"/tmp/daystack-deploy-after-$$.sh\"\n")
+	b.WriteString("BEFORE_FILE=\"/tmp/decora-deploy-before-$$.sh\"\n")
+	b.WriteString("AFTER_FILE=\"/tmp/decora-deploy-after-$$.sh\"\n")
 	b.WriteString(deployLockPreamble(lockPathFor(in.TargetPath, in.RootFolder)))
 	b.WriteString(`trap 'rm -f "$BEFORE_FILE" "$AFTER_FILE"; if [ -n "${LOCK_DIR:-}" ]; then rmdir "$LOCK_DIR" 2>/dev/null || true; fi' EXIT
 `)
-	beforeMarker := uniqueMarker(in.BeforeScript, "DAYSTACK_BEFORE_END")
-	afterMarker := uniqueMarker(in.AfterScript, "DAYSTACK_AFTER_END")
+	beforeMarker := uniqueMarker(in.BeforeScript, "DECORA_BEFORE_END")
+	afterMarker := uniqueMarker(in.AfterScript, "DECORA_AFTER_END")
 	b.WriteString("cat > \"$BEFORE_FILE\" <<'" + beforeMarker + "'\n")
 	b.WriteString(in.BeforeScript)
 	if !strings.HasSuffix(in.BeforeScript, "\n") {

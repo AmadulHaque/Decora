@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"daystack/internal/accounts"
-	"daystack/internal/categories"
-	"daystack/internal/ledger"
-	"daystack/internal/store"
+	"decora/internal/accounts"
+	"decora/internal/categories"
+	"decora/internal/ledger"
+	"decora/internal/store"
 )
 
 func setup(t *testing.T) (*store.Store, *categories.Service, *ledger.Service, string) {

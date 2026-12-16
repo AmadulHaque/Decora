@@ -36,7 +36,7 @@ export function reportError(error: unknown, source: ErrorSource): AppError {
   })();
 
   current = { message, detail, source, at: Date.now() };
-  console.error(`[Daystack] ${source} error:`, error);
+  console.error(`[Decora] ${source} error:`, error);
   emit();
 
   if (typeof window !== "undefined") {

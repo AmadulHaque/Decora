@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"daystack/internal/store"
+	"decora/internal/store"
 )
 
 func TestResolveDataDirMigratesLegacyData(t *testing.T) {

@@ -163,7 +163,7 @@ func (s *Service) SetStorage(ctx context.Context, mode string) (Status, error) {
 	}
 }
 
-// Connect runs OAuth, creates/reuses the Daystack sheet, backs up SQLite, pushes
+// Connect runs OAuth, creates/reuses the Decora sheet, backs up SQLite, pushes
 // all local finance rows, verifies counts, and only then flips to Google mode.
 func (s *Service) Connect(ctx context.Context) (Status, error) {
 	if !s.IsConfigured() {
@@ -250,7 +250,7 @@ func (s *Service) TestConnection(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if sheetID == "" {
-		return "", errors.New("no Daystack spreadsheet yet: click Connect to create it")
+		return "", errors.New("no Decora spreadsheet yet: click Connect to create it")
 	}
 	values, err := s.BatchGetValues(ctx, sheetID, []string{SpreadsheetTabMeta})
 	if err != nil {
@@ -478,7 +478,7 @@ func (s *Service) writeHeaders(ctx context.Context, sheetID, sheetName string) e
 		{"key", "value"},
 		{"schema_version", SchemaVersion},
 		{"spreadsheet", sheetName},
-		{"app", "Daystack"},
+		{"app", "Decora"},
 	}
 	return s.SetValues(ctx, sheetID, SpreadsheetTabMeta+"!A1", meta)
 }
@@ -490,7 +490,7 @@ func (s *Service) backup(ctx context.Context, reason string) error {
 	if err := os.MkdirAll(s.cfg.BackupDir, 0o755); err != nil {
 		return fmt.Errorf("create backup folder: %w", err)
 	}
-	name := "Daystack-" + reason + "-" + s.cfg.Now().UTC().Format("20060102-150405.000000000")
+	name := "Decora-" + reason + "-" + s.cfg.Now().UTC().Format("20060102-150405.000000000")
 	dest := filepath.Join(s.cfg.BackupDir, name+".db")
 	for suffix := 1; ; suffix++ {
 		_, statErr := os.Stat(dest)

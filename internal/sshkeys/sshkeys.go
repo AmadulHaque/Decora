@@ -12,10 +12,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/zalando/go-keyring"
 
-	"daystack/internal/apperr"
+	"decora/internal/apperr"
 )
 
-const keyringService = "daystack.sshkeys"
+const keyringService = "decora.sshkeys"
 
 // Key is the metadata stored in SQLite. It never contains private key
 // material or a passphrase.
@@ -33,7 +33,7 @@ type Key struct {
 	Installs            []Install `json:"installs"`
 }
 
-// Install records where a public key was installed through Daystack.
+// Install records where a public key was installed through Decora.
 type Install struct {
 	ID             string `json:"id"`
 	KeyID          string `json:"keyId"`
