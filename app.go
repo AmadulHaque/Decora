@@ -22,6 +22,7 @@ import (
 	"daystack/internal/categories"
 	"daystack/internal/databases"
 	"daystack/internal/dbstudio"
+	"daystack/internal/deploy"
 	"daystack/internal/finsync"
 	"daystack/internal/goals"
 	"daystack/internal/ledger"
@@ -50,6 +51,7 @@ type App struct {
 	loans      *loans.Service
 	tasks      *tasks.Service
 	remote     *remote.Service
+	deploy     *deploy.Service
 	sshKeys    *sshkeys.Service
 	studio     *dbstudio.Service
 	finsync    *finsync.Service
@@ -70,6 +72,7 @@ func newApp(st *store.Store) *App {
 	sshKeySvc.SetRemote(remoteSvc)
 	remoteSvc.SetKeyProvider(sshKeySvc)
 	settingsSvc := settings.New(st.DB)
+	deploySvc := deploy.NewWithKeyring(st.DB, remoteSvc, settingsSvc)
 	finsyncSvc := finsync.NewWithKeychain(st.DB, settingsSvc, finsync.Config{
 		BackupDir: filepath.Join(filepath.Dir(st.Path), "backups"),
 	})
@@ -88,6 +91,7 @@ func newApp(st *store.Store) *App {
 		loans:      loans.New(st.DB),
 		tasks:      tasks.New(st.DB),
 		remote:     remoteSvc,
+		deploy:     deploySvc,
 		sshKeys:    sshKeySvc,
 		studio:     dbstudio.New(databaseSvc, remoteSvc),
 		finsync:    finsyncSvc,
@@ -1495,4 +1499,75 @@ func (a *App) GetEnabledServices() ([]string, error) {
 		return []string{"finance", "servers", "databases", "notes"}, nil
 	}
 	return ids, nil
+}
+
+// ---- Deploy ----
+
+func (a *App) PickDeployZip() (deploy.DeployZipScan, error) {
+	file, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: "Choose a deployment zip"})
+	if err != nil || file == "" {
+		return deploy.DeployZipScan{}, err
+	}
+	return deploy.ScanZip(file)
+}
+
+func (a *App) ScanDeployZip(path string) (deploy.DeployZipScan, error) {
+	return deploy.ScanZip(path)
+}
+
+func (a *App) DeployStatus(serverID string) (deploy.DeployStatus, error) {
+	return a.deploy.DeployStatus(context.Background(), serverID)
+}
+
+func (a *App) DeployZip(serverID string, input deploy.DeployZipInput) (deploy.DeployResult, error) {
+	return a.deploy.DeployZip(context.Background(), serverID, input)
+}
+
+func (a *App) DeployRollback(serverID, targetPath, rootFolder, release string) (deploy.DeployResult, error) {
+	return a.deploy.DeployRollback(context.Background(), serverID, targetPath, rootFolder, release)
+}
+
+func (a *App) DeployTemplate(input deploy.DeployTemplateInput) (deploy.DeployTemplateResult, error) {
+	return deploy.GenerateTemplate(input)
+}
+
+func (a *App) GenerateDeployKey(repository, title string) (deploy.DeployKeyResult, error) {
+	return a.deploy.GenerateDeployKey(repository, title)
+}
+
+func (a *App) SaveDeployKey(privateKey, repository string) (string, error) {
+	if strings.TrimSpace(privateKey) == "" {
+		return "", fmt.Errorf("there is no private key to save")
+	}
+	filename := "daystack-deploy-key.pem"
+	if repo := strings.TrimSpace(repository); repo != "" {
+		filename = strings.ReplaceAll(repo, "/", "-") + "-deploy-key.pem"
+	}
+	target, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Save deploy private key",
+		DefaultFilename: filename,
+	})
+	if err != nil || target == "" {
+		return "", err
+	}
+	if err := os.WriteFile(target, []byte(privateKey), 0o600); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
+func (a *App) ConnectGitHub(token string) (deploy.GitHubStatus, error) {
+	return a.deploy.ConnectGitHub(context.Background(), token)
+}
+
+func (a *App) DisconnectGitHub() error {
+	return a.deploy.DisconnectGitHub(context.Background())
+}
+
+func (a *App) AddGitHubDeployKey(repository, publicKey, title string) error {
+	return a.deploy.AddGitHubDeployKey(context.Background(), repository, publicKey, title)
+}
+
+func (a *App) TestGitHubConnection(repository, publicKey string) (deploy.GitHubTestResult, error) {
+	return a.deploy.TestGitHubConnection(context.Background(), repository, publicKey)
 }
