@@ -1305,3 +1305,124 @@ export interface FinanceSyncLogEntry {
   level: string;
   message: string;
 }
+
+/* ---------------- Deploy ---------------- */
+
+export interface DeployStack {
+  id: string;
+  label: string;
+  description: string;
+  icon: string;
+}
+
+export interface DeployRelease {
+  id: string;
+  serverId: string;
+  targetPath: string;
+  rootFolder: string;
+  release: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface GitHubStatus {
+  connected: boolean;
+  login: string;
+}
+
+export interface DeployRecord {
+  id: string;
+  serverId: string;
+  source: string;
+  stack: string;
+  mode: string;
+  targetPath: string;
+  rootFolder: string;
+  repository: string;
+  branch: string;
+  beforeScript: string;
+  afterScript: string;
+  healthCheckUrl: string;
+  keepReleases: number;
+  environment: string;
+  status: string;
+  message: string;
+  release: string;
+  output: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DeployStatus {
+  deployments: DeployRecord[];
+  releases: DeployRelease[];
+  github: GitHubStatus;
+  stacks: DeployStack[];
+}
+
+export interface DeployZipScan {
+  path: string;
+  name: string;
+  size: number;
+  fileCount: number;
+  stack: string;
+  stackLabel: string;
+  detectedSignals: string[];
+  archiveRoot: string;
+  suggestedFolder: string;
+}
+
+export interface DeployZipInput {
+  sourcePath: string;
+  targetPath: string;
+  rootFolder: string;
+  stack: string;
+  mode: "simple" | "managed" | string;
+  beforeScript: string;
+  afterScript: string;
+  healthCheckUrl: string;
+  keepReleases: number;
+}
+
+export interface DeployResult {
+  success: boolean;
+  message: string;
+  output: string;
+  exitCode: number;
+  release: string;
+  deployment?: DeployRecord;
+}
+
+export interface DeployTemplateInput {
+  stack: string;
+  mode: "simple" | "managed" | string;
+  repository: string;
+  branch: string;
+  targetPath: string;
+  rootFolder: string;
+  beforeScript: string;
+  afterScript: string;
+  healthCheckUrl: string;
+  keepReleases: number;
+}
+
+export interface DeployTemplateResult {
+  workflowPath: string;
+  workflow: string;
+  scriptPath: string;
+  script: string;
+}
+
+export interface DeployKeyResult {
+  repository: string;
+  title: string;
+  publicKey: string;
+  privateKey: string;
+  fingerprint: string;
+}
+
+export interface GitHubTestResult {
+  ok: boolean;
+  connected: boolean;
+  message: string;
+}
