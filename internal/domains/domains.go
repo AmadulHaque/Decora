@@ -91,6 +91,11 @@ type Service struct {
 	sslChecker SSLChecker
 	rdapClient RDAPClient
 	dnsLookup  DNSResolver
+	notifier   Notifier
+	eventSink  func(event string, payload any)
+
+	alertMu     syncMutex
+	alertCancel func()
 }
 
 func New(db *sql.DB) *Service {
@@ -100,7 +105,18 @@ func New(db *sql.DB) *Service {
 		sslChecker: defaultSSLChecker{},
 		rdapClient: defaultRDAPClient{},
 		dnsLookup:  defaultDNSResolver{},
+		notifier:   defaultNotifier{},
 	}
+}
+
+func (s *Service) SetNotifier(notifier Notifier) {
+	if notifier != nil {
+		s.notifier = notifier
+	}
+}
+
+func (s *Service) SetEventSink(sink func(event string, payload any)) {
+	s.eventSink = sink
 }
 
 // SetCheckers replaces the network clients. Tests use fakes so no request

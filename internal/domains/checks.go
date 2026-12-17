@@ -99,6 +99,7 @@ type DomainDetail struct {
 	SSL    *SSLSummary `json:"ssl,omitempty"`
 	RDAP   *RDAPResult `json:"rdap,omitempty"`
 	DNS    *DNSResult  `json:"dns,omitempty"`
+	Alerts []Alert     `json:"alerts"`
 }
 
 type rdapPayload struct {
@@ -236,11 +237,14 @@ func (s *Service) GetDomainDetail(ctx context.Context, id string) (DomainDetail,
 	if err != nil {
 		return DomainDetail{}, err
 	}
-	detail := DomainDetail{Domain: domain, SSL: domain.SSL}
+	detail := DomainDetail{Domain: domain, SSL: domain.SSL, Alerts: []Alert{}}
 	if detail.RDAP, err = s.latestLookupRDAP(ctx, id); err != nil {
 		return DomainDetail{}, err
 	}
 	if detail.DNS, err = s.latestLookupDNS(ctx, id); err != nil {
+		return DomainDetail{}, err
+	}
+	if detail.Alerts, err = s.ListDomainAlerts(ctx, id); err != nil {
 		return DomainDetail{}, err
 	}
 	return detail, nil

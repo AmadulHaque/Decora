@@ -119,6 +119,10 @@ func (a *App) startup(ctx context.Context) {
 	a.deploy.SetEventSink(func(event string, payload any) {
 		runtime.EventsEmit(ctx, event, payload)
 	})
+	a.domains.SetEventSink(func(event string, payload any) {
+		runtime.EventsEmit(ctx, event, payload)
+	})
+	a.domains.StartAlertScheduler(ctx)
 	if err := a.deploy.RecoverInterrupted(ctx); err != nil {
 		println("deploy recovery:", err.Error())
 	}
@@ -131,6 +135,7 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(ctx context.Context) {
+	a.domains.StopAlertScheduler()
 	a.finsync.Stop()
 	a.sshKeys.LockAll()
 	a.closeTerminals()
@@ -1539,6 +1544,18 @@ func (a *App) LookupDomainDNS(id string) (domains.DNSResult, error) {
 
 func (a *App) CheckDomain(id string) (domains.DomainDetail, error) {
 	return a.domains.CheckDomainAll(context.Background(), id)
+}
+
+func (a *App) GetDomainAlerts() ([]domains.Alert, error) {
+	return a.domains.ListAlerts(context.Background())
+}
+
+func (a *App) DismissDomainAlert(id string) error {
+	return a.domains.DismissAlert(context.Background(), id)
+}
+
+func (a *App) DismissDomainAlerts(domainID string) error {
+	return a.domains.DismissDomainAlerts(context.Background(), domainID)
 }
 
 // ---- Budgets ----
