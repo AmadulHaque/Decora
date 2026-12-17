@@ -163,6 +163,7 @@ func (s *Service) executeRun(ctx context.Context, run Run, job Job) {
 		s.failRun(run, started, "Backup failed: "+err.Error(), err.Error())
 		return
 	}
+	s.autoRetention(ctx, job)
 	s.completeRun(run, started, result)
 }
 

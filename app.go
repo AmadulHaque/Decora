@@ -1710,6 +1710,14 @@ func (a *App) RunAllDueBackups() ([]backups.Run, error) {
 	return a.backups.RunAllDue(context.Background())
 }
 
+func (a *App) PreviewBackupRetention(jobID string) ([]backups.RetentionItem, error) {
+	return a.backups.PreviewRetention(context.Background(), jobID)
+}
+
+func (a *App) CleanBackupRetention(jobID string, runIDs []string) (backups.RetentionResult, error) {
+	return a.backups.CleanRetention(context.Background(), jobID, runIDs)
+}
+
 func (a *App) PickBackupFolder() (string, error) {
 	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
 		Title: "Choose a backup folder",

@@ -37,6 +37,7 @@ type fakeTransport struct {
 	secretFiles  []string
 	failures     []fakeFailure
 	hugeStat     bool
+	removeErr    error
 	downloadHook func(ctx context.Context, serverID, remotePath, localPath string, progress func(done, total int64)) error
 	downloads    int
 }
@@ -505,6 +506,9 @@ func (f *fakeTransport) StatBackupFile(ctx context.Context, serverID, remotePath
 func (f *fakeTransport) RemoveBackupFile(ctx context.Context, serverID, remotePath string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.removeErr != nil {
+		return f.removeErr
+	}
 	if _, ok := f.files[serverID][remotePath]; !ok {
 		return errors.New("remote file not found")
 	}
