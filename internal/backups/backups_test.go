@@ -36,11 +36,15 @@ func newService(t *testing.T, now time.Time) (*backups.Service, *store.Store, fu
 	creds := fakeDBCreds{byID: map[string]databases.Credentials{
 		"db-pg": {
 			ID: "db-pg", Name: "Prod PG", Engine: "postgresql", Host: "127.0.0.1",
-			Port: 5432, Username: "app", DatabaseName: "appdb", ServerID: "srv-1",
+			Port: 5432, Username: "app", Password: "pg-secret-123", DatabaseName: "appdb", ServerID: "srv-1",
 		},
 		"db-mysql": {
 			ID: "db-mysql", Name: "Prod MySQL", Engine: "mysql", Host: "10.0.0.5",
-			Port: 3306, Username: "root", DatabaseName: "analytics", ServerID: "srv-1",
+			Port: 3306, Username: "root", Password: "my-secret-456", DatabaseName: "analytics", ServerID: "srv-1",
+		},
+		"db-good": {
+			ID: "db-good", Name: "Good MySQL", Engine: "mysql", Host: "10.0.0.5",
+			Port: 3306, Username: "root", Password: "good-secret-789", DatabaseName: "gooddb", ServerID: "srv-1",
 		},
 		"db-other": {
 			ID: "db-other", Name: "Staging PG", Engine: "postgresql", Host: "127.0.0.1",

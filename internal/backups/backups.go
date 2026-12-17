@@ -7,6 +7,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -148,10 +149,49 @@ type Service struct {
 	settings *settings.Service
 	cfg      Config
 	now      func() time.Time
+
+	transport Transport
+	notifier  Notifier
+	eventSink func(event string, payload any)
+
+	runMu              sync.Mutex
+	runCancels         map[string]context.CancelFunc
+	restoreCancels     map[string]context.CancelFunc
+	serverLocks        map[string]chan struct{}
+	sem                chan struct{}
+	overdueNotified    map[string]string
+	alertMu            sync.Mutex
+	schedulerStartedAt time.Time
+	schedulerCancel    context.CancelFunc
 }
 
 func New(db *sql.DB, dbCreds DatabaseCredentials, st *settings.Service, cfg Config) *Service {
-	return &Service{db: db, dbCreds: dbCreds, settings: st, cfg: cfg, now: time.Now}
+	return &Service{
+		db:              db,
+		dbCreds:         dbCreds,
+		settings:        st,
+		cfg:             cfg,
+		now:             time.Now,
+		runCancels:      map[string]context.CancelFunc{},
+		restoreCancels:  map[string]context.CancelFunc{},
+		serverLocks:     map[string]chan struct{}{},
+		sem:             make(chan struct{}, 3),
+		overdueNotified: map[string]string{},
+	}
+}
+
+func (s *Service) SetTransport(transport Transport) {
+	s.transport = transport
+}
+
+func (s *Service) SetNotifier(notifier Notifier) {
+	if notifier != nil {
+		s.notifier = notifier
+	}
+}
+
+func (s *Service) SetEventSink(sink func(event string, payload any)) {
+	s.eventSink = sink
 }
 
 func (s *Service) SetClock(now func() time.Time) {
@@ -338,6 +378,87 @@ func (s *Service) GetRun(ctx context.Context, id string) (Run, error) {
 		return Run{}, apperr.New("backup_run_not_found", "backup run not found")
 	}
 	return r, err
+}
+
+func (s *Service) History(ctx context.Context, filter HistoryFilter) (HistoryResult, error) {
+	where := []string{"r.deleted_at = ''"}
+	args := []any{}
+	if strings.TrimSpace(filter.JobID) != "" {
+		where = append(where, "r.job_id = ?")
+		args = append(args, strings.TrimSpace(filter.JobID))
+	}
+	if strings.TrimSpace(filter.ServerID) != "" {
+		where = append(where, "COALESCE(r.server_id, j.server_id, '') = ?")
+		args = append(args, strings.TrimSpace(filter.ServerID))
+	}
+	if strings.TrimSpace(filter.Status) != "" {
+		where = append(where, "r.status = ?")
+		args = append(args, strings.TrimSpace(filter.Status))
+	}
+	if strings.TrimSpace(filter.From) != "" {
+		date := strings.TrimSpace(filter.From)
+		if len(date) > 10 {
+			date = date[:10]
+		}
+		where = append(where, "substr(r.started_at, 1, 10) >= ?")
+		args = append(args, date)
+	}
+	if strings.TrimSpace(filter.To) != "" {
+		date := strings.TrimSpace(filter.To)
+		if len(date) > 10 {
+			date = date[:10]
+		}
+		where = append(where, "substr(r.started_at, 1, 10) <= ?")
+		args = append(args, date)
+	}
+	if strings.TrimSpace(filter.Search) != "" {
+		like := "%" + strings.ToLower(strings.TrimSpace(filter.Search)) + "%"
+		where = append(where, `(LOWER(COALESCE(j.name,'safety backup')) LIKE ?
+			OR LOWER(COALESCE(srv.name,'')) LIKE ?
+			OR LOWER(r.error_message) LIKE ?
+			OR LOWER(r.local_path) LIKE ?
+			OR LOWER(r.remote_path) LIKE ?
+			OR LOWER(r.checksum_sha256) LIKE ?)`)
+		args = append(args, like, like, like, like, like, like)
+	}
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM backup_runs r
+		LEFT JOIN backup_jobs j ON j.id = r.job_id
+		LEFT JOIN servers srv ON srv.id = COALESCE(r.server_id, j.server_id)
+		WHERE `+whereSQL, args...).Scan(&total); err != nil {
+		return HistoryResult{}, err
+	}
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	queryArgs := append(append([]any{}, args...), limit, offset)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+runColumns+` FROM backup_runs r
+		LEFT JOIN backup_jobs j ON j.id = r.job_id
+		LEFT JOIN servers srv ON srv.id = COALESCE(r.server_id, j.server_id)
+		WHERE `+whereSQL+`
+		ORDER BY r.started_at DESC, r.id DESC LIMIT ? OFFSET ?`, queryArgs...)
+	if err != nil {
+		return HistoryResult{}, err
+	}
+	defer rows.Close()
+	out := HistoryResult{Runs: []Run{}, Total: total}
+	for rows.Next() {
+		r, err := s.scanRun(rows)
+		if err != nil {
+			return HistoryResult{}, err
+		}
+		out.Runs = append(out.Runs, r)
+	}
+	return out, rows.Err()
 }
 
 func (s *Service) SaveJob(ctx context.Context, in JobInput) (Job, error) {
