@@ -168,6 +168,39 @@ func (f *fakeTransport) RunBackupCommand(ctx context.Context, serverID, script s
 	}
 	trimmed := strings.TrimSpace(script)
 	switch {
+	case strings.Contains(script, "command -v ") && strings.Contains(script, "echo READY"):
+		if strings.Contains(script, "command -v tar") {
+			src := quotedAfter(script, "! -d ")
+			f.mu.Lock()
+			exists := f.dirs[serverID][src]
+			f.mu.Unlock()
+			if !exists {
+				return "source folder was not found", 12, nil
+			}
+		}
+		return "READY\n", 0, nil
+
+	case strings.Contains(script, "pg_restore"):
+		return "", 0, nil
+
+	case strings.Contains(script, "psql "):
+		return "3\n", 0, nil
+
+	case strings.Contains(script, "mysql -h") && strings.Contains(script, "COUNT(*)"):
+		return "3\n", 0, nil
+
+	case strings.Contains(script, "mysql -h") && strings.Contains(script, " < "):
+		return "", 0, nil
+
+	case strings.Contains(script, "mongorestore"):
+		return "", 0, nil
+
+	case strings.Contains(script, "mongosh"):
+		return "3\n", 0, nil
+
+	case strings.Contains(script, "redis-cli") && strings.Contains(script, "PING"):
+		return "PONG\n", 0, nil
+
 	case strings.Contains(script, "rm -rf --"):
 		target := quotedAfter(script, "rm -rf -- ")
 		f.mu.Lock()

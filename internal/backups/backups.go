@@ -106,6 +106,7 @@ type Run struct {
 	CreatedByApp   bool   `json:"createdByApp"`
 	PrunedAt       string `json:"prunedAt,omitempty"`
 	PruneError     string `json:"pruneError,omitempty"`
+	DeletedAt      string `json:"deletedAt,omitempty"`
 }
 
 type HistoryFilter struct {
@@ -212,7 +213,7 @@ const runColumns = `r.id, COALESCE(r.job_id,''), COALESCE(j.name,''),
 	r.trigger_kind, r.status, COALESCE(r.scheduled_for,''),
 	r.started_at, r.finished_at, r.duration_ms, r.size_bytes, r.checksum_sha256,
 	r.local_path, r.remote_path, r.error_message, r.error_detail,
-	r.verified, r.created_by_app, r.pruned_at, r.prune_error`
+	r.verified, r.created_by_app, r.pruned_at, r.prune_error, r.deleted_at`
 
 func (s *Service) scanJob(row interface{ Scan(...any) error }) (Job, error) {
 	var j Job
@@ -249,7 +250,7 @@ func (s *Service) scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	err := row.Scan(&r.ID, &r.JobID, &r.JobName, &r.ServerID, &r.ServerName,
 		&r.Trigger, &r.Status, &r.ScheduledFor, &r.StartedAt, &r.FinishedAt, &r.DurationMS,
 		&r.SizeBytes, &r.ChecksumSHA256, &r.LocalPath, &r.RemotePath, &r.ErrorMessage,
-		&r.ErrorDetail, &verified, &createdByApp, &r.PrunedAt, &r.PruneError)
+		&r.ErrorDetail, &verified, &createdByApp, &r.PrunedAt, &r.PruneError, &r.DeletedAt)
 	if err != nil {
 		return r, err
 	}

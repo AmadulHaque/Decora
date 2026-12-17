@@ -48,7 +48,7 @@ func newService(t *testing.T, now time.Time) (*backups.Service, *store.Store, fu
 		},
 		"db-other": {
 			ID: "db-other", Name: "Staging PG", Engine: "postgresql", Host: "127.0.0.1",
-			Port: 5432, Username: "app", DatabaseName: "staging", ServerID: "srv-2",
+			Port: 5432, Username: "app", Password: "stage-secret-000", DatabaseName: "staging", ServerID: "srv-2",
 		},
 		"db-sqlite": {
 			ID: "db-sqlite", Name: "Local", Engine: "sqlite", FilePath: "/tmp/x.db", ServerID: "srv-1",

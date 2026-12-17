@@ -1718,6 +1718,48 @@ func (a *App) CleanBackupRetention(jobID string, runIDs []string) (backups.Reten
 	return a.backups.CleanRetention(context.Background(), jobID, runIDs)
 }
 
+func (a *App) TestBackupSource(in backups.JobInput) (backups.SourceCheck, error) {
+	return a.backups.TestSource(context.Background(), in)
+}
+
+func (a *App) DownloadBackupRun(id string) (backups.Run, error) {
+	return a.backups.DownloadRun(context.Background(), id)
+}
+
+func (a *App) RevealBackupRun(id string) error {
+	run, err := a.backups.GetRun(context.Background(), id)
+	if err != nil {
+		return err
+	}
+	if run.LocalPath == "" {
+		return fmt.Errorf("this backup has no local copy; download it first")
+	}
+	if _, err := os.Stat(run.LocalPath); err != nil {
+		return fmt.Errorf("the local backup file was not found")
+	}
+	return openFolder(filepath.Dir(run.LocalPath))
+}
+
+func (a *App) DeleteBackupRun(id string, confirm bool) error {
+	return a.backups.DeleteRun(context.Background(), id, confirm)
+}
+
+func (a *App) StartBackupRestore(runID string, input backups.RestoreInput) (backups.Restore, error) {
+	return a.backups.StartRestore(context.Background(), runID, input)
+}
+
+func (a *App) CancelBackupRestore(id string) error {
+	return a.backups.CancelRestore(context.Background(), id)
+}
+
+func (a *App) GetBackupRestore(id string) (backups.Restore, error) {
+	return a.backups.GetRestore(context.Background(), id)
+}
+
+func (a *App) ListBackupRestores(runID string) ([]backups.Restore, error) {
+	return a.backups.ListRestores(context.Background(), runID)
+}
+
 func (a *App) PickBackupFolder() (string, error) {
 	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
 		Title: "Choose a backup folder",
