@@ -17,6 +17,7 @@ const BRAND_NAME = process.env.BRAND_NAME || "Decora";
 const EDITION = process.env.EDITION === "public" ? "public" : "personal";
 const RENAME_SHOTS = process.env.RENAME_SHOTS === "1";
 const DEPLOY_SHOTS = process.env.DEPLOY_SHOTS === "1";
+const DOMAINS_SHOTS = process.env.DOMAINS_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
 const OUT = join(OUT_ROOT, PHASE);
 const PORT = 4173;
@@ -68,7 +69,9 @@ function mockBackend({ theme, brandName, edition }) {
     confirm_quit: "true",
     language: "en",
     enabled_services: JSON.stringify(
-      edition === "public" ? ["servers", "databases", "notes"] : ["finance", "servers", "databases", "notes"],
+      edition === "public"
+        ? ["servers", "databases", "domains", "notes"]
+        : ["finance", "servers", "databases", "domains", "notes"],
     ),
     services_initialized: "true",
     finance_storage: "local",
@@ -991,6 +994,262 @@ function mockBackend({ theme, brandName, edition }) {
       ...overrides,
     };
   }
+
+  // ---- Domains mock ----
+  function daysBetweenDates(date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return undefined;
+    const [y, m, d] = date.split("-").map(Number);
+    const expiry = Date.UTC(y, m - 1, d);
+    const today = Date.UTC(2026, 11, 17);
+    return Math.round((expiry - today) / 86400000);
+  }
+  function domainStatusForDays(days) {
+    if (days === undefined) return "unknown";
+    if (days < 0) return "expired";
+    if (days <= 7) return "critical";
+    if (days <= 30) return "soon";
+    return "safe";
+  }
+  const domainSslFor = (host, opts = {}) => {
+    const ok = opts.ok !== false;
+    const notAfter = opts.notAfter || "2027-02-25T00:00:00Z";
+    const daysLeft = daysBetweenDates(notAfter.slice(0, 10));
+    return {
+      checkedAt: opts.checkedAt || "2026-12-17T09:20:00Z",
+      ok,
+      issuer: opts.issuer || (ok ? "CN=Cloudflare Inc ECC CA-3, O=Cloudflare, Inc., C=US" : "CN=R3, O=Let's Encrypt"),
+      notBefore: opts.notBefore || "2026-11-27T00:00:00Z",
+      notAfter,
+      sans: opts.sans || [host, `www.${host}`],
+      errorMessage: opts.errorMessage || (ok ? "" : "Certificate verification failed: x509: certificate has expired or is not yet valid"),
+      daysLeft,
+      status: ok ? domainStatusForDays(daysLeft) : "problem",
+    };
+  };
+  const mkDomain = (id, name, registrar, expiryDate, autoRenew, serverId, serverName, siteName, notes, sslOpts) => {
+    const daysLeft = expiryDate ? daysBetweenDates(expiryDate) : undefined;
+    return {
+      id, name, registrar, expiryDate: expiryDate || undefined, autoRenew,
+      serverId: serverId || undefined, serverName: serverName || undefined,
+      siteName: siteName || undefined, notes: notes || undefined,
+      daysLeft, expiryStatus: domainStatusForDays(daysLeft),
+      ssl: sslOpts ? domainSslFor(name, sslOpts) : undefined,
+      createdAt: "2026-01-10T10:00:00Z", updatedAt: "2026-12-17T09:20:00Z",
+    };
+  };
+  let domainRecords = [
+    mkDomain("dom-1", "rongomonch.com", "Cloudflare", "2027-01-05", "on", "srv-1", "Production VPS", "rongomonch", "Primary shop domain", { notAfter: "2027-02-25T00:00:00Z" }),
+    mkDomain("dom-2", "decora.app", "Namecheap", "2026-12-24", "off", "srv-1", "Production VPS", "Decora site", "", { ok: false, notAfter: "2026-12-23T00:00:00Z" }),
+    mkDomain("dom-3", "shop.example.org", "Porkbun", "2026-12-15", "off", "srv-2", "Staging", "Staging shop", "", { notAfter: "2027-01-20T00:00:00Z" }),
+    mkDomain("dom-4", "api.example.org", "Cloudflare", "2027-08-19", "on", "srv-1", "Production VPS", "API", "", { notAfter: "2027-04-30T00:00:00Z", checkedAt: "2026-12-17T09:00:00Z" }),
+    mkDomain("dom-5", "notes.example.net", "Dynadot", "", "unknown", "", "", "Notes wiki", "", null),
+  ];
+  let domainAlerts = [
+    { id: "alert-1", domainId: "dom-2", domainName: "decora.app", kind: "domain", thresholdDays: 7, expiryDate: "2026-12-24", firedAt: "2026-12-17T08:00:00Z" },
+    { id: "alert-2", domainId: "dom-3", domainName: "shop.example.org", kind: "domain", thresholdDays: 1, expiryDate: "2026-12-15", firedAt: "2026-12-16T08:05:00Z" },
+    { id: "alert-3", domainId: "dom-1", domainName: "rongomonch.com", kind: "domain", thresholdDays: 30, expiryDate: "2027-01-05", firedAt: "2026-12-06T08:00:00Z", dismissedAt: "2026-12-10T08:00:00Z" },
+  ];
+  try {
+    if (localStorage.getItem("__domainsEmpty") === "1") {
+      domainRecords = [];
+      domainAlerts = [];
+    }
+  } catch {}
+  const cloneDomain = (domain) => ({
+    ...domain,
+    ssl: domain.ssl ? { ...domain.ssl, sans: [...domain.ssl.sans] } : undefined,
+  });
+  const domainRdapFor = (domain) => ({
+    checkedAt: "2026-12-17T09:30:00Z",
+    ok: true,
+    source: "rdap",
+    registrar: domain.registrar === "Cloudflare" ? "Cloudflare, Inc." : domain.registrar || "Cloudflare, Inc.",
+    createdDate: "2021-01-05T00:00:00Z",
+    expiryDate: domain.expiryDate || "2027-01-05T00:00:00Z",
+    status: ["client transfer prohibited", "client update prohibited"],
+    nameServers: ["dana.ns.cloudflare.com", "rob.ns.cloudflare.com"],
+    errorMessage: "",
+    cached: false,
+  });
+  const domainDnsFor = (domain) => ({
+    checkedAt: "2026-12-17T09:35:00Z",
+    ok: true,
+    records: {
+      A: ["103.42.5.212"],
+      AAAA: ["2400:cb00:2048:1::681c:1"],
+      CNAME: domain.id === "dom-1" ? ["proxy.example.net"] : [],
+      MX: ["10 mail.example.com", "20 backup.example.com"],
+      TXT: ["v=spf1 include:_spf.cloudflare.com ~all", "google-site-verification=decora-demo"],
+      NS: ["dana.ns.cloudflare.com", "rob.ns.cloudflare.com"],
+    },
+    errorMessage: "",
+    cached: false,
+  });
+  const mockDomainDetail = (id) => {
+    const domain = domainRecords.find((item) => item.id === id);
+    if (!domain) throw new Error("domain not found");
+    return {
+      domain: cloneDomain(domain),
+      ssl: domain.ssl ? { ...domain.ssl, sans: [...domain.ssl.sans] } : undefined,
+      rdap: domainRdapFor(domain),
+      dns: domainDnsFor(domain),
+      alerts: domainAlerts.filter((alert) => alert.domainId === id).map((alert) => ({ ...alert })),
+    };
+  };
+  const mockDomainSummary = () => {
+    const summary = {
+      total: domainRecords.length, expiringSoon: 0, expired: 0,
+      sslExpiringSoon: 0, sslExpired: 0, autoRenewOff: 0, activeAlerts: 0,
+    };
+    for (const domain of domainRecords) {
+      if (domain.daysLeft !== undefined) {
+        if (domain.daysLeft < 0) summary.expired++;
+        else if (domain.daysLeft <= 30) summary.expiringSoon++;
+      }
+      if (domain.ssl && domain.ssl.daysLeft !== undefined) {
+        if (domain.ssl.daysLeft < 0) summary.sslExpired++;
+        else if (domain.ssl.daysLeft <= 30) summary.sslExpiringSoon++;
+      }
+      if (domain.autoRenew === "off") summary.autoRenewOff++;
+    }
+    summary.activeAlerts = domainAlerts.filter((alert) => !alert.dismissedAt).length;
+    return summary;
+  };
+  const mockNormalizeName = (raw) => {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed) return { normalized: "", valid: false, error: "Enter a domain name." };
+    if (/[\s/\\:?#@]/.test(trimmed)) return { normalized: trimmed.toLowerCase(), valid: false, error: "Enter a domain like example.com." };
+    const normalized = trimmed.replace(/\.+$/, "").toLowerCase();
+    const labels = normalized.split(".");
+    const valid = normalized.length <= 253 && labels.length >= 2 &&
+      labels.every((label) => label.length > 0 && label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)) &&
+      labels[labels.length - 1].length >= 2;
+    return valid
+      ? { normalized, valid: true, error: "" }
+      : { normalized, valid: false, error: "Enter a domain like example.com." };
+  };
+  const splitImportCsv = (line, delimiter) => {
+    const out = [];
+    let current = "";
+    let quoted = false;
+    for (let i = 0; i < line.length; i += 1) {
+      const char = line[i];
+      if (char === '"') {
+        if (quoted && line[i + 1] === '"') { current += '"'; i += 1; }
+        else quoted = !quoted;
+      } else if (char === delimiter && !quoted) {
+        out.push(current.trim());
+        current = "";
+      } else {
+        current += char;
+      }
+    }
+    out.push(current.trim());
+    return out;
+  };
+  const parseDomainImport = (text) => {
+    const lines = String(text || "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n");
+    const rows = [];
+    let rowNumber = 0;
+    let headerSeen = false;
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) continue;
+      const delimiter = line.includes(",") ? "," : line.includes("\t") ? "\t" : "";
+      const fields = delimiter ? splitImportCsv(line, delimiter) : [line];
+      if (!headerSeen && ["domain", "domain name", "name"].includes((fields[0] || "").toLowerCase())) {
+        headerSeen = true;
+        continue;
+      }
+      rowNumber += 1;
+      const row = { row: rowNumber, raw: line, name: "", registrar: "", expiry: "", autoRenew: "unknown", error: "" };
+      const nameCheck = mockNormalizeName(fields[0] || "");
+      if (!nameCheck.valid) row.error = nameCheck.error;
+      else row.name = nameCheck.normalized;
+      if (fields[1]) row.registrar = fields[1];
+      if (fields[2]) {
+        const value = fields[2].trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || daysBetweenDates(value) === undefined) {
+          row.error = row.error || "expiry date must look like 2027-01-16";
+        } else {
+          row.expiry = value;
+        }
+      }
+      if (fields[3]) {
+        const value = fields[3].trim().toLowerCase();
+        if (["on", "yes", "true", "1"].includes(value)) row.autoRenew = "on";
+        else if (["off", "no", "false", "0"].includes(value)) row.autoRenew = "off";
+        else if (["unknown", "don't know", "dont know", "?", "n/a"].includes(value)) row.autoRenew = "unknown";
+        else row.error = row.error || "auto-renew must be on, off or unknown";
+      }
+      rows.push(row);
+    }
+    return rows;
+  };
+  const previewDomainImport = (text) => {
+    const rows = parseDomainImport(text);
+    const existing = new Set(domainRecords.map((item) => item.name));
+    const seen = new Set();
+    let newCount = 0;
+    let duplicates = 0;
+    let invalid = 0;
+    const invalidRows = [];
+    for (const row of rows) {
+      if (row.error) {
+        invalid += 1;
+        invalidRows.push({ row: row.row, value: row.raw, status: "invalid", message: row.error });
+        continue;
+      }
+      if (existing.has(row.name) || seen.has(row.name)) {
+        duplicates += 1;
+        continue;
+      }
+      seen.add(row.name);
+      newCount += 1;
+    }
+    return { total: rows.length, new: newCount, duplicates, invalid, invalidRows };
+  };
+  let domainJobSeq = 0;
+  const domainJobs = {};
+  const domainJobTimers = {};
+  function emitDomainEvent(name, payload) {
+    const handlers = window.__events?.[name] || [];
+    for (const handler of handlers) handler({ ...payload });
+  }
+  function scheduleDomainJob(initial, snapshots, finalStatus, message) {
+    domainJobs[initial.id] = { ...initial };
+    const timers = [];
+    domainJobTimers[initial.id] = timers;
+    let index = 0;
+    const tick = () => {
+      const current = domainJobs[initial.id];
+      if (!current || current.status === "cancelled") return;
+      if (index < snapshots.length) {
+        const snap = { ...snapshots[index], status: "running" };
+        index += 1;
+        domainJobs[initial.id] = snap;
+        emitDomainEvent("domains:job", snap);
+        timers.push(window.setTimeout(tick, 90));
+      } else {
+        const final = {
+          ...current,
+          status: finalStatus,
+          message,
+          done: initial.total,
+          finishedAt: new Date().toISOString(),
+        };
+        domainJobs[initial.id] = final;
+        emitDomainEvent("domains:job", final);
+      }
+    };
+    timers.push(window.setTimeout(tick, 120));
+  }
+  try {
+    window.__clearDomains = () => {
+      domainRecords = [];
+      domainAlerts = [];
+    };
+  } catch {}
 
   const httpGo = {
     GetVersion: async () => "0.2.0",
@@ -2636,6 +2895,207 @@ function mockBackend({ theme, brandName, edition }) {
     SetOpenTabCount: async () => {},
     LogClientError: async () => {},
     QuitApp: async () => {},
+
+    GetDomains: async (filter = {}) => {
+      const search = String(filter.search || "").trim().toLowerCase();
+      let list = domainRecords.filter((domain) => {
+        if (search && ![domain.name, domain.registrar, domain.siteName, domain.notes, domain.serverName]
+          .some((value) => String(value || "").toLowerCase().includes(search))) return false;
+        if (filter.filter === "expiring_soon") return domain.daysLeft !== undefined && domain.daysLeft >= 0 && domain.daysLeft <= 30;
+        if (filter.filter === "expired") return domain.daysLeft !== undefined && domain.daysLeft < 0;
+        if (filter.filter === "auto_renew_off") return domain.autoRenew === "off";
+        if (filter.filter === "linked_server") return Boolean(domain.serverId);
+        return true;
+      });
+      const sort = filter.sort || "expiry";
+      list = [...list].sort((a, b) => {
+        if (sort === "name") return a.name.localeCompare(b.name);
+        if (sort === "registrar") return (a.registrar || "").localeCompare(b.registrar || "") || a.name.localeCompare(b.name);
+        return (a.expiryDate ? 0 : 1) - (b.expiryDate ? 0 : 1) ||
+          String(a.expiryDate || "").localeCompare(String(b.expiryDate || "")) ||
+          a.name.localeCompare(b.name);
+      });
+      const total = list.length;
+      const limit = filter.limit && filter.limit > 0 ? filter.limit : 200;
+      const offset = filter.offset && filter.offset > 0 ? filter.offset : 0;
+      return { domains: list.slice(offset, offset + limit).map(cloneDomain), total };
+    },
+    GetDomain: async (id) => {
+      const domain = domainRecords.find((item) => item.id === id);
+      if (!domain) throw new Error("domain not found");
+      return cloneDomain(domain);
+    },
+    CreateDomain: async (input) => {
+      const check = mockNormalizeName(input.name);
+      if (!check.valid) throw new Error(check.error);
+      if (domainRecords.some((item) => item.name === check.normalized)) {
+        throw new Error("a domain with this name already exists");
+      }
+      const daysLeft = input.expiryDate ? daysBetweenDates(input.expiryDate) : undefined;
+      const created = {
+        id: `dom-${Date.now()}`,
+        name: check.normalized,
+        registrar: input.registrar || "",
+        expiryDate: input.expiryDate || undefined,
+        autoRenew: input.autoRenew || "unknown",
+        serverId: input.serverId || undefined,
+        serverName: servers.find((server) => server.id === input.serverId)?.name,
+        siteName: input.siteName || undefined,
+        notes: input.notes || undefined,
+        daysLeft,
+        expiryStatus: domainStatusForDays(daysLeft),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      domainRecords.push(created);
+      return cloneDomain(created);
+    },
+    UpdateDomain: async (id, input) => {
+      const domain = domainRecords.find((item) => item.id === id);
+      if (!domain) throw new Error("domain not found");
+      const check = mockNormalizeName(input.name);
+      if (!check.valid) throw new Error(check.error);
+      if (domainRecords.some((item) => item.id !== id && item.name === check.normalized)) {
+        throw new Error("a domain with this name already exists");
+      }
+      Object.assign(domain, {
+        name: check.normalized,
+        registrar: input.registrar || "",
+        expiryDate: input.expiryDate || undefined,
+        autoRenew: input.autoRenew || "unknown",
+        serverId: input.serverId || undefined,
+        serverName: servers.find((server) => server.id === input.serverId)?.name,
+        siteName: input.siteName || undefined,
+        notes: input.notes || undefined,
+        updatedAt: new Date().toISOString(),
+      });
+      const daysLeft = domain.expiryDate ? daysBetweenDates(domain.expiryDate) : undefined;
+      domain.daysLeft = daysLeft;
+      domain.expiryStatus = domainStatusForDays(daysLeft);
+      return cloneDomain(domain);
+    },
+    DeleteDomain: async (id) => {
+      domainRecords = domainRecords.filter((item) => item.id !== id);
+      domainAlerts = domainAlerts.filter((item) => item.domainId !== id);
+    },
+    CheckDomainName: async (name) => {
+      const check = mockNormalizeName(name);
+      if (!check.valid) return { normalized: check.normalized, valid: false, validError: check.error, exists: false };
+      const existing = domainRecords.find((item) => item.name === check.normalized);
+      return {
+        normalized: check.normalized,
+        valid: true,
+        exists: Boolean(existing),
+        existingId: existing?.id,
+        existingName: existing?.name,
+      };
+    },
+    GetDomainsSummary: async () => mockDomainSummary(),
+    ExportDomainsCSV: async () => "domain,registrar,expiry,auto_renew,server,ssl_expiry\nrongomonch.com,Cloudflare,2027-01-05,on,Production VPS,2027-02-25\n",
+    SaveDomainsCSV: async () => "/Users/me/Desktop/decora-domains.csv",
+    GetDomainDetail: async (id) => mockDomainDetail(id),
+    CheckDomainSSL: async (id) => {
+      const detail = mockDomainDetail(id);
+      const domain = domainRecords.find((item) => item.id === id);
+      domain.ssl = {
+        ...(detail.ssl || domainSslFor(domain.name)),
+        checkedAt: new Date().toISOString(),
+      };
+      return { ...domain.ssl, sans: [...domain.ssl.sans] };
+    },
+    LookupDomainRDAP: async (id) => domainRdapFor(domainRecords.find((item) => item.id === id)),
+    LookupDomainDNS: async (id) => domainDnsFor(domainRecords.find((item) => item.id === id)),
+    CheckDomain: async (id) => mockDomainDetail(id),
+    GetDomainAlerts: async () => domainAlerts.map((alert) => ({ ...alert })),
+    DismissDomainAlert: async (id) => {
+      const alert = domainAlerts.find((item) => item.id === id);
+      if (alert) alert.dismissedAt = new Date().toISOString();
+    },
+    DismissDomainAlerts: async (domainId) => {
+      const nowIso = new Date().toISOString();
+      for (const alert of domainAlerts) {
+        if (alert.domainId === domainId && !alert.dismissedAt) alert.dismissedAt = nowIso;
+      }
+    },
+    PreviewDomainImport: async (text) => previewDomainImport(text),
+    ImportDomains: async (text) => {
+      const rows = parseDomainImport(text);
+      const jobId = `domain-job-${++domainJobSeq}`;
+      const startedAt = new Date().toISOString();
+      const initial = { id: jobId, kind: "import", status: "running", done: 0, total: rows.length, failed: 0, startedAt };
+      const existing = new Set(domainRecords.map((item) => item.name));
+      const snapshots = [];
+      const invalidRows = [];
+      let added = 0;
+      let skipped = 0;
+      let invalid = 0;
+      let done = 0;
+      for (const row of rows) {
+        if (row.error) {
+          invalid += 1;
+          invalidRows.push({ row: row.row, value: row.raw, status: "invalid", message: row.error });
+        } else if (existing.has(row.name)) {
+          skipped += 1;
+        } else {
+          added += 1;
+          existing.add(row.name);
+          const daysLeft = row.expiry ? daysBetweenDates(row.expiry) : undefined;
+          domainRecords.push({
+            id: `dom-new-${Date.now()}-${done}`,
+            name: row.name,
+            registrar: row.registrar,
+            expiryDate: row.expiry || undefined,
+            autoRenew: row.autoRenew,
+            daysLeft,
+            expiryStatus: domainStatusForDays(daysLeft),
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          });
+        }
+        done += 1;
+        snapshots.push({
+          id: jobId, kind: "import", status: "running", done, total: rows.length, failed: 0,
+          added, skipped, invalid, invalidRows: invalidRows.map((item) => ({ ...item })), startedAt,
+        });
+      }
+      scheduleDomainJob(initial, snapshots, "done", "Import complete");
+      return { ...initial };
+    },
+    CheckAllDomains: async () => {
+      const jobId = `domain-job-${++domainJobSeq}`;
+      const startedAt = new Date().toISOString();
+      const ids = domainRecords.map((item) => item.id);
+      const initial = { id: jobId, kind: "check-all", status: "running", done: 0, total: ids.length, failed: 0, startedAt };
+      const snapshots = [];
+      let done = 0;
+      let failed = 0;
+      for (const domain of domainRecords) {
+        done += 1;
+        if (domain.ssl && !domain.ssl.ok) failed += 1;
+        snapshots.push({ id: jobId, kind: "check-all", status: "running", done, total: ids.length, failed, startedAt });
+      }
+      scheduleDomainJob(initial, snapshots, "done", "Check complete");
+      return { ...initial };
+    },
+    CancelDomainJob: async (jobId) => {
+      const job = domainJobs[jobId];
+      if (!job) throw new Error("job not found");
+      if (job.status === "running") {
+        for (const timer of domainJobTimers[jobId] || []) window.clearTimeout(timer);
+        const cancelled = {
+          ...job,
+          status: "cancelled",
+          message: job.kind === "import" ? "Import cancelled" : "Check cancelled",
+          finishedAt: new Date().toISOString(),
+        };
+        domainJobs[jobId] = cancelled;
+        emitDomainEvent("domains:job", cancelled);
+      }
+    },
+    DomainJob: async (jobId) => {
+      if (!domainJobs[jobId]) throw new Error("job not found");
+      return { ...domainJobs[jobId] };
+    },
   };
 
   window.go = { main: { App: httpGo } };
@@ -2957,6 +3417,176 @@ async function captureDeploy(page, theme) {
   });
 }
 
+async function captureDomains(page, theme) {
+  const clearToasts = async () => {
+    try {
+      await page.evaluate(() => {
+        document.querySelectorAll(".toast-close").forEach((button) => button.click());
+      });
+    } catch {}
+    await page.waitForTimeout(120);
+  };
+  const assertNoOverflow = async (label) => {
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1,
+    );
+    if (overflow) throw new Error(`${label} has horizontal overflow`);
+  };
+
+  const card = page.locator(".service-hub-card").filter({ hasText: "Domains" });
+  await card.waitFor();
+  const homeText = await card.innerText();
+  if (!homeText.includes("expiring soon")) {
+    throw new Error(`Domains home card missing expiring warning: ${homeText}`);
+  }
+  await shot(page, `home-domains-${theme}`);
+
+  await card.click();
+  await page.waitForSelector(".dom-hero", { timeout: 5000 });
+  await page.waitForSelector(".dom-row");
+  await page.waitForTimeout(350);
+  if ((await page.locator(".dom-row").count()) !== 5) {
+    throw new Error("Domains list did not render all 5 rows");
+  }
+  if ((await page.locator(".dom-alert-banner .dom-alert-row").count()) !== 2) {
+    throw new Error("Domains alert banner did not show the 2 active alerts");
+  }
+  await assertNoOverflow("Domains list");
+  const tableOverflow = await page
+    .locator(".dom-table-wrap")
+    .evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+  if (tableOverflow) throw new Error("Domains table overflows horizontally");
+  for (const selector of [".dom-toolbar", ".dom-list-head"]) {
+    const clipped = await page
+      .locator(selector)
+      .evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+    if (clipped) throw new Error(`${selector} overflows horizontally`);
+  }
+  await shot(page, `domains-list-${theme}`);
+
+  // Domains appears in Settings → Services and can be toggled.
+  await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Services", exact: true }).click();
+  await page.waitForTimeout(250);
+  const domainsToggle = page.locator(".service-settings-row").filter({ hasText: "Domains" });
+  if ((await domainsToggle.count()) !== 1) {
+    throw new Error("Domains service toggle missing from Settings → Services");
+  }
+  await shot(page, `settings-services-domains-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(250);
+
+  // Detail: healthy domain with SSL, DNS, registration lookup and alert history.
+  await page.locator(".dom-row").filter({ hasText: "rongomonch.com" }).click();
+  await page.waitForSelector(".dom-detail", { timeout: 5000 });
+  await page.waitForSelector(".dom-detail-grid");
+  await page.waitForTimeout(350);
+  const detailText = await page.locator(".dom-detail").innerText();
+  for (const required of [
+    "rongomonch.com",
+    "SSL certificate",
+    "DNS records",
+    "Registration lookup",
+    "Alert history",
+    "Use this expiry date",
+  ]) {
+    if (!detailText.includes(required)) {
+      throw new Error(`Domains detail missing "${required}"`);
+    }
+  }
+  if ((await page.locator(".dom-dns-group").count()) < 4) {
+    throw new Error("Domains detail did not group DNS records");
+  }
+  await assertNoOverflow("Domains detail");
+  await shot(page, `domains-detail-${theme}`);
+
+  await page.locator(".dom-detail-head").getByRole("button", { name: "Domains" }).click();
+  await page.waitForSelector(".dom-hero");
+  await page.waitForTimeout(250);
+
+  // Problem certificate / expired domain detail.
+  await page.locator(".dom-row").filter({ hasText: "decora.app" }).click();
+  await page.waitForSelector(".dom-detail");
+  await page.waitForTimeout(300);
+  const problemText = await page.locator(".dom-detail").innerText();
+  if (!problemText.includes("Certificate problem")) {
+    throw new Error("Problem certificate was not marked as a problem");
+  }
+  await shot(page, `domains-detail-problem-${theme}`);
+  await page.locator(".dom-detail-head").getByRole("button", { name: "Domains" }).click();
+  await page.waitForSelector(".dom-hero");
+  await page.waitForTimeout(250);
+
+  // Add form + duplicate warning.
+  await page.getByRole("button", { name: "Add domain", exact: true }).click();
+  await page.waitForSelector('[role="dialog"][aria-label="Add domain"]');
+  await page.waitForTimeout(250);
+  await shot(page, `domains-add-form-${theme}`);
+  await page.locator('[role="dialog"]').getByLabel("Domain name").fill("rongomonch.com");
+  await page.waitForSelector(".dom-dup-warning", { timeout: 4000 });
+  const duplicateText = await page.locator(".dom-dup-warning").innerText();
+  if (!duplicateText.includes("Already tracked")) {
+    throw new Error(`Duplicate warning missing: ${duplicateText}`);
+  }
+  await shot(page, `domains-add-duplicate-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel" }).click();
+  await page.waitForTimeout(250);
+
+  // Import dialog: preview, run, result.
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.waitForSelector('[role="dialog"][aria-label="Import domains"]');
+  const sample = [
+    "import.example.com,Cloudflare,2027-03-01,on",
+    "import.example.com,Cloudflare,2027-03-01,on",
+    "not a domain,Cloudflare,2027-03-01,on",
+    "second.example.org,Namecheap,2027-04-15,off",
+  ].join("\n");
+  await page.locator(".dom-import-text").fill(sample);
+  await page.waitForSelector(".dom-import-summary", { timeout: 4000 });
+  await page.waitForTimeout(300);
+  if ((await page.locator(".dom-invalid-row").count()) !== 1) {
+    throw new Error("Import preview did not list the invalid row");
+  }
+  await shot(page, `domains-import-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: /Import 2 domains/ }).click();
+  await page.waitForSelector(".dom-import-result.done", { timeout: 6000 });
+  await page.waitForTimeout(250);
+  const resultText = await page.locator(".dom-import-result").innerText();
+  if (!resultText.includes("added") || !resultText.includes("skipped")) {
+    throw new Error(`Import result summary missing: ${resultText}`);
+  }
+  await shot(page, `domains-import-result-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Close" }).click();
+  await page.waitForTimeout(500);
+  if ((await page.locator(".dom-row").filter({ hasText: "import.example.com" }).count()) !== 1) {
+    throw new Error("Imported domain did not appear in the list");
+  }
+  await clearToasts();
+
+  // Empty state.
+  await page.evaluate(() => {
+    try {
+      localStorage.setItem("__domainsEmpty", "1");
+    } catch {}
+  });
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForSelector(".topbar", { timeout: 6000 });
+  await page.waitForTimeout(300);
+  await page.locator(".service-hub-card").filter({ hasText: "Domains" }).click();
+  await page.waitForSelector(".dom-empty-card", { timeout: 5000 });
+  await page.waitForTimeout(250);
+  const emptyText = await page.locator(".dom-empty-card").innerText();
+  if (!emptyText.includes("Add your first domain")) {
+    throw new Error(`Empty state missing first-domain action: ${emptyText}`);
+  }
+  await shot(page, `domains-empty-${theme}`);
+  await page.evaluate(() => {
+    try {
+      localStorage.removeItem("__domainsEmpty");
+    } catch {}
+  });
+}
+
 async function run(theme) {
   const context = await browser.newContext({
     viewport: { width: VIEW_W, height: VIEW_H },
@@ -2980,6 +3610,15 @@ async function run(theme) {
 
   if (DEPLOY_SHOTS) {
     await captureDeploy(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
+  }
+
+  if (DOMAINS_SHOTS) {
+    await captureDomains(page, theme);
     if (errors.length) {
       console.log(`[${theme}] console errors:`, errors.slice(0, 8));
     }
@@ -3127,7 +3766,7 @@ async function run(theme) {
   await page.getByRole("button", { name: "Services", exact: true }).click();
   await page.waitForTimeout(300);
   await shot(page, `settings-services-${theme}`);
-  for (const label of ["Servers", "Databases", "Notes"]) {
+  for (const label of ["Servers", "Databases", "Domains", "Notes"]) {
     await page
       .locator(".service-settings-row")
       .filter({ hasText: label })
@@ -3148,7 +3787,7 @@ async function run(theme) {
   }
   await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Services", exact: true }).click();
-  for (const label of ["Servers", "Databases", "Notes"]) {
+  for (const label of ["Servers", "Databases", "Domains", "Notes"]) {
     await page
       .locator(".service-settings-row")
       .filter({ hasText: label })
