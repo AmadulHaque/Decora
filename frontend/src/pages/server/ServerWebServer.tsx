@@ -52,6 +52,7 @@ async function copyText(text: string) {
 }
 
 export default function ServerWebServer(props: { serverId: string; reloadKey?: number }) {
+  const [tab, setTab] = useState<"servers" | "sites" | "ports">("servers");
   const [busy, setBusy] = useState("");
   const [siteEditor, setSiteEditor] = useState<{ site: WebServerSite | null } | null>(null);
   const [logs, setLogs] = useState<{
@@ -274,571 +275,640 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
         )}
       </section>
 
-      <section className="ws-section">
-        <div className="wsp-section-head">
-          <span className="wsp-section-ico ok">
-            <Icon name="server" size={16} />
-          </span>
-          <div className="wsp-section-title">
-            <h3>
-              Enabled on this server <span className="ws-count">{installedServers.length}</span>
-            </h3>
-          </div>
-          <div className="wsp-section-tools">
-            {loading && <Spinner size={14} />}
-            <button
-              className="icon-button wsp-refresh"
-              title="Refresh web servers"
-              aria-label="Refresh web servers"
-              onClick={() => void load()}
-            >
-              <Icon name="refresh" size={15} />
-            </button>
-          </div>
-        </div>
+      <div className="wsp-tabs" role="tablist" aria-label="Web server sections">
+        <button
+          type="button"
+          role="tab"
+          id="wsp-tab-servers"
+          aria-controls="wsp-panel-servers"
+          aria-selected={tab === "servers"}
+          className={`wsp-tab ${tab === "servers" ? "active" : ""}`}
+          onClick={() => setTab("servers")}
+        >
+          <Icon name="server" size={14} />
+          <span>Servers</span>
+          <span className="ws-count">{installedServers.length + availableServers.length}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="wsp-tab-sites"
+          aria-controls="wsp-panel-sites"
+          aria-selected={tab === "sites"}
+          className={`wsp-tab ${tab === "sites" ? "active" : ""}`}
+          onClick={() => setTab("sites")}
+        >
+          <Icon name="globe" size={14} />
+          <span>Sites</span>
+          <span className="ws-count">{sites.length}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="wsp-tab-ports"
+          aria-controls="wsp-panel-ports"
+          aria-selected={tab === "ports"}
+          className={`wsp-tab ${tab === "ports" ? "active" : ""}`}
+          onClick={() => setTab("ports")}
+        >
+          <Icon name="network" size={14} />
+          <span>Ports</span>
+          <span className="ws-count">{ports.length}</span>
+        </button>
+      </div>
 
-        {installedServers.length === 0 ? (
-          <div className="ws-panel ws-panel-empty">
-            <EmptyState
-              mark={<Icon name="globe" size={20} />}
-              title="No web server enabled yet"
-                    />
-          </div>
-        ) : (
-          <div className="wsp-enabled-list">
-            {installedServers.map((server) => (
-              <article
-                className={`wsp-server-card ${server.active ? "is-running" : "is-stopped"}`}
-                key={server.name}
-              >
-                <div className="wsp-server-top">
-                  <div className="wsp-server-id">
-                    <span className="wsp-server-logo">
-                      <Icon name="globe" size={20} />
-                    </span>
-                    <div className="wsp-server-heading">
-                      <div className="wsp-server-name-row">
-                        <h4>{server.label}</h4>
-                        {server.version && <span className="wsp-version">{server.version}</span>}
-                        <span className={`ws-chip ${server.active ? "ok" : "off"}`}>
-                          <span className={`status-dot ${server.active ? "" : "off"}`} />
-                          {server.active ? "Running" : "Stopped"}
-                        </span>
-                        <span className={`ws-chip ${server.bootEnabled ? "ok" : "off"}`}>
-                          <Icon name="power" size={11} />
-                          {server.bootEnabled ? "Starts on boot" : "Manual start"}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                  <dl className="wsp-facts">
-                    <div>
-                      <dt>Service</dt>
-                      <dd className="mono">{server.name}</dd>
-                    </div>
-                    <div>
-                      <dt>Version</dt>
-                      <dd>{server.version || "—"}</dd>
-                    </div>
-                    <div>
-                      <dt>Config</dt>
-                      <dd className="mono" title={server.configDir}>
-                        {server.configDir || "—"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Boot</dt>
-                      <dd>{server.bootState || (server.bootEnabled ? "enabled" : "disabled")}</dd>
-                    </div>
-                  </dl>
-                </div>
-
-                <div className="wsp-server-actions">
-                  <div className="wsp-action-group">
-                    <span className="wsp-action-label">Service</span>
-                    <div className="wsp-action-buttons">
-                      {server.active ? (
-                        <button
-                          type="button"
-                          className="btn secondary small"
-                          disabled={
-                            busy === `${server.name}:stop` ||
-                            busy === `${server.name}:start` ||
-                            actionsBlocked
-                          }
-                          title={actionsBlocked ? `Unavailable: ${blockedReason}` : "Stop service"}
-                          onClick={() => void act(server.name, "stop")}
-                        >
-                          {busy === `${server.name}:stop` ? (
-                            <Spinner size={12} />
-                          ) : (
-                            <Icon name="power" size={13} />
-                          )}{" "}
-                          Stop
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn primary small"
-                          disabled={
-                            busy === `${server.name}:stop` ||
-                            busy === `${server.name}:start` ||
-                            actionsBlocked
-                          }
-                          title={actionsBlocked ? `Unavailable: ${blockedReason}` : "Start service"}
-                          onClick={() => void act(server.name, "start")}
-                        >
-                          {busy === `${server.name}:start` ? (
-                            <Spinner size={12} />
-                          ) : (
-                            <Icon name="power" size={13} />
-                          )}{" "}
-                          Start
-                        </button>
-                      )}
-                      {renderAction(server, "restart", "Restart", { icon: "refresh" })}
-                      {renderAction(server, "reload", "Reload", { icon: "refresh" })}
-                      {renderAction(server, "test", "Test config", { icon: "shield", ghost: true })}
-                    </div>
-                  </div>
-
-                  <div className="wsp-action-group">
-                    <span className="wsp-action-label">Boot</span>
-                    <div className="wsp-action-buttons">
-                      <button
-                        type="button"
-                        className="btn secondary small"
-                        disabled={
-                          busy === `${server.name}:enable` ||
-                          busy === `${server.name}:disable` ||
-                          actionsBlocked
-                        }
-                        title={
-                          actionsBlocked
-                            ? `Unavailable: ${blockedReason}`
-                            : server.bootEnabled
-                              ? "Do not start on boot"
-                              : "Start automatically on boot"
-                        }
-                        onClick={() =>
-                          void act(server.name, server.bootEnabled ? "disable" : "enable")
-                        }
-                      >
-                        {busy === `${server.name}:enable` ||
-                        busy === `${server.name}:disable` ? (
-                          <Spinner size={12} />
-                        ) : (
-                          <Icon name="power" size={13} />
-                        )}{" "}
-                        {server.bootEnabled ? "Disable at boot" : "Enable at boot"}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="wsp-action-group">
-                    <span className="wsp-action-label">Logs & config</span>
-                    <div className="wsp-action-buttons">
-                      {server.logError && (
-                        <button
-                          type="button"
-                          className="btn ghost small"
-                          onClick={() =>
-                            setLogs({ name: server.name, kind: "error", label: server.label })
-                          }
-                        >
-                          <Icon name="file" size={13} /> Error log
-                        </button>
-                      )}
-                      {server.logAccess && (
-                        <button
-                          type="button"
-                          className="btn ghost small"
-                          onClick={() =>
-                            setLogs({ name: server.name, kind: "access", label: server.label })
-                          }
-                        >
-                          <Icon name="file" size={13} /> Access log
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn ghost small"
-                        onClick={() => setConfigOpen(true)}
-                      >
-                        <Icon name="file" size={13} /> Config files
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="wsp-action-end">
-                    <button
-                      type="button"
-                      className="btn danger small"
-                      disabled={actionsBlocked}
-                      title={actionsBlocked ? `Unavailable: ${blockedReason}` : `Uninstall ${server.label}`}
-                      onClick={() => setUninstall(server)}
-                    >
-                      <Icon name="trash" size={13} /> Uninstall
-                    </button>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="ws-section">
-        <div className="wsp-section-head">
-          <span className="wsp-section-ico accent">
-            <Icon name="download" size={16} />
-          </span>
-          <div className="wsp-section-title">
-            <h3>
-              Available to enable <span className="ws-count">{availableServers.length}</span>
-            </h3>
-          </div>
-        </div>
-
-        {availableServers.length === 0 ? (
-          <div className="ws-panel ws-panel-empty wsp-available-empty">
-            <p className="ws-empty-text">
-              Nginx, Apache HTTP Server, Caddy, OpenLiteSpeed and Lighttpd are already installed.
-            </p>
-          </div>
-        ) : (
-          <div className="wsp-available-grid">
-            {availableServers.map((server) => {
-              const blocked = installBlockedReason(server);
-              const pkgStatus = server.packageStatus || "unknown";
-              const installBusy = busy === `${server.name}:install`;
-              return (
-                <article
-                  key={server.name}
-                  className={`wsp-available-card ${blocked ? "is-blocked" : ""}`}
+      {tab === "servers" && (
+        <div
+          className="wsp-tabpanel"
+          id="wsp-panel-servers"
+          role="tabpanel"
+          aria-labelledby="wsp-tab-servers"
+        >
+          <section className="ws-section">
+            <div className="wsp-section-head">
+              <span className="wsp-section-ico ok">
+                <Icon name="server" size={16} />
+              </span>
+              <div className="wsp-section-title">
+                <h3>
+                  Enabled on this server <span className="ws-count">{installedServers.length}</span>
+                </h3>
+              </div>
+              <div className="wsp-section-tools">
+                {loading && <Spinner size={14} />}
+                <button
+                  className="icon-button wsp-refresh"
+                  title="Refresh web servers"
+                  aria-label="Refresh web servers"
+                  onClick={() => void load()}
                 >
-                  <div className="wsp-available-head">
-                    <span className="wsp-available-icon">
-                      <Icon name="globe" size={18} />
-                    </span>
-                    <div className="wsp-available-text">
-                      <div className="wsp-available-title-row">
-                        <h4>{server.label}</h4>
-                        <span className={`ws-chip ${blocked ? "off" : "accent"}`}>
-                          {blocked ? "Prerequisite missing" : "Available"}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="wsp-available-meta">
-                    <span>
-                      Package <code className="mono">{server.package || server.name}</code>
-                    </span>
-                    <span>
-                      Config <code className="mono" title={server.configDir}>{server.configDir || "—"}</code>
-                    </span>
-                  </div>
-
-                  <div className={`wsp-pkg-status ${pkgStatus}`}>
-                    <Icon
-                      name={
-                        pkgStatus === "missing"
-                          ? "warning"
-                          : pkgStatus === "available"
-                            ? "check"
-                            : "info"
-                      }
-                      size={13}
-                    />
-                    <span>
-                      {server.packageDetail || "Package availability is checked during install."}
-                    </span>
-                  </div>
-                  {blocked && pkgStatus === "missing" && actionsBlocked && (
-                    <div className="wsp-pkg-note">
-                      Also blocked by: {blockingPrereqs.map((item) => item.label).join(", ")}.
-                    </div>
-                  )}
-
-                  <div className="wsp-available-foot">
-                    <button
-                      type="button"
-                      className="btn primary small"
-                      disabled={Boolean(blocked) || installBusy}
-                      title={blocked || `Install ${server.label}`}
-                      onClick={() => void act(server.name, "install")}
-                    >
-                      {installBusy ? (
-                        <Spinner size={12} />
-                      ) : (
-                        <Icon name="download" size={13} />
-                      )}{" "}
-                      Install
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {nginx ? (
-        <section className="ws-section">
-          <div className="wsp-section-head">
-            <span className="wsp-section-ico">
-              <Icon name="globe" size={16} />
-            </span>
-            <div className="wsp-section-title">
-              <h3>
-                Nginx sites <span className="ws-count">{sites.length}</span>
-              </h3>
+                  <Icon name="refresh" size={15} />
+                </button>
+              </div>
             </div>
-            <div className="wsp-section-tools">
-              <button
-                className="icon-button"
-                title="Refresh sites"
-                onClick={() => void load()}
-              >
-                <Icon name="refresh" size={15} />
-              </button>
-              <button
-                type="button"
-                className="btn primary small"
-                disabled={actionsBlocked}
-                title={actionsBlocked ? `Unavailable: ${blockedReason}` : "Add a new Nginx site"}
-                onClick={() => setSiteEditor({ site: null })}
-              >
-                <Icon name="plus" size={13} /> Add site
-              </button>
-            </div>
-          </div>
 
-          {sites.length === 0 ? (
-            <div className="ws-panel ws-panel-empty">
-              <EmptyState
-                mark={<Icon name="globe" size={20} />}
-                title="No sites yet"
-                action={
-                  <button
-                    type="button"
-                    className="btn primary"
-                    disabled={actionsBlocked}
-                    title={actionsBlocked ? `Unavailable: ${blockedReason}` : undefined}
-                    onClick={() => setSiteEditor({ site: null })}
+            {installedServers.length === 0 ? (
+              <div className="ws-panel ws-panel-empty">
+                <EmptyState
+                  mark={<Icon name="globe" size={20} />}
+                  title="No web server enabled yet"
+                />
+              </div>
+            ) : (
+              <div className="wsp-enabled-list">
+                {installedServers.map((server) => (
+                  <article
+                    className={`wsp-server-card ${server.active ? "is-running" : "is-stopped"}`}
+                    key={server.name}
                   >
-                    <Icon name="plus" size={14} /> Add a site
-                  </button>
-                }
-              />
-            </div>
-          ) : (
-            <div className="ws-site-list">
-              {sites.map((site) => {
-                const canEdit = site.domains.length > 0;
-                const certDays = site.certificate?.days ?? 0;
-                const certExpiring = certDays > 0 && certDays <= 30;
-                const targetValue =
-                  site.kind === "proxy" && site.proxyTarget ? site.proxyTarget : site.folder;
-                const targetLabel = site.kind === "proxy" ? "Forwards to" : "Folder";
-                return (
-                  <article className="ws-site-list-item" key={site.configPath + site.name}>
-                    <div className="ws-site-row-top">
-                      <div className="ws-site-row-main">
-                        <span className={`ws-site-icon ${site.kind}`}>
-                          <Icon name={kindIcon(site.kind)} size={17} />
+                    <div className="wsp-server-top">
+                      <div className="wsp-server-id">
+                        <span className="wsp-server-logo">
+                          <Icon name="globe" size={20} />
                         </span>
-                        <div className="ws-site-row-title">
-                          <div className="ws-site-domain-row">
-                            <span className="ws-site-domain" title={siteTitle(site)}>
-                              {siteTitle(site)}
+                        <div className="wsp-server-heading">
+                          <div className="wsp-server-name-row">
+                            <h4>{server.label}</h4>
+                            {server.version && <span className="wsp-version">{server.version}</span>}
+                            <span className={`ws-chip ${server.active ? "ok" : "off"}`}>
+                              <span className={`status-dot ${server.active ? "" : "off"}`} />
+                              {server.active ? "Running" : "Stopped"}
                             </span>
-                            {site.default && <span className="ws-chip accent">Default</span>}
-                            {site.enabled ? (
-                              <span className="ws-chip ok">Enabled</span>
-                            ) : (
-                              <span className="ws-chip off">Disabled</span>
-                            )}
-                            <span className={`ws-chip ws-kind-chip ${site.kind}`}>
-                              <Icon name={kindIcon(site.kind)} size={11} /> {kindLabel(site.kind)}
+                            <span className={`ws-chip ${server.bootEnabled ? "ok" : "off"}`}>
+                              <Icon name="power" size={11} />
+                              {server.bootEnabled ? "Starts on boot" : "Manual start"}
                             </span>
-                            {site.https && (
-                              <span className="ws-chip ok">
-                                <Icon name="lock" size={11} /> HTTPS
-                              </span>
-                            )}
-                          </div>
-                          <div className="ws-site-row-facts">
-                            {targetValue && (
-                              <div className="ws-site-row-fact">
-                                <span>{targetLabel}</span>
-                                <strong title={targetValue}>{targetValue}</strong>
-                              </div>
-                            )}
-                            {site.domains.length > 1 && (
-                              <div className="ws-site-row-fact">
-                                <span>Domains</span>
-                                <strong title={site.domains.join(", ")}>
-                                  {site.domains.join(", ")}
-                                </strong>
-                              </div>
-                            )}
-                            {site.certificate && (
-                              <div className="ws-site-row-fact cert">
-                                <span>Certificate</span>
-                                <strong
-                                  title={site.certificate.subject || site.certificate.path}
-                                >
-                                  {site.certificate.subject || site.certificate.path}
-                                </strong>
-                                {site.certificate.expires && (
-                                  <em className={certExpiring ? "ws-cert-warn" : "ws-cert-ok"}>
-                                    {site.certificate.expires}
-                                    {site.certificate.days ? ` · ${site.certificate.days}d` : ""}
-                                  </em>
-                                )}
-                              </div>
-                            )}
                           </div>
                         </div>
                       </div>
-                      <div className="ws-site-actions">
-                        <button
-                          type="button"
-                          className="btn secondary small"
-                          disabled={!canEdit || actionsBlocked}
-                          title={
-                            actionsBlocked
-                              ? `Unavailable: ${blockedReason}`
-                              : canEdit
-                                ? "Edit site"
-                                : "Default catch-all sites have no domain to edit"
-                          }
-                          onClick={() => setSiteEditor({ site })}
-                        >
-                          <Icon name="edit" size={13} /> Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-button small"
-                          title="Copy config path"
-                          onClick={() => void copyText(site.configPath)}
-                        >
-                          <Icon name="copy" size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-button small danger"
-                          title={actionsBlocked ? `Unavailable: ${blockedReason}` : "Delete site"}
-                          disabled={actionsBlocked}
-                          onClick={() => setRemoveSite(site)}
-                        >
-                          <Icon name="trash" size={14} />
-                        </button>
-                      </div>
+                      <dl className="wsp-facts">
+                        <div>
+                          <dt>Service</dt>
+                          <dd className="mono">{server.name}</dd>
+                        </div>
+                        <div>
+                          <dt>Version</dt>
+                          <dd>{server.version || "—"}</dd>
+                        </div>
+                        <div>
+                          <dt>Config</dt>
+                          <dd className="mono" title={server.configDir}>
+                            {server.configDir || "—"}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>Boot</dt>
+                          <dd>{server.bootState || (server.bootEnabled ? "enabled" : "disabled")}</dd>
+                        </div>
+                      </dl>
                     </div>
 
-                    <div className="ws-site-row-foot">
-                      <div className="ws-site-config-row">
-                        <Icon name="file" size={12} />
-                        <span className="ws-site-config mono" title={site.configPath}>
-                          {site.configPath}
-                        </span>
-                        {site.lines && <span className="ws-site-lines">· lines {site.lines}</span>}
+                    <div className="wsp-server-actions">
+                      <div className="wsp-action-group">
+                        <span className="wsp-action-label">Service</span>
+                        <div className="wsp-action-buttons">
+                          {server.active ? (
+                            <button
+                              type="button"
+                              className="btn secondary small"
+                              disabled={
+                                busy === `${server.name}:stop` ||
+                                busy === `${server.name}:start` ||
+                                actionsBlocked
+                              }
+                              title={actionsBlocked ? `Unavailable: ${blockedReason}` : "Stop service"}
+                              onClick={() => void act(server.name, "stop")}
+                            >
+                              {busy === `${server.name}:stop` ? (
+                                <Spinner size={12} />
+                              ) : (
+                                <Icon name="power" size={13} />
+                              )}{" "}
+                              Stop
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn primary small"
+                              disabled={
+                                busy === `${server.name}:stop` ||
+                                busy === `${server.name}:start` ||
+                                actionsBlocked
+                              }
+                              title={actionsBlocked ? `Unavailable: ${blockedReason}` : "Start service"}
+                              onClick={() => void act(server.name, "start")}
+                            >
+                              {busy === `${server.name}:start` ? (
+                                <Spinner size={12} />
+                              ) : (
+                                <Icon name="power" size={13} />
+                              )}{" "}
+                              Start
+                            </button>
+                          )}
+                          {renderAction(server, "restart", "Restart", { icon: "refresh" })}
+                          {renderAction(server, "reload", "Reload", { icon: "refresh" })}
+                          {renderAction(server, "test", "Test config", { icon: "shield", ghost: true })}
+                        </div>
                       </div>
-                      <div className="ws-site-foot-links">
+
+                      <div className="wsp-action-group">
+                        <span className="wsp-action-label">Boot</span>
+                        <div className="wsp-action-buttons">
+                          <button
+                            type="button"
+                            className="btn secondary small"
+                            disabled={
+                              busy === `${server.name}:enable` ||
+                              busy === `${server.name}:disable` ||
+                              actionsBlocked
+                            }
+                            title={
+                              actionsBlocked
+                                ? `Unavailable: ${blockedReason}`
+                                : server.bootEnabled
+                                  ? "Do not start on boot"
+                                  : "Start automatically on boot"
+                            }
+                            onClick={() =>
+                              void act(server.name, server.bootEnabled ? "disable" : "enable")
+                            }
+                          >
+                            {busy === `${server.name}:enable` ||
+                            busy === `${server.name}:disable` ? (
+                              <Spinner size={12} />
+                            ) : (
+                              <Icon name="power" size={13} />
+                            )}{" "}
+                            {server.bootEnabled ? "Disable at boot" : "Enable at boot"}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="wsp-action-group">
+                        <span className="wsp-action-label">Logs & config</span>
+                        <div className="wsp-action-buttons">
+                          {server.logError && (
+                            <button
+                              type="button"
+                              className="btn ghost small"
+                              onClick={() =>
+                                setLogs({ name: server.name, kind: "error", label: server.label })
+                              }
+                            >
+                              <Icon name="file" size={13} /> Error log
+                            </button>
+                          )}
+                          {server.logAccess && (
+                            <button
+                              type="button"
+                              className="btn ghost small"
+                              onClick={() =>
+                                setLogs({ name: server.name, kind: "access", label: server.label })
+                              }
+                            >
+                              <Icon name="file" size={13} /> Access log
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn ghost small"
+                            onClick={() => setConfigOpen(true)}
+                          >
+                            <Icon name="file" size={13} /> Config files
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="wsp-action-end">
                         <button
                           type="button"
-                          className="ws-link-button"
-                          onClick={() => setLogs({ name: "nginx", kind: "access", label: "Nginx" })}
+                          className="btn danger small"
+                          disabled={actionsBlocked}
+                          title={actionsBlocked ? `Unavailable: ${blockedReason}` : `Uninstall ${server.label}`}
+                          onClick={() => setUninstall(server)}
                         >
-                          <Icon name="file" size={12} /> Access log
-                        </button>
-                        <button
-                          type="button"
-                          className="ws-link-button"
-                          onClick={() => setLogs({ name: "nginx", kind: "error", label: "Nginx" })}
-                        >
-                          <Icon name="file" size={12} /> Error log
+                          <Icon name="trash" size={13} /> Uninstall
                         </button>
                       </div>
                     </div>
                   </article>
-                );
-              })}
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="ws-section">
+            <div className="wsp-section-head">
+              <span className="wsp-section-ico accent">
+                <Icon name="download" size={16} />
+              </span>
+              <div className="wsp-section-title">
+                <h3>
+                  Available to enable <span className="ws-count">{availableServers.length}</span>
+                </h3>
+              </div>
             </div>
-          )}
-        </section>
-      ) : (
-        <section className="ws-section">
-          <div className="wsp-section-head">
-            <span className="wsp-section-ico">
-              <Icon name="globe" size={16} />
-            </span>
-            <div className="wsp-section-title">
-              <h3>Sites</h3>
-            </div>
-          </div>
-          <div className="wsp-prereq-panel">
-            <span className="wsp-prereq-panel-icon">
-              <Icon name="info" size={18} />
-            </span>
-            <div>
-              <strong>Nginx is required to manage sites</strong>
-              <p>
-                Install and enable Nginx from Available to enable above to add static, PHP or
-                reverse-proxy sites.
-              </p>
-            </div>
-          </div>
-        </section>
+
+            {availableServers.length === 0 ? (
+              <div className="ws-panel ws-panel-empty wsp-available-empty">
+                <p className="ws-empty-text">
+                  Nginx, Apache HTTP Server, Caddy, OpenLiteSpeed and Lighttpd are already installed.
+                </p>
+              </div>
+            ) : (
+              <div className="wsp-available-grid">
+                {availableServers.map((server) => {
+                  const blocked = installBlockedReason(server);
+                  const pkgStatus = server.packageStatus || "unknown";
+                  const installBusy = busy === `${server.name}:install`;
+                  return (
+                    <article
+                      key={server.name}
+                      className={`wsp-available-card ${blocked ? "is-blocked" : ""}`}
+                    >
+                      <div className="wsp-available-head">
+                        <span className="wsp-available-icon">
+                          <Icon name="globe" size={18} />
+                        </span>
+                        <div className="wsp-available-text">
+                          <div className="wsp-available-title-row">
+                            <h4>{server.label}</h4>
+                            <span className={`ws-chip ${blocked ? "off" : "accent"}`}>
+                              {blocked ? "Prerequisite missing" : "Available"}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="wsp-available-meta">
+                        <span>
+                          Package <code className="mono">{server.package || server.name}</code>
+                        </span>
+                        <span>
+                          Config <code className="mono" title={server.configDir}>{server.configDir || "—"}</code>
+                        </span>
+                      </div>
+
+                      <div className={`wsp-pkg-status ${pkgStatus}`}>
+                        <Icon
+                          name={
+                            pkgStatus === "missing"
+                              ? "warning"
+                              : pkgStatus === "available"
+                                ? "check"
+                                : "info"
+                          }
+                          size={13}
+                        />
+                        <span>
+                          {server.packageDetail || "Package availability is checked during install."}
+                        </span>
+                      </div>
+                      {blocked && pkgStatus === "missing" && actionsBlocked && (
+                        <div className="wsp-pkg-note">
+                          Also blocked by: {blockingPrereqs.map((item) => item.label).join(", ")}.
+                        </div>
+                      )}
+
+                      <div className="wsp-available-foot">
+                        <button
+                          type="button"
+                          className="btn primary small"
+                          disabled={Boolean(blocked) || installBusy}
+                          title={blocked || `Install ${server.label}`}
+                          onClick={() => void act(server.name, "install")}
+                        >
+                          {installBusy ? (
+                            <Spinner size={12} />
+                          ) : (
+                            <Icon name="download" size={13} />
+                          )}{" "}
+                          Install
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
       )}
 
-      <section className="wsp-panel">
-        <div className="wsp-panel-head">
-          <span className="wsp-panel-icon">
-            <Icon name="network" size={16} />
-          </span>
-          <div className="wsp-section-title">
-            <h3>
-              Listening ports <span className="ws-count">{ports.length}</span>
-            </h3>
-          </div>
-        </div>
-        {ports.length === 0 ? (
-          <p className="ws-empty-text">No web server listener detected.</p>
-        ) : (
-          <div className="wsp-port-list">
-            {ports.map((port, index) => {
-              const local = port.local || port.raw || "";
-              const portLabel = local.includes(":443")
-                ? "HTTPS"
-                : local.includes(":80")
-                  ? "HTTP"
-                  : "";
-              return (
-                <div
-                  className="wsp-port-row"
-                  key={`${port.proto}:${port.local}:${port.process}:${index}`}
-                  title={port.raw}
-                >
-                  <span className="ws-port-proto">{port.proto || "tcp"}</span>
-                  <span className="wsp-port-local mono">{local}</span>
-                  <span className="wsp-port-service">{port.process || "—"}</span>
-                  {portLabel ? (
-                    <span className={`ws-chip ${portLabel === "HTTPS" ? "ok" : "accent"}`}>
-                      {portLabel}
-                    </span>
-                  ) : (
-                    <span />
-                  )}
+      {tab === "sites" && (
+        <div
+          className="wsp-tabpanel"
+          id="wsp-panel-sites"
+          role="tabpanel"
+          aria-labelledby="wsp-tab-sites"
+        >
+          {nginx ? (
+            <section className="ws-section">
+              <div className="wsp-section-head">
+                <span className="wsp-section-ico">
+                  <Icon name="globe" size={16} />
+                </span>
+                <div className="wsp-section-title">
+                  <h3>
+                    Nginx sites <span className="ws-count">{sites.length}</span>
+                  </h3>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+                <div className="wsp-section-tools">
+                  <button
+                    className="icon-button"
+                    title="Refresh sites"
+                    onClick={() => void load()}
+                  >
+                    <Icon name="refresh" size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn primary small"
+                    disabled={actionsBlocked}
+                    title={actionsBlocked ? `Unavailable: ${blockedReason}` : "Add a new Nginx site"}
+                    onClick={() => setSiteEditor({ site: null })}
+                  >
+                    <Icon name="plus" size={13} /> Add site
+                  </button>
+                </div>
+              </div>
+
+              {sites.length === 0 ? (
+                <div className="ws-panel ws-panel-empty">
+                  <EmptyState
+                    mark={<Icon name="globe" size={20} />}
+                    title="No sites yet"
+                    action={
+                      <button
+                        type="button"
+                        className="btn primary"
+                        disabled={actionsBlocked}
+                        title={actionsBlocked ? `Unavailable: ${blockedReason}` : undefined}
+                        onClick={() => setSiteEditor({ site: null })}
+                      >
+                        <Icon name="plus" size={14} /> Add a site
+                      </button>
+                    }
+                  />
+                </div>
+              ) : (
+                <div className="ws-site-list">
+                  {sites.map((site) => {
+                    const canEdit = site.domains.length > 0;
+                    const certDays = site.certificate?.days ?? 0;
+                    const certExpiring = certDays > 0 && certDays <= 30;
+                    const targetValue =
+                      site.kind === "proxy" && site.proxyTarget ? site.proxyTarget : site.folder;
+                    const targetLabel = site.kind === "proxy" ? "Forwards to" : "Folder";
+                    return (
+                      <article className="ws-site-list-item" key={site.configPath + site.name}>
+                        <div className="ws-site-row-top">
+                          <div className="ws-site-row-main">
+                            <span className={`ws-site-icon ${site.kind}`}>
+                              <Icon name={kindIcon(site.kind)} size={17} />
+                            </span>
+                            <div className="ws-site-row-title">
+                              <div className="ws-site-domain-row">
+                                <span className="ws-site-domain" title={siteTitle(site)}>
+                                  {siteTitle(site)}
+                                </span>
+                                {site.default && <span className="ws-chip accent">Default</span>}
+                                {site.enabled ? (
+                                  <span className="ws-chip ok">Enabled</span>
+                                ) : (
+                                  <span className="ws-chip off">Disabled</span>
+                                )}
+                                <span className={`ws-chip ws-kind-chip ${site.kind}`}>
+                                  <Icon name={kindIcon(site.kind)} size={11} /> {kindLabel(site.kind)}
+                                </span>
+                                {site.https && (
+                                  <span className="ws-chip ok">
+                                    <Icon name="lock" size={11} /> HTTPS
+                                  </span>
+                                )}
+                              </div>
+                              <div className="ws-site-row-facts">
+                                {targetValue && (
+                                  <div className="ws-site-row-fact">
+                                    <span>{targetLabel}</span>
+                                    <strong title={targetValue}>{targetValue}</strong>
+                                  </div>
+                                )}
+                                {site.domains.length > 1 && (
+                                  <div className="ws-site-row-fact">
+                                    <span>Domains</span>
+                                    <strong title={site.domains.join(", ")}>
+                                      {site.domains.join(", ")}
+                                    </strong>
+                                  </div>
+                                )}
+                                {site.certificate && (
+                                  <div className="ws-site-row-fact cert">
+                                    <span>Certificate</span>
+                                    <strong
+                                      title={site.certificate.subject || site.certificate.path}
+                                    >
+                                      {site.certificate.subject || site.certificate.path}
+                                    </strong>
+                                    {site.certificate.expires && (
+                                      <em className={certExpiring ? "ws-cert-warn" : "ws-cert-ok"}>
+                                        {site.certificate.expires}
+                                        {site.certificate.days ? ` · ${site.certificate.days}d` : ""}
+                                      </em>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="ws-site-actions">
+                            <button
+                              type="button"
+                              className="btn secondary small"
+                              disabled={!canEdit || actionsBlocked}
+                              title={
+                                actionsBlocked
+                                  ? `Unavailable: ${blockedReason}`
+                                  : canEdit
+                                    ? "Edit site"
+                                    : "Default catch-all sites have no domain to edit"
+                              }
+                              onClick={() => setSiteEditor({ site })}
+                            >
+                              <Icon name="edit" size={13} /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-button small"
+                              title="Copy config path"
+                              onClick={() => void copyText(site.configPath)}
+                            >
+                              <Icon name="copy" size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-button small danger"
+                              title={actionsBlocked ? `Unavailable: ${blockedReason}` : "Delete site"}
+                              disabled={actionsBlocked}
+                              onClick={() => setRemoveSite(site)}
+                            >
+                              <Icon name="trash" size={14} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="ws-site-row-foot">
+                          <div className="ws-site-config-row">
+                            <Icon name="file" size={12} />
+                            <span className="ws-site-config mono" title={site.configPath}>
+                              {site.configPath}
+                            </span>
+                            {site.lines && <span className="ws-site-lines">· lines {site.lines}</span>}
+                          </div>
+                          <div className="ws-site-foot-links">
+                            <button
+                              type="button"
+                              className="ws-link-button"
+                              onClick={() => setLogs({ name: "nginx", kind: "access", label: "Nginx" })}
+                            >
+                              <Icon name="file" size={12} /> Access log
+                            </button>
+                            <button
+                              type="button"
+                              className="ws-link-button"
+                              onClick={() => setLogs({ name: "nginx", kind: "error", label: "Nginx" })}
+                            >
+                              <Icon name="file" size={12} /> Error log
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          ) : (
+            <section className="ws-section">
+              <div className="wsp-section-head">
+                <span className="wsp-section-ico">
+                  <Icon name="globe" size={16} />
+                </span>
+                <div className="wsp-section-title">
+                  <h3>Sites</h3>
+                </div>
+              </div>
+              <div className="wsp-prereq-panel">
+                <span className="wsp-prereq-panel-icon">
+                  <Icon name="info" size={18} />
+                </span>
+                <div>
+                  <strong>Nginx is required to manage sites</strong>
+                  <p>
+                Install and enable Nginx from the Servers tab to add static, PHP or
+                    reverse-proxy sites.
+                  </p>
+                </div>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {tab === "ports" && (
+        <div
+          className="wsp-tabpanel"
+          id="wsp-panel-ports"
+          role="tabpanel"
+          aria-labelledby="wsp-tab-ports"
+        >
+          <section className="wsp-panel">
+            <div className="wsp-panel-head">
+              <span className="wsp-panel-icon">
+                <Icon name="network" size={16} />
+              </span>
+              <div className="wsp-section-title">
+                <h3>
+                  Listening ports <span className="ws-count">{ports.length}</span>
+                </h3>
+              </div>
+            </div>
+            {ports.length === 0 ? (
+              <p className="ws-empty-text">No web server listener detected.</p>
+            ) : (
+              <div className="wsp-port-list">
+                {ports.map((port, index) => {
+                  const local = port.local || port.raw || "";
+                  const portLabel = local.includes(":443")
+                    ? "HTTPS"
+                    : local.includes(":80")
+                      ? "HTTP"
+                      : "";
+                  return (
+                    <div
+                      className="wsp-port-row"
+                      key={`${port.proto}:${port.local}:${port.process}:${index}`}
+                      title={port.raw}
+                    >
+                      <span className="ws-port-proto">{port.proto || "tcp"}</span>
+                      <span className="wsp-port-local mono">{local}</span>
+                      <span className="wsp-port-service">{port.process || "—"}</span>
+                      {portLabel ? (
+                        <span className={`ws-chip ${portLabel === "HTTPS" ? "ok" : "accent"}`}>
+                          {portLabel}
+                        </span>
+                      ) : (
+                        <span />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
 
       {siteEditor && (
         <SiteDialog

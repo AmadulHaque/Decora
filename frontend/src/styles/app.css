@@ -11882,6 +11882,64 @@ body {
   gap: 14px;
 }
 
+.wsp-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow-x: auto;
+}
+
+.wsp-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.wsp-tab:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.wsp-tab.active {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.wsp-tab .icon {
+  color: currentColor;
+}
+
+.wsp-tab.active .ws-count {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent-text);
+}
+
+.wsp-tabpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
 .wsp-hero {
   position: relative;
   display: flex;

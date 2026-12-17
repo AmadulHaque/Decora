@@ -3643,9 +3643,16 @@ async function run(theme) {
       await page.locator(".wsp-available-grid").scrollIntoViewIfNeeded();
       await page.waitForTimeout(250);
       await shot(page, `server-web-available-${theme}`);
-      await page.locator(".ws-site-list").scrollIntoViewIfNeeded();
+      await page.getByRole("tab", { name: /Sites/ }).click();
+      await page.locator(".ws-site-list").waitFor();
       await page.waitForTimeout(250);
       await shot(page, `server-web-sites-${theme}`);
+      await page.getByRole("tab", { name: /Ports/ }).click();
+      await page.locator(".wsp-port-list").waitFor();
+      await page.waitForTimeout(250);
+      await shot(page, `server-web-ports-${theme}`);
+      await page.getByRole("tab", { name: /Servers/ }).click();
+      await page.waitForTimeout(200);
 
       await page.evaluate(() => {
         window.__webSudoMissing = true;
@@ -3679,6 +3686,7 @@ async function run(theme) {
       await page.locator(".content-scroll").evaluate((el) => {
         el.scrollTop = 0;
       });
+      await page.getByRole("tab", { name: /Sites/ }).click();
       await page.getByRole("button", { name: "Add site", exact: true }).click();
       await page.waitForSelector('[role="dialog"]');
       const phpOption = page.locator(".ws-kind-option").filter({ hasText: "PHP" });
@@ -3693,8 +3701,10 @@ async function run(theme) {
       await page.evaluate(() => {
         window.__webPhpMissing = false;
       });
+      await page.getByRole("tab", { name: /Servers/ }).click();
       await page.locator(".wsp-refresh").click();
       await page.waitForTimeout(350);
+      await page.getByRole("tab", { name: /Sites/ }).click();
       await page.getByRole("button", { name: "Add site", exact: true }).click();
       await page.waitForSelector('[role="dialog"]');
       await page.getByRole("button", { name: /Show the configuration/ }).click();
