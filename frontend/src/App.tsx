@@ -40,6 +40,7 @@ import Home from "./pages/Home";
 import FinanceTab from "./pages/FinanceTab";
 import ServerTab from "./pages/ServerTab";
 import DatabaseTab from "./pages/DatabaseTab";
+import DomainsTab from "./pages/DomainsTab";
 import NotesTab from "./pages/NotesTab";
 
 function newId(prefix: string): string {
@@ -71,6 +72,7 @@ export default function App() {
   const [databases, setDatabases] = useState<DatabaseRecord[]>([]);
   const [notes, setNotes] = useState<NoteMeta[]>([]);
   const [notesSelectedId, setNotesSelectedId] = useState<string | undefined>();
+  const [domainsSelectedId, setDomainsSelectedId] = useState<string | undefined>();
 
   const i18n = useMemo(() => makeI18n(settings), [settings]);
   const brandName = settings.brand_name || "Decora";
@@ -313,6 +315,22 @@ export default function App() {
     [tabs, enabledSet],
   );
 
+  const openDomains = useCallback(
+    (domainId?: string) => {
+      if (!enabledSet.has("domains")) return;
+      setDomainsSelectedId(domainId);
+      const existing = tabs.find((t) => t.kind === "domains");
+      if (existing) {
+        setActiveId(existing.id);
+        return;
+      }
+      const tab: ShellTab = { id: newId("domains"), kind: "domains", title: "Domains" };
+      setTabs((prev) => normalizeTabs([...prev, tab]));
+      setActiveId(tab.id);
+    },
+    [tabs, enabledSet],
+  );
+
   const closeTab = useCallback(
     (id: string) => {
       const tab = tabs.find((t) => t.id === id);
@@ -368,6 +386,14 @@ export default function App() {
       label: "Notes",
       icon: "notes",
       onSelect: () => openNotes(),
+    });
+  }
+  if (enabledSet.has("domains")) {
+    newTabItems.push({
+      key: "domains",
+      label: "Domains",
+      icon: "globe",
+      onSelect: () => openDomains(),
     });
   }
   if (enabledSet.has("servers")) {
@@ -434,6 +460,7 @@ export default function App() {
             onOpenLocal={() => openServiceTab("server", "local", "Local terminal")}
             onOpenDatabase={(db) => openServiceTab("database", db.id, db.name)}
             onOpenNotes={openNotes}
+            onOpenDomains={openDomains}
             onDataChanged={bump}
             enabledServices={enabledServices}
             onOpenSettings={() => openSettings("services")}
@@ -481,6 +508,15 @@ export default function App() {
             notes={notes}
             selectedId={notesSelectedId}
             onSelect={setNotesSelectedId}
+            onDataChanged={bump}
+          />
+        )}
+        {activeTab.kind === "domains" && (
+          <DomainsTab
+            refreshKey={refreshKey}
+            servers={servers}
+            selectedId={domainsSelectedId}
+            onSelect={setDomainsSelectedId}
             onDataChanged={bump}
           />
         )}

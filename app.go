@@ -23,6 +23,7 @@ import (
 	"decora/internal/databases"
 	"decora/internal/dbstudio"
 	"decora/internal/deploy"
+	"decora/internal/domains"
 	"decora/internal/finsync"
 	"decora/internal/goals"
 	"decora/internal/ledger"
@@ -45,6 +46,7 @@ type App struct {
 	servers    *servers.Service
 	databases  *databases.Service
 	notes      *notes.Service
+	domains    *domains.Service
 	budgets    *budgets.Service
 	bills      *bills.Service
 	goals      *goals.Service
@@ -85,6 +87,7 @@ func newApp(st *store.Store) *App {
 		servers:    serverSvc,
 		databases:  databaseSvc,
 		notes:      notes.New(st.DB),
+		domains:    domains.New(st.DB),
 		budgets:    budgets.New(st.DB),
 		bills:      bills.New(st.DB),
 		goals:      goals.New(st.DB),
@@ -116,6 +119,10 @@ func (a *App) startup(ctx context.Context) {
 	a.deploy.SetEventSink(func(event string, payload any) {
 		runtime.EventsEmit(ctx, event, payload)
 	})
+	a.domains.SetEventSink(func(event string, payload any) {
+		runtime.EventsEmit(ctx, event, payload)
+	})
+	a.domains.StartAlertScheduler(ctx)
 	if err := a.deploy.RecoverInterrupted(ctx); err != nil {
 		println("deploy recovery:", err.Error())
 	}
@@ -128,6 +135,7 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(ctx context.Context) {
+	a.domains.StopAlertScheduler()
 	a.finsync.Stop()
 	a.sshKeys.LockAll()
 	a.closeTerminals()
@@ -202,9 +210,11 @@ func (a *App) migrateSettings(ctx context.Context) error {
 		return err
 	} else if ok {
 		if !financeEnabled() {
-			return a.normalizePublicServices(ctx)
+			if err := a.normalizePublicServices(ctx); err != nil {
+				return err
+			}
 		}
-		return nil
+		return a.ensureDomainsServiceEnabled(ctx)
 	}
 
 	enabled := map[string]bool{}
@@ -223,7 +233,7 @@ func (a *App) migrateSettings(ctx context.Context) error {
 			}
 		}
 	}
-	for _, id := range []string{"servers", "databases", "notes"} {
+	for _, id := range []string{"servers", "databases", "domains", "notes"} {
 		used, err := a.serviceHasData(ctx, id)
 		if err != nil {
 			return err
@@ -233,7 +243,7 @@ func (a *App) migrateSettings(ctx context.Context) error {
 		}
 	}
 	list := []string{}
-	for _, id := range []string{"finance", "servers", "databases", "notes"} {
+	for _, id := range []string{"finance", "servers", "databases", "domains", "notes"} {
 		if enabled[id] && validService(id) {
 			list = append(list, id)
 		}
@@ -248,7 +258,52 @@ func (a *App) migrateSettings(ctx context.Context) error {
 	if err := a.settings.Set(ctx, "enabled_services", string(raw)); err != nil {
 		return err
 	}
-	return a.settings.Set(ctx, "services_initialized", "true")
+	if err := a.settings.Set(ctx, "services_initialized", "true"); err != nil {
+		return err
+	}
+	return a.ensureDomainsServiceEnabled(ctx)
+}
+
+// ensureDomainsServiceEnabled introduces Domains to existing installs exactly
+// once. After the marker is stored, a user who turns Domains off keeps it off.
+func (a *App) ensureDomainsServiceEnabled(ctx context.Context) error {
+	if _, ok, err := a.settings.Get(ctx, "domains_service_introduced"); err != nil {
+		return err
+	} else if ok {
+		return nil
+	}
+	raw, ok, err := a.settings.Get(ctx, "enabled_services")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return nil
+	}
+	var parsed []string
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		return nil
+	}
+	set := map[string]bool{}
+	for _, id := range parsed {
+		if validService(id) {
+			set[id] = true
+		}
+	}
+	set["domains"] = true
+	ordered := []string{}
+	for _, id := range []string{"finance", "servers", "databases", "domains", "notes"} {
+		if set[id] && validService(id) {
+			ordered = append(ordered, id)
+		}
+	}
+	encoded, err := json.Marshal(ordered)
+	if err != nil {
+		return err
+	}
+	if err := a.settings.Set(ctx, "enabled_services", string(encoded)); err != nil {
+		return err
+	}
+	return a.settings.Set(ctx, "domains_service_introduced", "true")
 }
 
 // normalizePublicServices removes Finance from existing settings when the
@@ -270,7 +325,7 @@ func (a *App) normalizePublicServices(ctx context.Context) error {
 		}
 	}
 	ordered := []string{}
-	for _, id := range []string{"servers", "databases", "notes"} {
+	for _, id := range []string{"servers", "databases", "domains", "notes"} {
 		if containsString(list, id) {
 			ordered = append(ordered, id)
 		}
@@ -302,9 +357,9 @@ func financeEnabled() bool {
 
 func defaultEnabledServices() []string {
 	if financeEnabled() {
-		return []string{"finance"}
+		return []string{"finance", "domains"}
 	}
-	return []string{"servers", "databases", "notes"}
+	return []string{"servers", "databases", "domains", "notes"}
 }
 
 func encodeEnabledServices(list []string) string {
@@ -318,7 +373,7 @@ func errFinanceUnavailable() error {
 
 func validService(id string) bool {
 	switch id {
-	case "servers", "databases", "notes":
+	case "servers", "databases", "domains", "notes":
 		return true
 	case "finance":
 		return financeEnabled()
@@ -348,6 +403,8 @@ func (a *App) serviceHasData(ctx context.Context, id string) (bool, error) {
 		query = `SELECT COUNT(*) FROM servers`
 	case "databases":
 		query = `SELECT COUNT(*) FROM databases`
+	case "domains":
+		query = `SELECT COUNT(*) FROM domains`
 	case "notes":
 		query = `SELECT COUNT(*) FROM notes WHERE deleted_at IS NULL`
 	default:
@@ -1433,6 +1490,110 @@ func (a *App) MoveNoteFolder(id, parentID string) error {
 
 func (a *App) DeleteNoteFolder(id, mode string) error {
 	return a.notes.DeleteFolder(context.Background(), id, mode)
+}
+
+// ---- Domains ----
+
+func (a *App) GetDomains(filter domains.Filter) (domains.ListResult, error) {
+	return a.domains.List(context.Background(), filter)
+}
+
+func (a *App) GetDomain(id string) (domains.Domain, error) {
+	return a.domains.Get(context.Background(), id)
+}
+
+func (a *App) CreateDomain(in domains.Input) (domains.Domain, error) {
+	return a.domains.Create(context.Background(), in)
+}
+
+func (a *App) UpdateDomain(id string, in domains.Input) (domains.Domain, error) {
+	return a.domains.Update(context.Background(), id, in)
+}
+
+func (a *App) DeleteDomain(id string) error {
+	return a.domains.Delete(context.Background(), id)
+}
+
+func (a *App) CheckDomainName(name string) (domains.NameCheck, error) {
+	return a.domains.CheckName(context.Background(), name)
+}
+
+func (a *App) GetDomainsSummary() (domains.Summary, error) {
+	return a.domains.Summary(context.Background())
+}
+
+func (a *App) ExportDomainsCSV() (string, error) {
+	return a.domains.ExportCSV(context.Background())
+}
+
+func (a *App) SaveDomainsCSV() (string, error) {
+	content, err := a.domains.ExportCSV(context.Background())
+	if err != nil {
+		return "", err
+	}
+	target, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Export domains",
+		DefaultFilename: "domains-" + time.Now().Format("2006-01-02") + ".csv",
+	})
+	if err != nil || target == "" {
+		return "", err
+	}
+	if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
+func (a *App) GetDomainDetail(id string) (domains.DomainDetail, error) {
+	return a.domains.GetDomainDetail(context.Background(), id)
+}
+
+func (a *App) CheckDomainSSL(id string) (domains.SSLSummary, error) {
+	return a.domains.CheckDomainSSL(context.Background(), id)
+}
+
+func (a *App) LookupDomainRDAP(id string) (domains.RDAPResult, error) {
+	return a.domains.LookupDomainRDAP(context.Background(), id)
+}
+
+func (a *App) LookupDomainDNS(id string) (domains.DNSResult, error) {
+	return a.domains.LookupDomainDNS(context.Background(), id)
+}
+
+func (a *App) CheckDomain(id string) (domains.DomainDetail, error) {
+	return a.domains.CheckDomainAll(context.Background(), id)
+}
+
+func (a *App) GetDomainAlerts() ([]domains.Alert, error) {
+	return a.domains.ListAlerts(context.Background())
+}
+
+func (a *App) DismissDomainAlert(id string) error {
+	return a.domains.DismissAlert(context.Background(), id)
+}
+
+func (a *App) DismissDomainAlerts(domainID string) error {
+	return a.domains.DismissDomainAlerts(context.Background(), domainID)
+}
+
+func (a *App) PreviewDomainImport(text string) (domains.ImportPreview, error) {
+	return a.domains.PreviewDomainImport(context.Background(), text)
+}
+
+func (a *App) ImportDomains(text string) (domains.JobStatus, error) {
+	return a.domains.ImportDomains(context.Background(), text)
+}
+
+func (a *App) CheckAllDomains() (domains.JobStatus, error) {
+	return a.domains.CheckAllDomains(context.Background())
+}
+
+func (a *App) CancelDomainJob(jobID string) error {
+	return a.domains.CancelDomainJob(jobID)
+}
+
+func (a *App) DomainJob(jobID string) (domains.JobStatus, error) {
+	return a.domains.DomainJob(jobID)
 }
 
 // ---- Budgets ----

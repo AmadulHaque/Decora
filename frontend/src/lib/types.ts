@@ -375,7 +375,7 @@ export type SettingsMap = Record<string, string>;
 
 /* ---------------- Shell tabs ---------------- */
 
-export type TabKind = "home" | "finance" | "server" | "database" | "notes";
+export type TabKind = "home" | "finance" | "server" | "database" | "notes" | "domains";
 
 export interface ShellTab {
   id: string;
@@ -1547,4 +1547,151 @@ export interface DeployRepoScan {
   stackLabel: string;
   detectedSignals: string[];
   suggestedFolder: string;
+}
+
+/* ---------------- Domains ---------------- */
+
+export type DomainAutoRenew = "on" | "off" | "unknown";
+export type DomainKind = "domain" | "ssl";
+
+export interface DomainSSLSummary {
+  checkedAt: string;
+  ok: boolean;
+  issuer?: string;
+  notBefore?: string;
+  notAfter?: string;
+  sans: string[];
+  errorMessage?: string;
+  daysLeft?: number;
+  status: string;
+}
+
+export interface DomainRecord {
+  id: string;
+  name: string;
+  registrar: string;
+  expiryDate?: string;
+  autoRenew: DomainAutoRenew;
+  serverId?: string;
+  serverName?: string;
+  siteName?: string;
+  notes?: string;
+  daysLeft?: number;
+  expiryStatus: string;
+  ssl?: DomainSSLSummary;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DomainInput {
+  name: string;
+  registrar?: string;
+  expiryDate?: string;
+  autoRenew?: DomainAutoRenew;
+  serverId?: string;
+  siteName?: string;
+  notes?: string;
+}
+
+export interface DomainFilter {
+  search?: string;
+  filter?: string;
+  sort?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface DomainListResult {
+  domains: DomainRecord[];
+  total: number;
+}
+
+export interface DomainSummary {
+  total: number;
+  expiringSoon: number;
+  expired: number;
+  sslExpiringSoon: number;
+  sslExpired: number;
+  autoRenewOff: number;
+  activeAlerts: number;
+}
+
+export interface DomainNameCheck {
+  normalized: string;
+  valid: boolean;
+  validError?: string;
+  exists: boolean;
+  existingId?: string;
+  existingName?: string;
+}
+
+export interface DomainAlert {
+  id: string;
+  domainId: string;
+  domainName: string;
+  kind: DomainKind;
+  thresholdDays: number;
+  expiryDate: string;
+  firedAt: string;
+  dismissedAt?: string;
+}
+
+export interface DomainRDAPResult {
+  checkedAt: string;
+  ok: boolean;
+  source?: string;
+  registrar?: string;
+  createdDate?: string;
+  expiryDate?: string;
+  status: string[];
+  nameServers: string[];
+  errorMessage?: string;
+  cached?: boolean;
+}
+
+export interface DomainDNSResult {
+  checkedAt: string;
+  ok: boolean;
+  records: Record<string, string[]>;
+  errorMessage?: string;
+  cached?: boolean;
+}
+
+export interface DomainDetail {
+  domain: DomainRecord;
+  ssl?: DomainSSLSummary;
+  rdap?: DomainRDAPResult;
+  dns?: DomainDNSResult;
+  alerts: DomainAlert[];
+}
+
+export interface DomainImportRowResult {
+  row: number;
+  value: string;
+  status: string;
+  message?: string;
+}
+
+export interface DomainImportPreview {
+  total: number;
+  new: number;
+  duplicates: number;
+  invalid: number;
+  invalidRows: DomainImportRowResult[];
+}
+
+export interface DomainJobStatus {
+  id: string;
+  kind: string;
+  status: string;
+  done: number;
+  total: number;
+  failed: number;
+  added?: number;
+  skipped?: number;
+  invalid?: number;
+  invalidRows?: DomainImportRowResult[];
+  message?: string;
+  startedAt: string;
+  finishedAt?: string;
 }
