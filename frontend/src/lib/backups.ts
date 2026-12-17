@@ -196,7 +196,7 @@ export function runFileName(run: BackupRun): string {
   if (run.fileName) return run.fileName;
   const source = run.localPath || run.remotePath || "";
   const parts = source.split(/[\\/]/);
-  return parts[parts.length - 1] || "backup";
+  return parts[parts.length - 1] || "No file";
 }
 
 export function runProgressLabel(run: BackupRun): string {

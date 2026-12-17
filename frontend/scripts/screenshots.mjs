@@ -18,6 +18,7 @@ const EDITION = process.env.EDITION === "public" ? "public" : "personal";
 const RENAME_SHOTS = process.env.RENAME_SHOTS === "1";
 const DEPLOY_SHOTS = process.env.DEPLOY_SHOTS === "1";
 const DOMAINS_SHOTS = process.env.DOMAINS_SHOTS === "1";
+const BACKUPS_SHOTS = process.env.BACKUPS_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
 const OUT = join(OUT_ROOT, PHASE);
 const PORT = 4173;
@@ -70,12 +71,15 @@ function mockBackend({ theme, brandName, edition }) {
     language: "en",
     enabled_services: JSON.stringify(
       edition === "public"
-        ? ["servers", "databases", "domains", "notes"]
-        : ["finance", "servers", "databases", "domains", "notes"],
+        ? ["servers", "databases", "domains", "backups", "notes"]
+        : ["finance", "servers", "databases", "domains", "backups", "notes"],
     ),
     services_initialized: "true",
     finance_storage: "local",
     google_sheet_name: "Decora Finance",
+    backups_local_dir: "/Users/me/Library/Application Support/Decora/data/backups",
+    backups_notify: "true",
+    backups_missed_mode: "ask",
   };
 
   let financeStatus = {
@@ -1250,6 +1254,262 @@ function mockBackend({ theme, brandName, edition }) {
       domainAlerts = [];
     };
   } catch {}
+
+  // ---- Backups mock ----
+  const backupNowIso = "2026-12-17T10:00:00Z";
+  const backupLocalDir = "/Users/me/Library/Application Support/Decora/data/backups";
+  const backupRemoteDir = "/var/backups/decora";
+  const checksumOf = (char) => char.repeat(64);
+  const backupJobDefs = [
+    {
+      id: "bj-pg", name: "PostgreSQL nightly", type: "database", serverId: "srv-1",
+      databaseRef: { databaseId: "db-1", engine: "postgresql", database: "decora", host: "127.0.0.1", port: 5432, username: "app" },
+      scheduleKind: "daily", scheduleTime: "02:00", scheduleWeekday: 0,
+      targetLocalDir: backupLocalDir, targetRemoteDir: backupRemoteDir,
+      keepLastN: 7, keepDays: 30, compression: true, enabled: true,
+      overdue: false, nextDue: "2026-12-18T02:00:00Z",
+      createdAt: "2026-12-01T09:00:00Z", updatedAt: backupNowIso,
+    },
+    {
+      id: "bj-mysql", name: "MySQL analytics", type: "database", serverId: "srv-2",
+      databaseRef: { databaseId: "db-3", engine: "mysql", database: "analytics", host: "10.0.0.24", port: 3306, username: "root" },
+      scheduleKind: "daily", scheduleTime: "03:30", scheduleWeekday: 0,
+      targetLocalDir: backupLocalDir, targetRemoteDir: backupRemoteDir,
+      keepLastN: 3, keepDays: 14, compression: true, enabled: true,
+      overdue: true, overdueReason: "No successful backup in 48 hours", nextDue: "2026-12-18T03:30:00Z",
+      createdAt: "2026-12-01T09:00:00Z", updatedAt: backupNowIso,
+    },
+    {
+      id: "bj-files", name: "Shop storage files", type: "files", serverId: "srv-1",
+      sourcePath: "/var/www/rongomonch/current/storage", excludePatterns: ["*.log", "cache"],
+      scheduleKind: "daily", scheduleTime: "04:00", scheduleWeekday: 0,
+      targetLocalDir: backupLocalDir, targetRemoteDir: backupRemoteDir,
+      keepLastN: 2, keepDays: 0, compression: true, enabled: true,
+      overdue: false, nextDue: "2026-12-18T04:00:00Z",
+      createdAt: "2026-12-02T09:00:00Z", updatedAt: backupNowIso,
+    },
+    {
+      id: "bj-manual", name: "Manual database dump", type: "database", serverId: "srv-1",
+      databaseRef: { databaseId: "db-1", engine: "postgresql", database: "decora", host: "127.0.0.1", port: 5432, username: "app" },
+      scheduleKind: "manual", scheduleTime: "02:00", scheduleWeekday: 0,
+      targetLocalDir: backupLocalDir, targetRemoteDir: "",
+      keepLastN: 0, keepDays: 0, compression: true, enabled: false,
+      overdue: false, nextDue: "",
+      createdAt: "2026-12-10T09:00:00Z", updatedAt: backupNowIso,
+    },
+  ];
+  let backupRuns = [
+    {
+      id: "run-pg-2", jobId: "bj-pg", jobName: "PostgreSQL nightly", serverId: "srv-1", serverName: "Production VPS",
+      trigger: "scheduled", status: "success", scheduledFor: "2026-12-17T02:00:00Z",
+      startedAt: "2026-12-17T02:00:05Z", finishedAt: "2026-12-17T02:01:20Z", durationMs: 75000,
+      sizeBytes: 52428800, checksumSha256: checksumOf("a"),
+      localPath: `${backupLocalDir}/backup-postgresql-nightly-20261217-020005-a1b2c3d4.dump`,
+      remotePath: `${backupRemoteDir}/backup-postgresql-nightly-20261217-020005-a1b2c3d4.dump`,
+      fileName: "backup-postgresql-nightly-20261217-020005-a1b2c3d4.dump",
+      errorMessage: "", errorDetail: "", verified: true, createdByApp: true,
+    },
+    {
+      id: "run-pg-1", jobId: "bj-pg", jobName: "PostgreSQL nightly", serverId: "srv-1", serverName: "Production VPS",
+      trigger: "scheduled", status: "success", scheduledFor: "2026-12-16T02:00:00Z",
+      startedAt: "2026-12-16T02:00:04Z", finishedAt: "2026-12-16T02:01:15Z", durationMs: 71000,
+      sizeBytes: 52100000, checksumSha256: checksumOf("b"),
+      localPath: `${backupLocalDir}/backup-postgresql-nightly-20261216-020004-9f8e7d6c.dump`,
+      remotePath: `${backupRemoteDir}/backup-postgresql-nightly-20261216-020004-9f8e7d6c.dump`,
+      fileName: "backup-postgresql-nightly-20261216-020004-9f8e7d6c.dump",
+      errorMessage: "", errorDetail: "", verified: true, createdByApp: true,
+    },
+    {
+      id: "run-mysql-2", jobId: "bj-mysql", jobName: "MySQL analytics", serverId: "srv-2", serverName: "Staging",
+      trigger: "manual", status: "failed", scheduledFor: "",
+      startedAt: "2026-12-17T08:15:02Z", finishedAt: "2026-12-17T08:15:04Z", durationMs: 2100,
+      sizeBytes: 0, checksumSha256: "", localPath: "", remotePath: "", fileName: "",
+      errorMessage: "Database password was refused.",
+      errorDetail: "mysqldump: Got error: 1045: Access denied for user 'root'@'10.0.0.24' (using password: YES) when trying to connect",
+      verified: false, createdByApp: true,
+    },
+    {
+      id: "run-mysql-1", jobId: "bj-mysql", jobName: "MySQL analytics", serverId: "srv-2", serverName: "Staging",
+      trigger: "scheduled", status: "success", scheduledFor: "2026-12-14T03:30:00Z",
+      startedAt: "2026-12-14T03:30:04Z", finishedAt: "2026-12-14T03:31:02Z", durationMs: 58000,
+      sizeBytes: 134217728, checksumSha256: checksumOf("c"),
+      localPath: `${backupLocalDir}/backup-mysql-analytics-20261214-033004-3d4e5f6a.sql`,
+      remotePath: `${backupRemoteDir}/backup-mysql-analytics-20261214-033004-3d4e5f6a.sql`,
+      fileName: "backup-mysql-analytics-20261214-033004-3d4e5f6a.sql",
+      errorMessage: "", errorDetail: "", verified: true, createdByApp: true,
+    },
+    {
+      id: "run-files-1", jobId: "bj-files", jobName: "Shop storage files", serverId: "srv-1", serverName: "Production VPS",
+      trigger: "scheduled", status: "success", scheduledFor: "2026-12-17T04:00:00Z",
+      startedAt: "2026-12-17T04:00:02Z", finishedAt: "2026-12-17T04:00:43Z", durationMs: 41200,
+      sizeBytes: 298844160, checksumSha256: checksumOf("d"),
+      localPath: `${backupLocalDir}/backup-shop-storage-files-20261217-040002-b2c3d4e5.tar.gz`,
+      remotePath: `${backupRemoteDir}/backup-shop-storage-files-20261217-040002-b2c3d4e5.tar.gz`,
+      fileName: "backup-shop-storage-files-20261217-040002-b2c3d4e5.tar.gz",
+      errorMessage: "", errorDetail: "", verified: true, createdByApp: true,
+    },
+    {
+      id: "run-files-2", jobId: "bj-files", jobName: "Shop storage files", serverId: "srv-1", serverName: "Production VPS",
+      trigger: "scheduled", status: "success", scheduledFor: "2026-12-16T04:00:00Z",
+      startedAt: "2026-12-16T04:00:02Z", finishedAt: "2026-12-16T04:00:40Z", durationMs: 38100,
+      sizeBytes: 296000000, checksumSha256: checksumOf("e"),
+      localPath: `${backupLocalDir}/backup-shop-storage-files-20261216-040002-a7b8c9d0.tar.gz`,
+      remotePath: `${backupRemoteDir}/backup-shop-storage-files-20261216-040002-a7b8c9d0.tar.gz`,
+      fileName: "backup-shop-storage-files-20261216-040002-a7b8c9d0.tar.gz",
+      errorMessage: "", errorDetail: "", verified: true, createdByApp: true,
+    },
+    {
+      id: "run-files-3", jobId: "bj-files", jobName: "Shop storage files", serverId: "srv-1", serverName: "Production VPS",
+      trigger: "scheduled", status: "success", scheduledFor: "2026-12-15T04:00:00Z",
+      startedAt: "2026-12-15T04:00:03Z", finishedAt: "2026-12-15T04:00:39Z", durationMs: 36500,
+      sizeBytes: 294000000, checksumSha256: checksumOf("f"),
+      localPath: `${backupLocalDir}/backup-shop-storage-files-20261215-040003-0e1f2a3b.tar.gz`,
+      remotePath: `${backupRemoteDir}/backup-shop-storage-files-20261215-040003-0e1f2a3b.tar.gz`,
+      fileName: "backup-shop-storage-files-20261215-040003-0e1f2a3b.tar.gz",
+      errorMessage: "", errorDetail: "", verified: true, createdByApp: true,
+    },
+  ];
+  let backupRestores = [];
+  let backupMissed = [
+    {
+      jobId: "bj-mysql", jobName: "MySQL analytics", serverId: "srv-2", serverName: "Staging",
+      scheduledFor: "2026-12-17T03:30:00Z", scheduleKind: "daily", scheduleTime: "03:30", scheduleWeekday: 0,
+    },
+  ];
+  try {
+    if (localStorage.getItem("__backupsEmpty") === "1") {
+      backupJobDefs.length = 0;
+      backupRuns = [];
+      backupRestores = [];
+      backupMissed = [];
+    }
+  } catch {}
+  const cloneBackupRun = (run) => (run ? { ...run } : undefined);
+  const cloneBackupJob = (job) => ({
+    ...job,
+    databaseRef: job.databaseRef ? { ...job.databaseRef } : undefined,
+    excludePatterns: job.excludePatterns ? [...job.excludePatterns] : undefined,
+  });
+  const backupJobById = (id) => backupJobDefs.find((job) => job.id === id);
+  const backupServerName = (serverId) => servers.find((server) => server.id === serverId)?.name;
+  const decorateBackupJob = (job) => {
+    const runs = backupRuns
+      .filter((run) => run.jobId === job.id && !run.deletedAt)
+      .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
+    const lastRun = runs[0] ? { ...runs[0] } : undefined;
+    return {
+      ...cloneBackupJob(job),
+      serverName: backupServerName(job.serverId),
+      lastRun,
+      lastFailed: lastRun?.status === "failed",
+    };
+  };
+  const backupSummaryMock = () => {
+    const jobs = backupJobDefs.map(decorateBackupJob);
+    const summary = {
+      totalJobs: jobs.length,
+      runningJobs: jobs.filter((job) => job.lastRun?.status === "running").length,
+      failedLastJobs: jobs.filter((job) => job.lastFailed).length,
+      overdueJobs: jobs.filter((job) => job.overdue).length,
+      missedDue: backupMissed.length,
+    };
+    const successes = backupRuns
+      .filter((run) => run.status === "success" && !run.deletedAt)
+      .sort((a, b) => ((a.finishedAt || a.startedAt) < (b.finishedAt || b.startedAt) ? 1 : -1));
+    if (successes[0]) {
+      summary.lastSuccessAt = successes[0].finishedAt || successes[0].startedAt;
+      summary.lastSuccessJob = successes[0].jobName;
+      summary.lastSuccessRunId = successes[0].id;
+    }
+    return summary;
+  };
+  let backupJobSeq = 0;
+  let backupRunSeq = 0;
+  let backupRestoreSeq = 0;
+  const backupRunTimers = {};
+  const backupRestoreTimers = {};
+  function emitBackupEvent(name, payload) {
+    const handlers = window.__events?.[name] || [];
+    for (const handler of handlers) handler({ ...payload });
+  }
+  function simulateBackupRun(run) {
+    const phases = ["queued", "dump", "checksum", "download", "verify", "move", "done"];
+    let index = 0;
+    const step = () => {
+      const current = backupRuns.find((item) => item.id === run.id);
+      if (!current || current.status !== "running") return;
+      const phase = phases[index];
+      index += 1;
+      if (phase === "done") {
+        const finished = new Date().toISOString();
+        const fileName = `backup-live-${current.id}.dump`;
+        Object.assign(current, {
+          status: "success",
+          finishedAt: finished,
+          durationMs: 1800,
+          sizeBytes: 41943040,
+          checksumSha256: checksumOf("9"),
+          localPath: `${backupLocalDir}/${fileName}`,
+          remotePath: `${backupRemoteDir}/${fileName}`,
+          fileName,
+          verified: true,
+          errorMessage: "",
+          errorDetail: "",
+        });
+        emitBackupEvent("backups:progress", {
+          runId: run.id, jobId: run.jobId, serverId: run.serverId,
+          phase: "done", status: "success", message: "Backup complete",
+        });
+        emitBackupEvent("backups:run", { ...current });
+        return;
+      }
+      emitBackupEvent("backups:progress", {
+        runId: run.id, jobId: run.jobId, serverId: run.serverId,
+        phase,
+        bytesDone: phase === "download" ? 20971520 : 0,
+        bytesTotal: phase === "download" ? 41943040 : 0,
+        message: phase === "dump" ? "Running backup on Production VPS" : phase,
+      });
+      backupRunTimers[run.id] = window.setTimeout(step, 260);
+    };
+    step();
+  }
+  function simulateBackupRestore(restore) {
+    const steps = [
+      { delay: 180, phase: "safety", message: "Taking a safety backup of the target" },
+      { delay: 480, phase: "upload", message: "Uploading the backup to the target server" },
+      { delay: 780, phase: "restore", message: `Restoring into ${restore.targetDatabase}` },
+      { delay: 1080, phase: "verify", message: "Checking the restored database" },
+      { delay: 1380, phase: "done", message: "Restore complete." },
+    ];
+    const timers = [];
+    backupRestoreTimers[restore.id] = timers;
+    for (const step of steps) {
+      timers.push(window.setTimeout(() => {
+        const current = backupRestores.find((item) => item.id === restore.id);
+        if (!current || current.status !== "running") return;
+        if (step.phase === "done") {
+          current.status = "success";
+          current.finishedAt = new Date().toISOString();
+          current.verified = true;
+          current.message = restore.targetEngine === "redis"
+            ? "RDB file placed. Restart Redis manually."
+            : "Restore complete.";
+          emitBackupEvent("backups:progress", {
+            restoreId: restore.id, runId: restore.runId, phase: "done",
+            status: "success", message: current.message,
+          });
+          emitBackupEvent("backups:restore", { ...current });
+        } else {
+          emitBackupEvent("backups:progress", {
+            restoreId: restore.id, runId: restore.runId, phase: step.phase,
+            message: step.message, bytesDone: step.phase === "upload" ? 1048576 : 0,
+            bytesTotal: step.phase === "upload" ? 52428800 : 0,
+          });
+        }
+      }, step.delay));
+    }
+  }
 
   const httpGo = {
     GetVersion: async () => "0.2.0",
@@ -3096,6 +3356,340 @@ function mockBackend({ theme, brandName, edition }) {
       if (!domainJobs[jobId]) throw new Error("job not found");
       return { ...domainJobs[jobId] };
     },
+
+    GetBackupJobs: async () => backupJobDefs.map(decorateBackupJob),
+    SaveBackupJob: async (input) => {
+      const existing = input.id ? backupJobById(input.id) : null;
+      if (existing) {
+        Object.assign(existing, {
+          name: input.name,
+          type: input.type,
+          serverId: input.serverId,
+          databaseRef: input.databaseRef ? { ...input.databaseRef } : undefined,
+          sourcePath: input.sourcePath || "",
+          excludePatterns: input.excludePatterns ? [...input.excludePatterns] : [],
+          scheduleKind: input.scheduleKind || "manual",
+          scheduleTime: input.scheduleTime || "02:00",
+          scheduleWeekday: input.scheduleWeekday || 0,
+          targetLocalDir: input.targetLocalDir || "",
+          targetRemoteDir: input.targetRemoteDir || "",
+          keepLastN: input.keepLastN || 0,
+          keepDays: input.keepDays || 0,
+          compression: input.compression !== false,
+          enabled: input.enabled !== false,
+          nextDue: (input.scheduleKind || "manual") === "manual" ? "" : "2026-12-18T02:00:00Z",
+          updatedAt: new Date().toISOString(),
+        });
+        return decorateBackupJob(existing);
+      }
+      const id = `bj-new-${++backupJobSeq}`;
+      const created = {
+        id,
+        name: input.name,
+        type: input.type,
+        serverId: input.serverId,
+        databaseRef: input.databaseRef ? { ...input.databaseRef } : undefined,
+        sourcePath: input.sourcePath || "",
+        excludePatterns: input.excludePatterns ? [...input.excludePatterns] : [],
+        scheduleKind: input.scheduleKind || "manual",
+        scheduleTime: input.scheduleTime || "02:00",
+        scheduleWeekday: input.scheduleWeekday || 0,
+        targetLocalDir: input.targetLocalDir || "",
+        targetRemoteDir: input.targetRemoteDir || "",
+        keepLastN: input.keepLastN || 0,
+        keepDays: input.keepDays || 0,
+        compression: input.compression !== false,
+        enabled: input.enabled !== false,
+        overdue: false,
+        overdueReason: "",
+        nextDue: (input.scheduleKind || "manual") === "manual" ? "" : "2026-12-18T02:00:00Z",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      backupJobDefs.push(created);
+      return decorateBackupJob(created);
+    },
+    DeleteBackupJob: async (id) => {
+      const index = backupJobDefs.findIndex((job) => job.id === id);
+      if (index >= 0) backupJobDefs.splice(index, 1);
+    },
+    SetBackupJobEnabled: async (id, enabled) => {
+      const job = backupJobById(id);
+      if (!job) throw new Error("backup job not found");
+      job.enabled = enabled;
+      job.updatedAt = new Date().toISOString();
+      return decorateBackupJob(job);
+    },
+    GetBackupsSummary: async () => backupSummaryMock(),
+    GetMissedBackupJobs: async () => backupMissed.map((item) => ({ ...item })),
+    GetBackupHistory: async (filter = {}) => {
+      const search = String(filter.search || "").trim().toLowerCase();
+      const from = filter.from ? String(filter.from).slice(0, 10) : "";
+      const to = filter.to ? String(filter.to).slice(0, 10) : "";
+      let list = backupRuns.filter((run) => {
+        if (run.deletedAt) return false;
+        if (filter.jobId && run.jobId !== filter.jobId) return false;
+        if (filter.serverId && run.serverId !== filter.serverId) return false;
+        if (filter.status && run.status !== filter.status) return false;
+        const date = String(run.startedAt).slice(0, 10);
+        if (from && date < from) return false;
+        if (to && date > to) return false;
+        if (search) {
+          const haystack = [run.jobName, run.serverName, run.errorMessage, run.localPath, run.remotePath, run.checksumSha256, run.fileName].join(" ").toLowerCase();
+          if (!haystack.includes(search)) return false;
+        }
+        return true;
+      });
+      list = [...list].sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
+      const total = list.length;
+      const limit = filter.limit > 0 ? filter.limit : 100;
+      const offset = filter.offset > 0 ? filter.offset : 0;
+      return { runs: list.slice(offset, offset + limit).map(cloneBackupRun), total };
+    },
+    GetBackupRun: async (id) => {
+      const run = backupRuns.find((item) => item.id === id);
+      if (!run) throw new Error("backup run not found");
+      return cloneBackupRun(run);
+    },
+    RunBackupJob: async (id) => {
+      const job = backupJobById(id);
+      if (!job) throw new Error("backup job not found");
+      const run = {
+        id: `run-live-${++backupRunSeq}`,
+        jobId: job.id,
+        jobName: job.name,
+        serverId: job.serverId,
+        serverName: backupServerName(job.serverId),
+        trigger: "manual",
+        status: "running",
+        scheduledFor: "",
+        startedAt: new Date().toISOString(),
+        finishedAt: "",
+        durationMs: 0,
+        sizeBytes: 0,
+        checksumSha256: "",
+        localPath: "",
+        remotePath: "",
+        fileName: "",
+        errorMessage: "",
+        errorDetail: "",
+        verified: false,
+        createdByApp: true,
+      };
+      backupRuns.unshift(run);
+      simulateBackupRun(run);
+      return cloneBackupRun(run);
+    },
+    CancelBackupRun: async (id) => {
+      window.clearTimeout(backupRunTimers[id]);
+      const run = backupRuns.find((item) => item.id === id);
+      if (!run || run.status !== "running") throw new Error("this backup is not running");
+      run.status = "cancelled";
+      run.finishedAt = new Date().toISOString();
+      run.errorMessage = "Backup cancelled";
+      emitBackupEvent("backups:progress", {
+        runId: run.id, jobId: run.jobId, serverId: run.serverId,
+        phase: "cancelled", status: "cancelled", message: "Backup cancelled",
+      });
+      emitBackupEvent("backups:run", { ...run });
+    },
+    RunAllDueBackups: async () => {
+      const started = [];
+      for (const missed of backupMissed) {
+        const job = backupJobById(missed.jobId);
+        if (!job) continue;
+        const run = {
+          id: `run-live-${++backupRunSeq}`,
+          jobId: job.id,
+          jobName: job.name,
+          serverId: job.serverId,
+          serverName: backupServerName(job.serverId),
+          trigger: "missed-catchup",
+          status: "running",
+          scheduledFor: missed.scheduledFor,
+          startedAt: new Date().toISOString(),
+          finishedAt: "",
+          durationMs: 0,
+          sizeBytes: 0,
+          checksumSha256: "",
+          localPath: "",
+          remotePath: "",
+          fileName: "",
+          errorMessage: "",
+          errorDetail: "",
+          verified: false,
+          createdByApp: true,
+        };
+        backupRuns.unshift(run);
+        simulateBackupRun(run);
+        started.push(cloneBackupRun(run));
+      }
+      backupMissed = [];
+      return started;
+    },
+    TestBackupRun: async (id) => {
+      const run = backupRuns.find((item) => item.id === id);
+      if (!run) throw new Error("backup run not found");
+      if (run.status !== "success") {
+        return { ok: false, message: "This backup did not finish successfully." };
+      }
+      const job = run.jobId ? backupJobById(run.jobId) : null;
+      if (job?.type === "files") {
+        return {
+          ok: true,
+          message: "3 entries",
+          entries: ["./data.txt", "./uploads/logo.png", "./config/settings.json"],
+        };
+      }
+      const engine = job?.databaseRef?.engine || "postgresql";
+      if (engine === "mysql") return { ok: true, message: "MySQL dump header" };
+      if (engine === "mongodb") return { ok: true, message: "MongoDB archive header" };
+      if (engine === "redis") return { ok: true, message: "Redis RDB header" };
+      return { ok: true, message: "PostgreSQL custom dump header" };
+    },
+    PreviewBackupRetention: async (jobId) => {
+      const job = backupJobById(jobId);
+      if (!job) throw new Error("backup job not found");
+      if (job.keepLastN <= 0 && job.keepDays <= 0) return [];
+      const successes = backupRuns
+        .filter((run) => run.jobId === jobId && run.status === "success" && !run.deletedAt && !run.prunedAt && (run.localPath || run.remotePath))
+        .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
+      const surplus = [];
+      successes.forEach((run, index) => {
+        let keep = job.keepLastN > 0 && index < job.keepLastN;
+        if (job.keepDays > 0) {
+          const ageDays = (Date.now() - new Date(run.startedAt).getTime()) / 86400000;
+          if (ageDays < job.keepDays) keep = true;
+        }
+        if (!keep) {
+          surplus.push({
+            runId: run.id, jobId, jobName: run.jobName,
+            fileName: run.fileName || "backup.bin",
+            localPath: run.localPath || "", remotePath: run.remotePath || "",
+            sizeBytes: run.sizeBytes, startedAt: run.startedAt,
+            checksumSha256: run.checksumSha256 || "",
+          });
+        }
+      });
+      return surplus;
+    },
+    CleanBackupRetention: async (jobId, runIds) => {
+      const preview = await httpGo.PreviewBackupRetention(jobId);
+      const byId = new Map(preview.map((item) => [item.runId, item]));
+      const removed = [];
+      for (const runId of runIds) {
+        const item = byId.get(runId);
+        if (!item) throw new Error("that backup is no longer eligible for cleanup");
+        const run = backupRuns.find((entry) => entry.id === runId);
+        if (run) run.prunedAt = new Date().toISOString();
+        removed.push(item);
+      }
+      return { removed, failed: [], kept: preview.length - removed.length };
+    },
+    TestBackupSource: async (input) => {
+      const serverName = backupServerName(input.serverId) || "the server";
+      return {
+        ok: true,
+        message: input.type === "files"
+          ? `Folder and tar are ready on ${serverName}.`
+          : `Database connection is ready on ${serverName}.`,
+      };
+    },
+    DownloadBackupRun: async (id) => {
+      const run = backupRuns.find((item) => item.id === id);
+      if (!run) throw new Error("backup run not found");
+      if (!run.localPath) {
+        run.localPath = `${backupLocalDir}/${run.fileName || `backup-${run.id}.dump`}`;
+      }
+      return cloneBackupRun(run);
+    },
+    RevealBackupRun: async () => {},
+    DeleteBackupRun: async (id, confirm) => {
+      if (!confirm) throw new Error("confirm deleting the backup file");
+      const run = backupRuns.find((item) => item.id === id);
+      if (!run) throw new Error("backup run not found");
+      run.deletedAt = new Date().toISOString();
+      return undefined;
+    },
+    StartBackupRestore: async (runId, input) => {
+      const run = backupRuns.find((item) => item.id === runId);
+      if (!run) throw new Error("backup run not found");
+      const targetDatabase = String(input.targetDatabase || "").trim();
+      if (!targetDatabase) throw new Error("type the target database name");
+      if (input.production && String(input.confirmName || "").trim() !== targetDatabase) {
+        throw new Error(`type the database name "${targetDatabase}" to confirm the restore`);
+      }
+      const targetServer = servers.find((server) => server.id === input.targetServerId);
+      const engine = input.targetEngine || (run.jobId ? backupJobById(run.jobId)?.databaseRef?.engine : "") || "postgresql";
+      const id = `restore-${++backupRestoreSeq}`;
+      let safetyBackupRunId = "";
+      if (input.safetyBackup) {
+        const stamp = new Date().toISOString();
+        safetyBackupRunId = `run-safety-${backupRestoreSeq}`;
+        backupRuns.unshift({
+          id: safetyBackupRunId,
+          jobId: "",
+          jobName: "Safety backup",
+          serverId: input.targetServerId,
+          serverName: targetServer?.name || "",
+          trigger: "restore-safety",
+          status: "success",
+          scheduledFor: "",
+          startedAt: stamp,
+          finishedAt: stamp,
+          durationMs: 1200,
+          sizeBytes: 48234496,
+          checksumSha256: checksumOf("7"),
+          localPath: `${backupLocalDir}/backup-safety-backup-${safetyBackupRunId}.dump`,
+          remotePath: "",
+          fileName: `backup-safety-backup-${safetyBackupRunId}.dump`,
+          errorMessage: "",
+          errorDetail: "",
+          verified: true,
+          createdByApp: true,
+        });
+      }
+      const restore = {
+        id,
+        runId: run.id,
+        runFileName: run.fileName || "backup",
+        jobId: run.jobId || "",
+        jobName: run.jobName || "",
+        targetServerId: input.targetServerId || "",
+        targetServerName: targetServer?.name || "",
+        targetDatabase,
+        targetEngine: engine,
+        safetyBackupRunId,
+        status: "running",
+        startedAt: new Date().toISOString(),
+        finishedAt: "",
+        errorMessage: "",
+        errorDetail: "",
+        message: "",
+        verified: false,
+      };
+      backupRestores.unshift(restore);
+      simulateBackupRestore(restore);
+      return { ...restore };
+    },
+    CancelBackupRestore: async (id) => {
+      for (const timer of backupRestoreTimers[id] || []) window.clearTimeout(timer);
+      const restore = backupRestores.find((item) => item.id === id);
+      if (!restore || restore.status !== "running") throw new Error("this restore is not running");
+      restore.status = "cancelled";
+      restore.finishedAt = new Date().toISOString();
+      restore.errorMessage = "Restore cancelled";
+      emitBackupEvent("backups:restore", { ...restore });
+    },
+    GetBackupRestore: async (id) => {
+      const restore = backupRestores.find((item) => item.id === id);
+      if (!restore) throw new Error("restore record not found");
+      return { ...restore };
+    },
+    ListBackupRestores: async (runId = "") => backupRestores
+      .filter((item) => !runId || item.runId === runId)
+      .map((item) => ({ ...item })),
+    PickBackupFolder: async () => "/Users/me/Decora/backups",
   };
 
   window.go = { main: { App: httpGo } };
@@ -3587,6 +4181,199 @@ async function captureDomains(page, theme) {
   });
 }
 
+async function captureBackups(page, theme) {
+  const clearToasts = async () => {
+    try {
+      await page.evaluate(() => {
+        document.querySelectorAll(".toast-close").forEach((button) => button.click());
+      });
+    } catch {}
+    await page.waitForTimeout(140);
+  };
+  const assertNoOverflow = async (label) => {
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1,
+    );
+    if (overflow) throw new Error(`${label} has horizontal overflow`);
+  };
+
+  const card = page.locator(".service-hub-card").filter({ hasText: "Backups" });
+  await card.waitFor();
+  const homeText = await card.innerText();
+  if (!/(missed|overdue|failed)/.test(homeText)) {
+    throw new Error(`Backups home card missing a warning: ${homeText}`);
+  }
+  await shot(page, `home-backups-${theme}`);
+  await card.click();
+  await page.waitForSelector(".bkp-hero", { timeout: 5000 });
+  await page.waitForSelector(".bkp-job-card");
+  await page.waitForTimeout(350);
+  if ((await page.locator(".bkp-job-card").count()) !== 4) {
+    throw new Error("Backups jobs list did not render all 4 jobs");
+  }
+  if ((await page.locator(".bkp-alert-banner.missed").count()) !== 1) {
+    throw new Error("Missed-backup banner did not render");
+  }
+  if ((await page.locator(".bkp-alert-banner.danger").count()) !== 1) {
+    throw new Error("Overdue/failed banner did not render");
+  }
+  await assertNoOverflow("Backups jobs");
+  for (const selector of [".bkp-list-head", ".bkp-job-card"]) {
+    const clipped = await page
+      .locator(selector)
+      .evaluateAll((els) => els.some((el) => el.scrollWidth > el.clientWidth + 1));
+    if (clipped) throw new Error(`${selector} overflows horizontally`);
+  }
+  await shot(page, `backups-list-${theme}`);
+
+  // Running state with progress near the Run now button.
+  const pgCard = page.locator(".bkp-job-card").filter({ hasText: "PostgreSQL nightly" });
+  await pgCard.getByRole("button", { name: "Run now" }).click();
+  await pgCard.locator(".bkp-running-pill").waitFor({ timeout: 3000 });
+  await page.waitForTimeout(220);
+  await shot(page, `backups-running-${theme}`);
+  await pgCard.locator(".bkp-running-pill").waitFor({ state: "detached", timeout: 7000 });
+  await page.waitForTimeout(350);
+  await clearToasts();
+
+  // New job form + check source.
+  await page.locator(".bkp-list-head").getByRole("button", { name: "New backup job" }).click();
+  const formDialog = page.locator('[role="dialog"][aria-label="New backup job"]');
+  await formDialog.waitFor({ timeout: 4000 });
+  await formDialog.getByLabel("Job name").fill("Database nightly");
+  await formDialog.getByLabel("Saved database connection").selectOption("db-1");
+  await formDialog.locator(".bkp-schedule-toggle").getByRole("button", { name: "Daily" }).click();
+  await formDialog.locator(".modal-body").evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await page.waitForTimeout(250);
+  await shot(page, `backups-job-form-${theme}`);
+  await formDialog.getByRole("button", { name: "Check source" }).click();
+  await formDialog.locator(".bkp-source-result.ok").waitFor({ timeout: 3000 });
+  await formDialog.locator(".bkp-source-result").scrollIntoViewIfNeeded();
+  await page.waitForTimeout(150);
+  await shot(page, `backups-job-form-source-${theme}`);
+  await formDialog.locator(".modal-footer").getByRole("button", { name: "Cancel" }).click();
+  await page.waitForTimeout(250);
+
+  // History list, failed row and expanded success row.
+  await page.locator(".bkp-list-head").getByRole("button", { name: "History", exact: true }).click();
+  await page.waitForSelector(".bkp-history-head", { timeout: 5000 });
+  await page.waitForSelector(".bkp-table");
+  await page.waitForTimeout(350);
+  if ((await page.locator(".bkp-row").count()) < 7) {
+    throw new Error("Backup history did not render seeded runs");
+  }
+  await assertNoOverflow("Backup history");
+  const tableClip = await page
+    .locator(".bkp-table-wrap")
+    .evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+  if (tableClip) throw new Error("Backup history table overflows horizontally");
+  await shot(page, `backups-history-${theme}`);
+  await page.locator(".bkp-row").filter({ hasText: "MySQL analytics" }).first().click();
+  await page.waitForSelector(".bkp-detail-row");
+  await page.waitForTimeout(200);
+  const failedText = await page.locator(".bkp-detail-row").innerText();
+  if (!failedText.includes("Database password was refused.") || !failedText.includes("Show details")) {
+    throw new Error(`Failed detail missing error details: ${failedText}`);
+  }
+  await shot(page, `backups-history-failed-${theme}`);
+  await page.locator(".bkp-row").filter({ hasText: "PostgreSQL nightly" }).first().click();
+  await page.waitForTimeout(250);
+  const detailText = await page.locator(".bkp-detail-row").innerText();
+  if (!detailText.includes("Restore") || !detailText.includes("Test open")) {
+    throw new Error(`Success detail missing actions: ${detailText}`);
+  }
+  await page.locator(".bkp-detail-actions").getByRole("button", { name: "Test open" }).click();
+  await page.waitForSelector(".bkp-test-result.ok", { timeout: 3000 });
+  await page.waitForTimeout(150);
+  await shot(page, `backups-history-expanded-${theme}`);
+
+  // Restore dialog: production typed confirmation, progress, result.
+  await page.locator(".bkp-detail-actions").getByRole("button", { name: "Restore" }).click();
+  const restoreDialog = page.locator('[role="dialog"][aria-label="Restore backup"]');
+  await restoreDialog.waitFor({ timeout: 4000 });
+  await page.waitForTimeout(250);
+  const startBtn = restoreDialog.locator(".modal-footer").getByRole("button", { name: "Restore backup" });
+  if (!(await startBtn.isDisabled())) {
+    throw new Error("Restore should wait for the typed production confirmation");
+  }
+  await restoreDialog.locator(".bkp-confirm-field input").fill("decora");
+  await page.waitForTimeout(150);
+  if (await startBtn.isDisabled()) throw new Error("Restore button stayed disabled after typing the name");
+  await shot(page, `backups-restore-confirm-${theme}`);
+  await startBtn.click();
+  await restoreDialog.locator(".bkp-restore-status.running").waitFor({ timeout: 3000 });
+  await page.waitForTimeout(150);
+  await shot(page, `backups-restore-running-${theme}`);
+  await restoreDialog.locator(".bkp-restore-status.ok").waitFor({ timeout: 7000 });
+  await page.waitForTimeout(200);
+  await shot(page, `backups-restore-result-${theme}`);
+  await restoreDialog.locator(".modal-footer").getByRole("button", { name: "Close" }).click();
+  await page.waitForTimeout(500);
+  await clearToasts();
+
+  // Restores tab.
+  await page.getByRole("tab", { name: /Restores/ }).click();
+  await page.waitForTimeout(300);
+  if ((await page.locator(".bkp-row").count()) !== 1) {
+    throw new Error("Restore history row missing after restore");
+  }
+  await shot(page, `backups-restores-${theme}`);
+  await page.locator(".bkp-history-head").getByRole("button", { name: "Backups" }).click();
+  await page.waitForSelector(".bkp-hero");
+  await page.waitForTimeout(250);
+
+  // Retention clean dialog preview.
+  const filesCard = page.locator(".bkp-job-card").filter({ hasText: "Shop storage files" });
+  await filesCard.getByRole("button", { name: "Clean now" }).click();
+  const retentionDialog = page.locator('[role="dialog"][aria-label^="Clean old backups"]');
+  await retentionDialog.waitFor({ timeout: 4000 });
+  await retentionDialog.locator(".bkp-retention-row").first().waitFor({ timeout: 4000 });
+  if ((await retentionDialog.locator(".bkp-retention-row").count()) !== 1) {
+    throw new Error("Retention preview did not list the one surplus file");
+  }
+  await page.waitForTimeout(150);
+  await shot(page, `backups-retention-${theme}`);
+  await retentionDialog.locator(".modal-footer").getByRole("button", { name: "Cancel" }).click();
+  await page.waitForTimeout(200);
+
+  // Settings → Backups.
+  await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();
+  await page.locator(".settings-nav").getByRole("button", { name: "Backups", exact: true }).click();
+  await page.waitForTimeout(250);
+  const settingsText = await page.locator(".settings-content").innerText();
+  if (!settingsText.includes("Default local backup folder")) {
+    throw new Error("Settings Backups section missing folder setting");
+  }
+  await shot(page, `settings-backups-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(250);
+
+  // Empty state.
+  await page.evaluate(() => {
+    try {
+      localStorage.setItem("__backupsEmpty", "1");
+    } catch {}
+  });
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForSelector(".topbar", { timeout: 6000 });
+  await page.waitForTimeout(300);
+  await page.locator(".service-hub-card").filter({ hasText: "Backups" }).click();
+  await page.waitForSelector(".bkp-empty-card", { timeout: 5000 });
+  await page.waitForTimeout(200);
+  const emptyText = await page.locator(".bkp-empty-card").innerText();
+  if (!emptyText.includes("Add your first backup job")) {
+    throw new Error(`Backups empty state missing action: ${emptyText}`);
+  }
+  await shot(page, `backups-empty-${theme}`);
+  await page.evaluate(() => {
+    try {
+      localStorage.removeItem("__backupsEmpty");
+    } catch {}
+  });
+}
+
 async function run(theme) {
   const context = await browser.newContext({
     viewport: { width: VIEW_W, height: VIEW_H },
@@ -3619,6 +4406,15 @@ async function run(theme) {
 
   if (DOMAINS_SHOTS) {
     await captureDomains(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
+  }
+
+  if (BACKUPS_SHOTS) {
+    await captureBackups(page, theme);
     if (errors.length) {
       console.log(`[${theme}] console errors:`, errors.slice(0, 8));
     }
@@ -3766,7 +4562,7 @@ async function run(theme) {
   await page.getByRole("button", { name: "Services", exact: true }).click();
   await page.waitForTimeout(300);
   await shot(page, `settings-services-${theme}`);
-  for (const label of ["Servers", "Databases", "Domains", "Notes"]) {
+  for (const label of ["Servers", "Databases", "Domains", "Backups", "Notes"]) {
     await page
       .locator(".service-settings-row")
       .filter({ hasText: label })
@@ -3787,7 +4583,7 @@ async function run(theme) {
   }
   await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Services", exact: true }).click();
-  for (const label of ["Servers", "Databases", "Domains", "Notes"]) {
+  for (const label of ["Servers", "Databases", "Domains", "Backups", "Notes"]) {
     await page
       .locator(".service-settings-row")
       .filter({ hasText: label })
