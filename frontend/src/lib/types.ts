@@ -375,7 +375,7 @@ export type SettingsMap = Record<string, string>;
 
 /* ---------------- Shell tabs ---------------- */
 
-export type TabKind = "home" | "finance" | "server" | "database" | "notes" | "domains";
+export type TabKind = "home" | "finance" | "server" | "database" | "notes" | "domains" | "backups";
 
 export interface ShellTab {
   id: string;
@@ -1694,4 +1694,208 @@ export interface DomainJobStatus {
   message?: string;
   startedAt: string;
   finishedAt?: string;
+}
+
+/* ---------------- Backups ---------------- */
+
+export type BackupJobType = "database" | "files";
+export type BackupScheduleKind = "manual" | "daily" | "weekly";
+
+export interface BackupDatabaseRef {
+  databaseId?: string;
+  engine: string;
+  database: string;
+  host?: string;
+  port?: number;
+  username?: string;
+}
+
+export interface BackupJob {
+  id: string;
+  name: string;
+  type: BackupJobType;
+  serverId: string;
+  serverName?: string;
+  databaseRef?: BackupDatabaseRef;
+  sourcePath?: string;
+  excludePatterns?: string[];
+  scheduleKind: BackupScheduleKind;
+  scheduleTime: string;
+  scheduleWeekday: number;
+  targetLocalDir?: string;
+  targetRemoteDir?: string;
+  keepLastN: number;
+  keepDays: number;
+  compression: boolean;
+  enabled: boolean;
+  lastRun?: BackupRun;
+  nextDue?: string;
+  overdue: boolean;
+  overdueReason?: string;
+  lastFailed: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BackupJobInput {
+  id?: string;
+  name: string;
+  type: BackupJobType;
+  serverId: string;
+  databaseRef?: BackupDatabaseRef;
+  sourcePath?: string;
+  excludePatterns?: string[];
+  scheduleKind?: BackupScheduleKind;
+  scheduleTime?: string;
+  scheduleWeekday?: number;
+  targetLocalDir?: string;
+  targetRemoteDir?: string;
+  keepLastN?: number;
+  keepDays?: number;
+  compression?: boolean;
+  enabled?: boolean;
+}
+
+export interface BackupRun {
+  id: string;
+  jobId?: string;
+  jobName?: string;
+  serverId?: string;
+  serverName?: string;
+  trigger: string;
+  status: string;
+  scheduledFor?: string;
+  startedAt: string;
+  finishedAt?: string;
+  durationMs: number;
+  sizeBytes: number;
+  checksumSha256?: string;
+  localPath?: string;
+  remotePath?: string;
+  fileName?: string;
+  errorMessage?: string;
+  errorDetail?: string;
+  verified: boolean;
+  createdByApp: boolean;
+  prunedAt?: string;
+  pruneError?: string;
+  deletedAt?: string;
+}
+
+export interface BackupHistoryFilter {
+  jobId?: string;
+  serverId?: string;
+  status?: string;
+  search?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface BackupHistoryResult {
+  runs: BackupRun[];
+  total: number;
+}
+
+export interface BackupsSummary {
+  totalJobs: number;
+  runningJobs: number;
+  failedLastJobs: number;
+  overdueJobs: number;
+  missedDue: number;
+  lastSuccessAt?: string;
+  lastSuccessJob?: string;
+  lastSuccessRunId?: string;
+}
+
+export interface BackupMissedDue {
+  jobId: string;
+  jobName: string;
+  serverId: string;
+  serverName?: string;
+  scheduledFor: string;
+  scheduleKind: string;
+  scheduleTime: string;
+  scheduleWeekday: number;
+}
+
+export interface BackupProgress {
+  runId?: string;
+  restoreId?: string;
+  jobId?: string;
+  serverId?: string;
+  phase: string;
+  status?: string;
+  bytesDone?: number;
+  bytesTotal?: number;
+  done?: number;
+  total?: number;
+  message?: string;
+}
+
+export interface BackupRetentionItem {
+  runId: string;
+  jobId: string;
+  jobName: string;
+  fileName: string;
+  localPath?: string;
+  remotePath?: string;
+  sizeBytes: number;
+  startedAt: string;
+  checksumSha256?: string;
+}
+
+export interface BackupRetentionFailure {
+  runId: string;
+  fileName: string;
+  error: string;
+}
+
+export interface BackupRetentionResult {
+  removed: BackupRetentionItem[];
+  failed: BackupRetentionFailure[];
+  kept: number;
+}
+
+export interface BackupRestore {
+  id: string;
+  runId: string;
+  runFileName?: string;
+  jobId?: string;
+  jobName?: string;
+  targetServerId?: string;
+  targetServerName?: string;
+  targetDatabase: string;
+  targetEngine?: string;
+  safetyBackupRunId?: string;
+  status: string;
+  startedAt: string;
+  finishedAt?: string;
+  errorMessage?: string;
+  errorDetail?: string;
+  message?: string;
+  verified: boolean;
+}
+
+export interface BackupRestoreInput {
+  targetServerId?: string;
+  targetDatabaseId?: string;
+  targetDatabase?: string;
+  targetEngine?: string;
+  safetyBackup: boolean;
+  production: boolean;
+  confirmName?: string;
+}
+
+export interface BackupSourceCheck {
+  ok: boolean;
+  message: string;
+  detail?: string;
+}
+
+export interface BackupArchiveTestResult {
+  ok: boolean;
+  message: string;
+  entries?: string[];
 }
