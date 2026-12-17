@@ -172,6 +172,7 @@ func New(db *sql.DB, dbCreds DatabaseCredentials, st *settings.Service, cfg Conf
 		settings:        st,
 		cfg:             cfg,
 		now:             time.Now,
+		notifier:        defaultNotifier{},
 		runCancels:      map[string]context.CancelFunc{},
 		restoreCancels:  map[string]context.CancelFunc{},
 		serverLocks:     map[string]chan struct{}{},
@@ -574,6 +575,11 @@ func (s *Service) Summary(ctx context.Context) (BackupsSummary, error) {
 		out.LastSuccessRunID = success.ID
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return BackupsSummary{}, err
+	}
+	if missed, err := s.MissedDue(ctx); err != nil {
+		return BackupsSummary{}, err
+	} else {
+		out.MissedDue = len(missed)
 	}
 	return out, nil
 }

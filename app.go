@@ -133,6 +133,7 @@ func (a *App) startup(ctx context.Context) {
 	a.backups.SetEventSink(func(event string, payload any) {
 		runtime.EventsEmit(ctx, event, payload)
 	})
+	a.backups.StartScheduler(ctx)
 	if err := a.deploy.RecoverInterrupted(ctx); err != nil {
 		println("deploy recovery:", err.Error())
 	}
@@ -145,6 +146,7 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(ctx context.Context) {
+	a.backups.StopScheduler()
 	a.domains.StopAlertScheduler()
 	a.finsync.Stop()
 	a.sshKeys.LockAll()
@@ -1698,6 +1700,14 @@ func (a *App) CancelBackupRun(id string) error {
 
 func (a *App) TestBackupRun(id string) (backups.ArchiveTestResult, error) {
 	return a.backups.TestBackupRun(context.Background(), id)
+}
+
+func (a *App) GetMissedBackupJobs() ([]backups.MissedDue, error) {
+	return a.backups.MissedDue(context.Background())
+}
+
+func (a *App) RunAllDueBackups() ([]backups.Run, error) {
+	return a.backups.RunAllDue(context.Background())
 }
 
 func (a *App) PickBackupFolder() (string, error) {
