@@ -124,8 +124,8 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
   const primaryServer = installedServers.find((server) => server.active) ?? installedServers[0];
   const prerequisiteStatusLabel = (value: string) =>
     value === "missing" ? "Missing" : value === "warning" ? "Fallback" : "Ready";
-  const prerequisiteIcon = (value: string) =>
-    value === "missing" ? "warning" : value === "warning" ? "info" : "check";
+  const prerequisiteDot = (value: string) =>
+    value === "missing" ? "error" : value === "warning" ? "warn" : "";
   const installBlockedReason = (server: WebServerInfo) => {
     if (actionsBlocked) return blockedReason;
     if (server.packageStatus === "missing") {
@@ -197,15 +197,18 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
               <div className="wsp-hero-title-row">
                 <h2>Web server</h2>
                 {primaryServer ? (
-                  <span className={`ws-chip ${primaryServer.active ? "ok" : "off"}`}>
+                  <span className="wsp-chip">
                     <span className={`status-dot ${primaryServer.active ? "" : "off"}`} />
                     {primaryServer.label} {primaryServer.active ? "running" : "stopped"}
                   </span>
                 ) : (
-                  <span className="ws-chip off">No server enabled</span>
+                  <span className="wsp-chip">
+                    <span className="status-dot off" />
+                    No server enabled
+                  </span>
                 )}
                 {status?.serverIp && (
-                  <span className="ws-chip">
+                  <span className="wsp-chip">
                     <Icon name="network" size={11} />
                     <span className="mono">{status.serverIp}</span>
                   </span>
@@ -247,12 +250,8 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
               <span className="wsp-prereq-none">No prerequisite checks were reported by this server.</span>
             ) : (
               prerequisites.map((prerequisite) => (
-                <span
-                  key={prerequisite.key}
-                  className={`wsp-prereq-chip ${prerequisite.status}`}
-                  title={prerequisite.detail}
-                >
-                  <Icon name={prerequisiteIcon(prerequisite.status)} size={13} />
+                <span key={prerequisite.key} className="wsp-prereq-chip" title={prerequisite.detail}>
+                  <span className={`status-dot ${prerequisiteDot(prerequisite.status)}`} />
                   <span>{prerequisite.label}</span>
                   <em>{prerequisiteStatusLabel(prerequisite.status)}</em>
                 </span>
@@ -326,7 +325,7 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
         >
           <section className="ws-section">
             <div className="wsp-section-head">
-              <span className="wsp-section-ico ok">
+              <span className="wsp-section-ico">
                 <Icon name="server" size={16} />
               </span>
               <div className="wsp-section-title">
@@ -357,10 +356,7 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
             ) : (
               <div className="wsp-enabled-list">
                 {installedServers.map((server) => (
-                  <article
-                    className={`wsp-server-card ${server.active ? "is-running" : "is-stopped"}`}
-                    key={server.name}
-                  >
+                  <article className="wsp-server-card" key={server.name}>
                     <div className="wsp-server-top">
                       <div className="wsp-server-id">
                         <span className="wsp-server-logo">
@@ -370,11 +366,11 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                           <div className="wsp-server-name-row">
                             <h4>{server.label}</h4>
                             {server.version && <span className="wsp-version">{server.version}</span>}
-                            <span className={`ws-chip ${server.active ? "ok" : "off"}`}>
+                            <span className="wsp-chip">
                               <span className={`status-dot ${server.active ? "" : "off"}`} />
                               {server.active ? "Running" : "Stopped"}
                             </span>
-                            <span className={`ws-chip ${server.bootEnabled ? "ok" : "off"}`}>
+                            <span className="wsp-chip">
                               <Icon name="power" size={11} />
                               {server.bootEnabled ? "Starts on boot" : "Manual start"}
                             </span>
@@ -540,7 +536,7 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
 
           <section className="ws-section">
             <div className="wsp-section-head">
-              <span className="wsp-section-ico accent">
+              <span className="wsp-section-ico">
                 <Icon name="download" size={16} />
               </span>
               <div className="wsp-section-title">
@@ -563,10 +559,7 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                   const pkgStatus = server.packageStatus || "unknown";
                   const installBusy = busy === `${server.name}:install`;
                   return (
-                    <article
-                      key={server.name}
-                      className={`wsp-available-card ${blocked ? "is-blocked" : ""}`}
-                    >
+                    <article key={server.name} className="wsp-available-card">
                       <div className="wsp-available-head">
                         <span className="wsp-available-icon">
                           <Icon name="globe" size={18} />
@@ -574,7 +567,8 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                         <div className="wsp-available-text">
                           <div className="wsp-available-title-row">
                             <h4>{server.label}</h4>
-                            <span className={`ws-chip ${blocked ? "off" : "accent"}`}>
+                            <span className="wsp-chip">
+                              <span className={`status-dot ${blocked ? "warn" : ""}`} />
                               {blocked ? "Prerequisite missing" : "Available"}
                             </span>
                           </div>
@@ -705,7 +699,7 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                       <article className="ws-site-list-item" key={site.configPath + site.name}>
                         <div className="ws-site-row-top">
                           <div className="ws-site-row-main">
-                            <span className={`ws-site-icon ${site.kind}`}>
+                            <span className="ws-site-icon">
                               <Icon name={kindIcon(site.kind)} size={17} />
                             </span>
                             <div className="ws-site-row-title">
@@ -713,17 +707,23 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                                 <span className="ws-site-domain" title={siteTitle(site)}>
                                   {siteTitle(site)}
                                 </span>
-                                {site.default && <span className="ws-chip accent">Default</span>}
+                                {site.default && <span className="wsp-chip">Default</span>}
                                 {site.enabled ? (
-                                  <span className="ws-chip ok">Enabled</span>
+                                  <span className="wsp-chip">
+                                    <span className="status-dot" />
+                                    Enabled
+                                  </span>
                                 ) : (
-                                  <span className="ws-chip off">Disabled</span>
+                                  <span className="wsp-chip">
+                                    <span className="status-dot off" />
+                                    Disabled
+                                  </span>
                                 )}
-                                <span className={`ws-chip ws-kind-chip ${site.kind}`}>
+                                <span className="wsp-chip ws-kind-chip">
                                   <Icon name={kindIcon(site.kind)} size={11} /> {kindLabel(site.kind)}
                                 </span>
                                 {site.https && (
-                                  <span className="ws-chip ok">
+                                  <span className="wsp-chip">
                                     <Icon name="lock" size={11} /> HTTPS
                                   </span>
                                 )}
@@ -895,9 +895,7 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                       <span className="wsp-port-local mono">{local}</span>
                       <span className="wsp-port-service">{port.process || "—"}</span>
                       {portLabel ? (
-                        <span className={`ws-chip ${portLabel === "HTTPS" ? "ok" : "accent"}`}>
-                          {portLabel}
-                        </span>
+                        <span className="wsp-chip">{portLabel}</span>
                       ) : (
                         <span />
                       )}

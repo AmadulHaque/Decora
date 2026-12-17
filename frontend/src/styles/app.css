@@ -10893,22 +10893,10 @@ body {
   width: 32px;
   height: 32px;
   flex: none;
-  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border));
+  border: 1px solid var(--border);
   border-radius: 9px;
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
-.ws-site-icon.php {
-  border-color: color-mix(in srgb, var(--warning) 28%, var(--border));
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-
-.ws-site-icon.proxy {
-  border-color: color-mix(in srgb, var(--income) 28%, var(--border));
-  background: var(--income-soft);
-  color: var(--income);
+  background: var(--surface-2);
+  color: var(--text-muted);
 }
 
 .ws-site-badges {
@@ -11039,8 +11027,8 @@ body {
   justify-self: start;
   padding: 2px 6px;
   border-radius: 4px;
-  background: var(--accent-soft);
-  color: var(--accent-text);
+  background: var(--surface-3);
+  color: var(--text-muted);
   font-size: 10.5px;
   font-weight: 650;
   letter-spacing: 0.04em;
@@ -11288,24 +11276,6 @@ body {
 
 .ws-site-identity .ws-site-badges {
   margin-top: 6px;
-}
-
-.ws-kind-chip.static {
-  border-color: transparent;
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
-.ws-kind-chip.php {
-  border-color: transparent;
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-
-.ws-kind-chip.proxy {
-  border-color: transparent;
-  background: var(--income-soft);
-  color: var(--income);
 }
 
 .ws-site-card .ws-site-actions {
@@ -11794,14 +11764,6 @@ body {
   gap: 12px;
 }
 
-.ws-enabled-card.is-running {
-  border-color: color-mix(in srgb, var(--income) 24%, var(--border));
-}
-
-.ws-enabled-card.is-stopped {
-  border-color: color-mix(in srgb, var(--warning) 24%, var(--border));
-}
-
 .ws-available-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
@@ -11882,26 +11844,48 @@ body {
   gap: 14px;
 }
 
+.wsp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.wsp-chip .icon {
+  color: var(--text-faint);
+}
+
 .wsp-tabs {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
+  gap: 2px;
+  flex: none;
+  margin: 0 calc(-1 * var(--space-3));
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border);
   overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.wsp-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .wsp-tab {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   flex: none;
   height: 30px;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: var(--radius);
+  margin: 5px 0;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 7px;
   background: transparent;
   color: var(--text-muted);
   font-size: var(--fs-sm);
@@ -11910,7 +11894,6 @@ body {
   cursor: pointer;
   transition:
     background-color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease);
 }
 
@@ -11920,9 +11903,8 @@ body {
 }
 
 .wsp-tab.active {
-  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
-  background: var(--accent-soft);
-  color: var(--accent-text);
+  background: var(--surface-3);
+  color: var(--text);
 }
 
 .wsp-tab .icon {
@@ -11930,8 +11912,8 @@ body {
 }
 
 .wsp-tab.active .ws-count {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent-text);
+  background: var(--surface);
+  color: var(--text-muted);
 }
 
 .wsp-tabpanel {
@@ -12098,34 +12080,16 @@ body {
 .wsp-prereq-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   height: 25px;
   padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
-  background: var(--surface);
+  background: transparent;
   color: var(--text-muted);
   font-size: 11px;
   font-weight: 550;
   white-space: nowrap;
-}
-
-.wsp-prereq-chip.ok {
-  border-color: color-mix(in srgb, var(--income) 26%, var(--border));
-  background: var(--income-soft);
-  color: var(--income);
-}
-
-.wsp-prereq-chip.warning {
-  border-color: color-mix(in srgb, var(--warning) 30%, var(--border));
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-
-.wsp-prereq-chip.missing {
-  border-color: color-mix(in srgb, var(--expense) 34%, var(--border));
-  background: var(--expense-soft);
-  color: var(--expense);
 }
 
 .wsp-prereq-chip em {
@@ -12191,20 +12155,8 @@ body {
   flex: none;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--surface);
+  background: var(--surface-2);
   color: var(--text-muted);
-}
-
-.wsp-section-ico.ok {
-  border-color: color-mix(in srgb, var(--income) 24%, var(--border));
-  background: var(--income-soft);
-  color: var(--income);
-}
-
-.wsp-section-ico.accent {
-  border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
-  background: var(--accent-soft);
-  color: var(--accent-text);
 }
 
 .wsp-section-title {
@@ -12254,16 +12206,6 @@ body {
   overflow: hidden;
 }
 
-.wsp-server-card.is-running {
-  border-color: color-mix(in srgb, var(--income) 24%, var(--border));
-  box-shadow: inset 3px 0 0 var(--income), var(--shadow-card);
-}
-
-.wsp-server-card.is-stopped {
-  border-color: color-mix(in srgb, var(--warning) 28%, var(--border));
-  box-shadow: inset 3px 0 0 var(--warning), var(--shadow-card);
-}
-
 .wsp-server-top {
   display: flex;
   flex-direction: column;
@@ -12284,10 +12226,10 @@ body {
   width: 36px;
   height: 36px;
   flex: none;
-  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border));
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--accent-soft);
-  color: var(--accent-text);
+  background: var(--surface-2);
+  color: var(--text-muted);
 }
 
 .wsp-server-heading {
@@ -12414,11 +12356,6 @@ body {
   box-shadow: var(--shadow-card);
 }
 
-.wsp-available-card.is-blocked {
-  border-color: color-mix(in srgb, var(--warning) 30%, var(--border));
-  background: color-mix(in srgb, var(--warning-soft) 22%, var(--surface));
-}
-
 .wsp-available-head {
   display: flex;
   align-items: flex-start;
@@ -12436,12 +12373,6 @@ body {
   border-radius: 9px;
   background: var(--surface-2);
   color: var(--text-muted);
-}
-
-.wsp-available-card.is-blocked .wsp-available-icon {
-  border-color: color-mix(in srgb, var(--warning) 30%, var(--border));
-  background: var(--warning-soft);
-  color: var(--warning);
 }
 
 .wsp-available-text {
@@ -12501,10 +12432,9 @@ body {
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  color: var(--text-muted);
+  padding: 0;
+  background: none;
+  color: var(--text-faint);
   font-size: 10.5px;
   line-height: 1.4;
 }
@@ -12512,22 +12442,21 @@ body {
 .wsp-pkg-status > .icon {
   flex: none;
   margin-top: 1px;
+  color: var(--text-faint);
 }
 
-.wsp-pkg-status.available {
-  background: var(--income-soft);
+.wsp-pkg-status.available > .icon {
   color: var(--income);
 }
 
-.wsp-pkg-status.missing {
-  background: var(--expense-soft);
+.wsp-pkg-status.missing > .icon {
   color: var(--expense);
 }
 
 .wsp-pkg-note {
-  color: var(--warning);
+  color: var(--text-faint);
   font-size: 10.5px;
-  font-weight: 550;
+  line-height: 1.4;
 }
 
 .wsp-available-foot {
@@ -12572,8 +12501,8 @@ body {
   height: 30px;
   flex: none;
   border-radius: 8px;
-  background: var(--accent-soft);
-  color: var(--accent-text);
+  background: var(--surface-2);
+  color: var(--text-muted);
 }
 
 .wsp-prereq-panel strong {
