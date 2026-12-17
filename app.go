@@ -1521,6 +1521,26 @@ func (a *App) ExportDomainsCSV() (string, error) {
 	return a.domains.ExportCSV(context.Background())
 }
 
+func (a *App) GetDomainDetail(id string) (domains.DomainDetail, error) {
+	return a.domains.GetDomainDetail(context.Background(), id)
+}
+
+func (a *App) CheckDomainSSL(id string) (domains.SSLSummary, error) {
+	return a.domains.CheckDomainSSL(context.Background(), id)
+}
+
+func (a *App) LookupDomainRDAP(id string) (domains.RDAPResult, error) {
+	return a.domains.LookupDomainRDAP(context.Background(), id)
+}
+
+func (a *App) LookupDomainDNS(id string) (domains.DNSResult, error) {
+	return a.domains.LookupDomainDNS(context.Background(), id)
+}
+
+func (a *App) CheckDomain(id string) (domains.DomainDetail, error) {
+	return a.domains.CheckDomainAll(context.Background(), id)
+}
+
 // ---- Budgets ----
 
 func (a *App) GetBudgets() ([]budgets.Budget, error) {

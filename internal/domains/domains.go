@@ -87,12 +87,33 @@ type NameCheck struct {
 type Service struct {
 	db  *sql.DB
 	now func() time.Time
+
+	sslChecker SSLChecker
+	rdapClient RDAPClient
+	dnsLookup  DNSResolver
 }
 
 func New(db *sql.DB) *Service {
 	return &Service{
-		db:  db,
-		now: time.Now,
+		db:         db,
+		now:        time.Now,
+		sslChecker: defaultSSLChecker{},
+		rdapClient: defaultRDAPClient{},
+		dnsLookup:  defaultDNSResolver{},
+	}
+}
+
+// SetCheckers replaces the network clients. Tests use fakes so no request
+// leaves the machine; production code keeps the defaults.
+func (s *Service) SetCheckers(ssl SSLChecker, rdap RDAPClient, dns DNSResolver) {
+	if ssl != nil {
+		s.sslChecker = ssl
+	}
+	if rdap != nil {
+		s.rdapClient = rdap
+	}
+	if dns != nil {
+		s.dnsLookup = dns
 	}
 }
 
