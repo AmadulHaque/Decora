@@ -3633,7 +3633,7 @@ async function run(theme) {
       if (!(await caddyCard.getByRole("button", { name: "Install", exact: true }).isDisabled())) {
         throw new Error("Caddy install should be disabled when its package prerequisite is missing");
       }
-      if (!(await caddyCard.locator(".ws-chip").filter({ hasText: "Prerequisite missing" }).count())) {
+      if (!(await caddyCard.locator(".wsp-chip").filter({ hasText: "Prerequisite missing" }).count())) {
         throw new Error("Caddy card did not show the missing prerequisite chip");
       }
       const apacheCard = page.locator(".wsp-available-card").filter({ hasText: "Apache HTTP Server" });
