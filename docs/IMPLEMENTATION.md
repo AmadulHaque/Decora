@@ -92,6 +92,14 @@ branch until the owner reviews the screenshots and the real-app check.
    `decora.*` (fail closed, old entries kept); personal/public finance edition split;
    bundle ID and `hisab.db` kept. Audit: `docs/verification/rename-decora-audit-2026-12-17.md`.
 
+10. **Deploy smooth redesign (2026-12-17)** — 8-stage flow (Source, Stack, Services, Folder,
+    Scripts, Checks, GitHub Actions, Review), Deploy home/project/history/settings screens,
+    bundled Simple Icons brand marks, stack-aware service suggestions and inline configure/
+    Test connection, create confirm, explicit local zip/GitHub repo scan, async queued deploy
+    jobs with Wails event stream, per-step progress/log/times, lock attach, interrupted-job
+    recovery, health gate before symlink switch, deploy-project persistence migration 0011
+    and tests. Branch `feature/deploy-smooth` (push + PR only; owner reviews before merge).
+
 ## Real and tested
 
 - Finance ledger, cash-flow series, budgets, tasks, notes, settings, backups.

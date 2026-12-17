@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,17 +26,25 @@ type Service struct {
 	now           func() time.Time
 	githubBaseURL string
 	httpClient    *http.Client
+
+	jobMu     sync.Mutex
+	jobs      map[string]*DeployJob
+	active    map[string]string
+	eventSink func(event string, payload any)
 }
 
 func NewWithKeyring(db *sql.DB, remoteSvc *remote.Service, settingsSvc *settings.Service) *Service {
-	return &Service{db: db, remote: remoteSvc, settings: settingsSvc, secrets: keyringStore{}, now: time.Now}
+	return New(db, remoteSvc, settingsSvc, keyringStore{})
 }
 
 func New(db *sql.DB, remoteSvc *remote.Service, settingsSvc *settings.Service, secrets SecretStore) *Service {
 	if secrets == nil {
 		secrets = keyringStore{}
 	}
-	return &Service{db: db, remote: remoteSvc, settings: settingsSvc, secrets: secrets, now: time.Now}
+	return &Service{
+		db: db, remote: remoteSvc, settings: settingsSvc, secrets: secrets, now: time.Now,
+		jobs: map[string]*DeployJob{}, active: map[string]string{},
+	}
 }
 
 func (s *Service) timestamp() string {
@@ -368,5 +377,21 @@ func (s *Service) DeployRollback(ctx context.Context, serverID, targetPath, root
 	if trimmed := resultMessage(output, 0, ""); trimmed != "" {
 		message = trimmed
 	}
+	now := s.timestamp()
+	var projectID, stackName string
+	_ = s.db.QueryRowContext(ctx, `SELECT COALESCE(project_id,''), stack FROM deployments
+		WHERE server_id = ? AND target_path = ? AND root_folder = ?
+		ORDER BY created_at DESC LIMIT 1`, serverID, targetPath, rootFolder).Scan(&projectID, &stackName)
+	if stackName == "" {
+		stackName = "laravel"
+	}
+	record := &Deployment{
+		ID: uuid.NewString(), ServerID: serverID, ProjectID: projectID, Source: "rollback",
+		SourceDetail: release, Trigger: "manual", Stack: stackName, Mode: "managed",
+		TargetPath: targetPath, RootFolder: rootFolder, Status: "rolled_back",
+		Message: message, Release: release, Output: outputForStorage(output),
+		Steps: []DeployStep{}, CreatedAt: now, UpdatedAt: now,
+	}
+	_ = s.insertSmoothDeployment(ctx, record)
 	return DeployResult{Success: true, Message: message, Output: output, ExitCode: code, Release: release}, nil
 }

@@ -96,23 +96,16 @@ PREV_TARGET=""
 if [ -L "$CURRENT" ]; then
   PREV_TARGET="$(readlink "$CURRENT")"
 fi
+if ! health_check; then
+  rm -rf "$RELEASE_DIR"
+  echo 'Health check failed before switching. The current version was not changed.' >&2
+  exit 1
+fi
 ln -s "releases/$RELEASE_ID" "$CURRENT.next"
 if ! replace_symlink "$CURRENT.next" "$CURRENT"; then
   rm -rf "$RELEASE_DIR"
   rm -f "$CURRENT.next"
   echo 'Could not switch the current symlink.' >&2
-  exit 1
-fi
-if ! health_check; then
-  echo "Health check failed for $RELEASE_ID. Rolling back." >&2
-  if [ -n "$PREV_TARGET" ] && [ -d "$BASE/$PREV_TARGET" ]; then
-    ln -s "$PREV_TARGET" "$CURRENT.next"
-    replace_symlink "$CURRENT.next" "$CURRENT" 2>/dev/null || true
-    echo "Rolled back to $PREV_TARGET" >&2
-  else
-    rm -f "$CURRENT"
-  fi
-  rm -rf "$RELEASE_DIR"
   exit 1
 fi
 ACTIVE="$(readlink "$CURRENT" 2>/dev/null | awk -F/ '{print $NF}')"
