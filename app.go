@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"decora/internal/accounts"
+	"decora/internal/backups"
 	"decora/internal/bills"
 	"decora/internal/budgets"
 	"decora/internal/categories"
@@ -47,6 +48,7 @@ type App struct {
 	databases  *databases.Service
 	notes      *notes.Service
 	domains    *domains.Service
+	backups    *backups.Service
 	budgets    *budgets.Service
 	bills      *bills.Service
 	goals      *goals.Service
@@ -75,6 +77,10 @@ func newApp(st *store.Store) *App {
 	remoteSvc.SetKeyProvider(sshKeySvc)
 	settingsSvc := settings.New(st.DB)
 	deploySvc := deploy.NewWithKeyring(st.DB, remoteSvc, settingsSvc)
+	backupsSvc := backups.New(st.DB, databaseSvc, settingsSvc, backups.Config{
+		DefaultLocalDir: filepath.Join(filepath.Dir(st.Path), "backups"),
+	})
+	backupsSvc.SetTransport(remoteSvc)
 	finsyncSvc := finsync.NewWithKeychain(st.DB, settingsSvc, finsync.Config{
 		BackupDir: filepath.Join(filepath.Dir(st.Path), "backups"),
 	})
@@ -88,6 +94,7 @@ func newApp(st *store.Store) *App {
 		databases:  databaseSvc,
 		notes:      notes.New(st.DB),
 		domains:    domains.New(st.DB),
+		backups:    backupsSvc,
 		budgets:    budgets.New(st.DB),
 		bills:      bills.New(st.DB),
 		goals:      goals.New(st.DB),
@@ -123,6 +130,10 @@ func (a *App) startup(ctx context.Context) {
 		runtime.EventsEmit(ctx, event, payload)
 	})
 	a.domains.StartAlertScheduler(ctx)
+	a.backups.SetEventSink(func(event string, payload any) {
+		runtime.EventsEmit(ctx, event, payload)
+	})
+	a.backups.StartScheduler(ctx)
 	if err := a.deploy.RecoverInterrupted(ctx); err != nil {
 		println("deploy recovery:", err.Error())
 	}
@@ -135,6 +146,7 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(ctx context.Context) {
+	a.backups.StopScheduler()
 	a.domains.StopAlertScheduler()
 	a.finsync.Stop()
 	a.sshKeys.LockAll()
@@ -169,6 +181,9 @@ func (a *App) ensureDefaults(ctx context.Context) error {
 		"lock_timeout":         "15",
 		"backup_enabled":       "true",
 		"backup_keep":          "30",
+		"backups_local_dir":    filepath.Join(filepath.Dir(a.store.Path), "backups"),
+		"backups_notify":       "true",
+		"backups_missed_mode":  "ask",
 		"enabled_services":     encodeEnabledServices(defaultEnabledServices()),
 		"services_initialized": "true",
 		"onboarding_done":      "true",
@@ -214,7 +229,10 @@ func (a *App) migrateSettings(ctx context.Context) error {
 				return err
 			}
 		}
-		return a.ensureDomainsServiceEnabled(ctx)
+		if err := a.ensureDomainsServiceEnabled(ctx); err != nil {
+			return err
+		}
+		return a.ensureBackupsServiceEnabled(ctx)
 	}
 
 	enabled := map[string]bool{}
@@ -233,7 +251,7 @@ func (a *App) migrateSettings(ctx context.Context) error {
 			}
 		}
 	}
-	for _, id := range []string{"servers", "databases", "domains", "notes"} {
+	for _, id := range []string{"servers", "databases", "domains", "backups", "notes"} {
 		used, err := a.serviceHasData(ctx, id)
 		if err != nil {
 			return err
@@ -243,7 +261,7 @@ func (a *App) migrateSettings(ctx context.Context) error {
 		}
 	}
 	list := []string{}
-	for _, id := range []string{"finance", "servers", "databases", "domains", "notes"} {
+	for _, id := range []string{"finance", "servers", "databases", "domains", "backups", "notes"} {
 		if enabled[id] && validService(id) {
 			list = append(list, id)
 		}
@@ -261,7 +279,51 @@ func (a *App) migrateSettings(ctx context.Context) error {
 	if err := a.settings.Set(ctx, "services_initialized", "true"); err != nil {
 		return err
 	}
-	return a.ensureDomainsServiceEnabled(ctx)
+	if err := a.ensureDomainsServiceEnabled(ctx); err != nil {
+		return err
+	}
+	return a.ensureBackupsServiceEnabled(ctx)
+}
+
+// ensureBackupsServiceEnabled introduces Backups to existing installs once.
+func (a *App) ensureBackupsServiceEnabled(ctx context.Context) error {
+	if _, ok, err := a.settings.Get(ctx, "backups_service_introduced"); err != nil {
+		return err
+	} else if ok {
+		return nil
+	}
+	raw, ok, err := a.settings.Get(ctx, "enabled_services")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return nil
+	}
+	var parsed []string
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		return nil
+	}
+	set := map[string]bool{}
+	for _, id := range parsed {
+		if validService(id) {
+			set[id] = true
+		}
+	}
+	set["backups"] = true
+	ordered := []string{}
+	for _, id := range []string{"finance", "servers", "databases", "domains", "backups", "notes"} {
+		if set[id] && validService(id) {
+			ordered = append(ordered, id)
+		}
+	}
+	encoded, err := json.Marshal(ordered)
+	if err != nil {
+		return err
+	}
+	if err := a.settings.Set(ctx, "enabled_services", string(encoded)); err != nil {
+		return err
+	}
+	return a.settings.Set(ctx, "backups_service_introduced", "true")
 }
 
 // ensureDomainsServiceEnabled introduces Domains to existing installs exactly
@@ -325,7 +387,7 @@ func (a *App) normalizePublicServices(ctx context.Context) error {
 		}
 	}
 	ordered := []string{}
-	for _, id := range []string{"servers", "databases", "domains", "notes"} {
+	for _, id := range []string{"servers", "databases", "domains", "backups", "notes"} {
 		if containsString(list, id) {
 			ordered = append(ordered, id)
 		}
@@ -357,9 +419,9 @@ func financeEnabled() bool {
 
 func defaultEnabledServices() []string {
 	if financeEnabled() {
-		return []string{"finance", "domains"}
+		return []string{"finance", "domains", "backups"}
 	}
-	return []string{"servers", "databases", "domains", "notes"}
+	return []string{"servers", "databases", "domains", "backups", "notes"}
 }
 
 func encodeEnabledServices(list []string) string {
@@ -373,7 +435,7 @@ func errFinanceUnavailable() error {
 
 func validService(id string) bool {
 	switch id {
-	case "servers", "databases", "domains", "notes":
+	case "servers", "databases", "domains", "backups", "notes":
 		return true
 	case "finance":
 		return financeEnabled()
@@ -405,6 +467,8 @@ func (a *App) serviceHasData(ctx context.Context, id string) (bool, error) {
 		query = `SELECT COUNT(*) FROM databases`
 	case "domains":
 		query = `SELECT COUNT(*) FROM domains`
+	case "backups":
+		query = `SELECT COUNT(*) FROM backup_jobs`
 	case "notes":
 		query = `SELECT COUNT(*) FROM notes WHERE deleted_at IS NULL`
 	default:
@@ -1594,6 +1658,112 @@ func (a *App) CancelDomainJob(jobID string) error {
 
 func (a *App) DomainJob(jobID string) (domains.JobStatus, error) {
 	return a.domains.DomainJob(jobID)
+}
+
+// ---- Backups ----
+
+func (a *App) GetBackupJobs() ([]backups.Job, error) {
+	return a.backups.ListJobs(context.Background())
+}
+
+func (a *App) SaveBackupJob(in backups.JobInput) (backups.Job, error) {
+	return a.backups.SaveJob(context.Background(), in)
+}
+
+func (a *App) DeleteBackupJob(id string) error {
+	return a.backups.DeleteJob(context.Background(), id)
+}
+
+func (a *App) SetBackupJobEnabled(id string, enabled bool) (backups.Job, error) {
+	return a.backups.SetJobEnabled(context.Background(), id, enabled)
+}
+
+func (a *App) GetBackupsSummary() (backups.BackupsSummary, error) {
+	return a.backups.Summary(context.Background())
+}
+
+func (a *App) GetBackupHistory(filter backups.HistoryFilter) (backups.HistoryResult, error) {
+	return a.backups.History(context.Background(), filter)
+}
+
+func (a *App) GetBackupRun(id string) (backups.Run, error) {
+	return a.backups.GetRun(context.Background(), id)
+}
+
+func (a *App) RunBackupJob(id string) (backups.Run, error) {
+	return a.backups.RunNow(context.Background(), id)
+}
+
+func (a *App) CancelBackupRun(id string) error {
+	return a.backups.CancelBackupRun(context.Background(), id)
+}
+
+func (a *App) TestBackupRun(id string) (backups.ArchiveTestResult, error) {
+	return a.backups.TestBackupRun(context.Background(), id)
+}
+
+func (a *App) GetMissedBackupJobs() ([]backups.MissedDue, error) {
+	return a.backups.MissedDue(context.Background())
+}
+
+func (a *App) RunAllDueBackups() ([]backups.Run, error) {
+	return a.backups.RunAllDue(context.Background())
+}
+
+func (a *App) PreviewBackupRetention(jobID string) ([]backups.RetentionItem, error) {
+	return a.backups.PreviewRetention(context.Background(), jobID)
+}
+
+func (a *App) CleanBackupRetention(jobID string, runIDs []string) (backups.RetentionResult, error) {
+	return a.backups.CleanRetention(context.Background(), jobID, runIDs)
+}
+
+func (a *App) TestBackupSource(in backups.JobInput) (backups.SourceCheck, error) {
+	return a.backups.TestSource(context.Background(), in)
+}
+
+func (a *App) DownloadBackupRun(id string) (backups.Run, error) {
+	return a.backups.DownloadRun(context.Background(), id)
+}
+
+func (a *App) RevealBackupRun(id string) error {
+	run, err := a.backups.GetRun(context.Background(), id)
+	if err != nil {
+		return err
+	}
+	if run.LocalPath == "" {
+		return fmt.Errorf("this backup has no local copy; download it first")
+	}
+	if _, err := os.Stat(run.LocalPath); err != nil {
+		return fmt.Errorf("the local backup file was not found")
+	}
+	return openFolder(filepath.Dir(run.LocalPath))
+}
+
+func (a *App) DeleteBackupRun(id string, confirm bool) error {
+	return a.backups.DeleteRun(context.Background(), id, confirm)
+}
+
+func (a *App) StartBackupRestore(runID string, input backups.RestoreInput) (backups.Restore, error) {
+	return a.backups.StartRestore(context.Background(), runID, input)
+}
+
+func (a *App) CancelBackupRestore(id string) error {
+	return a.backups.CancelRestore(context.Background(), id)
+}
+
+func (a *App) GetBackupRestore(id string) (backups.Restore, error) {
+	return a.backups.GetRestore(context.Background(), id)
+}
+
+func (a *App) ListBackupRestores(runID string) ([]backups.Restore, error) {
+	return a.backups.ListRestores(context.Background(), runID)
+}
+
+func (a *App) PickBackupFolder() (string, error) {
+	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "Choose a backup folder",
+	})
 }
 
 // ---- Budgets ----

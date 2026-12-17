@@ -7,12 +7,15 @@ import type {
   DatabaseRecord,
   DomainListResult,
   DomainSummary,
+  BackupJob,
+  BackupsSummary,
   FinanceRoute,
   NoteMeta,
   ServerInput,
   ServerRecord,
 } from "../lib/types";
 import { expiryDaysText, expiryTone } from "../lib/domains";
+import { formatRelativeTime, jobSourceLabel, runStatusLabel, runStatusTone } from "../lib/backups";
 import { Icon, Money } from "../components/ui";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { useCachedQuery } from "../lib/cache";
@@ -55,12 +58,14 @@ export default function Home(props: {
   onOpenDatabase: (database: DatabaseRecord) => void;
   onOpenNotes: (noteId?: string) => void;
   onOpenDomains: (domainId?: string) => void;
+  onOpenBackups: () => void;
   onDataChanged: () => void;
   enabledServices: ServiceId[];
   onOpenSettings: () => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
   const domainsEnabled = props.enabledServices.includes("domains");
+  const backupsEnabled = props.enabledServices.includes("backups");
   const dashboard = useCachedQuery<DashboardData>(
     "home:dashboard",
     () => api.getDashboard(),
@@ -78,6 +83,22 @@ export default function Home(props: {
     props.refreshKey,
     domainsEnabled,
   );
+  const backupsSummary = useCachedQuery<BackupsSummary>(
+    "home:backups:summary",
+    () => api.getBackupsSummary(),
+    props.refreshKey,
+    backupsEnabled,
+  );
+  const backupJobs = useCachedQuery<BackupJob[]>(
+    "home:backups:jobs",
+    () => api.getBackupJobs(),
+    props.refreshKey,
+    backupsEnabled,
+  );
+  const backupSummary = backupsSummary.data;
+  const backupAttention =
+    (backupSummary?.failedLastJobs ?? 0) + (backupSummary?.overdueJobs ?? 0);
+  const backupMissed = backupSummary?.missedDue ?? 0;
   const domainSummary = domainsSummary.data;
   const domainSoon = (domainSummary?.expiringSoon ?? 0) + (domainSummary?.sslExpiringSoon ?? 0);
   const domainExpired = (domainSummary?.expired ?? 0) + (domainSummary?.sslExpired ?? 0);
@@ -139,6 +160,9 @@ export default function Home(props: {
       case "domains":
         props.onOpenDomains();
         break;
+      case "backups":
+        props.onOpenBackups();
+        break;
     }
   }
 
@@ -171,6 +195,25 @@ export default function Home(props: {
           </>
         );
       }
+      case "backups": {
+        const last = backupSummary?.lastSuccessAt
+          ? formatRelativeTime(backupSummary.lastSuccessAt)
+          : "No backups";
+        const warning =
+          backupMissed > 0
+            ? `${backupMissed} missed`
+            : (backupSummary?.overdueJobs ?? 0) > 0
+              ? `${backupSummary?.overdueJobs} overdue`
+              : (backupSummary?.failedLastJobs ?? 0) > 0
+                ? `${backupSummary?.failedLastJobs} failed`
+                : "";
+        return (
+          <>
+            {last}
+            {warning && <span className="bkp-home-warn"> · {warning}</span>}
+          </>
+        );
+      }
       case "notes":
         return `${props.notes.length} pages`;
     }
@@ -186,6 +229,8 @@ export default function Home(props: {
         return "View databases";
       case "domains":
         return "Open domains";
+      case "backups":
+        return "Open backups";
       case "notes":
         return "Open notes";
     }
@@ -727,6 +772,72 @@ export default function Home(props: {
                         className="btn small"
                         onClick={() => props.onOpenDomains(domain.id)}
                       >
+                        Open
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+
+          {/* Backups */}
+          <section
+            id="home-backups"
+            className={`home-section ${enabledSet.has("backups") ? "" : "service-off"} ${
+              collapsed.backups ? "collapsed" : ""
+            }`}
+          >
+            <div className="home-section-head">
+              <div className="home-section-title">
+                <button
+                  type="button"
+                  className="home-section-toggle"
+                  aria-expanded={!collapsed.backups}
+                  aria-label="Toggle Backups"
+                  onClick={() => toggleSection("backups")}
+                >
+                  <Icon name={collapsed.backups ? "chevronRight" : "chevronDown"} size={13} />
+                </button>
+                <Icon name="shield" size={15} />
+                Backups
+                <span className="home-section-count">{backupSummary?.totalJobs ?? 0}</span>
+              </div>
+              <div className="home-section-actions">
+                {(backupMissed > 0 || backupAttention > 0) && (
+                  <span className="bkp-home-alert">
+                    <span className={`status-dot ${backupMissed > 0 || backupAttention > 0 ? "error" : "warn"}`} />
+                    {backupMissed > 0
+                      ? `${backupMissed} missed`
+                      : `${backupAttention} need attention`}
+                  </span>
+                )}
+                <button className="btn secondary small" onClick={props.onOpenBackups}>
+                  <Icon name="shield" size={13} /> Open backups
+                </button>
+              </div>
+            </div>
+
+            <div className="service-card">
+              {!backupJobs.data || backupJobs.data.length === 0 ? (
+                <div className="home-empty">No backup jobs yet.</div>
+              ) : (
+                backupJobs.data.slice(0, 4).map((job) => (
+                  <div className="service-row" key={job.id}>
+                    <span className="row-avatar">
+                      <Icon name="shield" size={14} />
+                    </span>
+                    <div className="row-main">
+                      <div className="row-title">{job.name}</div>
+                      <div className="row-meta">
+                        {jobSourceLabel(job)} ·{" "}
+                        <span className={`bkp-tone-${runStatusTone(job.lastRun?.status)}`}>
+                          {runStatusLabel(job.lastRun?.status)}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="row-actions">
+                      <button className="btn small" onClick={props.onOpenBackups}>
                         Open
                       </button>
                     </div>

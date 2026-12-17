@@ -40,6 +40,7 @@ describe("services", () => {
     expect(serviceForTab("server")).toBe("servers");
     expect(serviceForTab("database")).toBe("databases");
     expect(serviceForTab("domains")).toBe("domains");
+    expect(serviceForTab("backups")).toBe("backups");
     expect(serviceForTab("finance")).toBe("finance");
     expect(serviceForTab("notes")).toBe("notes");
     expect(tabIsEnabled({ id: "h", kind: "home", title: "Home" }, [])).toBe(true);
@@ -54,15 +55,18 @@ describe("services", () => {
       "servers",
       "databases",
       "domains",
+      "backups",
       "notes",
     ]);
     expect(servicesForEdition("public")).toEqual([
       "servers",
       "databases",
       "domains",
+      "backups",
       "notes",
     ]);
     expect(serviceMetaForEdition("public").some((meta) => meta.id === "domains")).toBe(true);
+    expect(serviceMetaForEdition("public").some((meta) => meta.id === "backups")).toBe(true);
     expect(serviceMetaForEdition("public").some((meta) => meta.id === "finance")).toBe(false);
     expect(serviceMetaForEdition("personal").some((meta) => meta.id === "finance")).toBe(true);
   });

@@ -115,6 +115,19 @@ import type {
   DomainRecord,
   DomainSSLSummary,
   DomainSummary,
+  BackupArchiveTestResult,
+  BackupHistoryFilter,
+  BackupHistoryResult,
+  BackupJob,
+  BackupJobInput,
+  BackupMissedDue,
+  BackupRestore,
+  BackupRestoreInput,
+  BackupRetentionItem,
+  BackupRetentionResult,
+  BackupRun,
+  BackupsSummary,
+  BackupSourceCheck,
 } from "./types";
 
 import { noteSaved } from "./saved";
@@ -191,6 +204,17 @@ const WRITE_METHODS = new Set([
   "ImportDomains",
   "CheckAllDomains",
   "CancelDomainJob",
+  "SaveBackupJob",
+  "DeleteBackupJob",
+  "SetBackupJobEnabled",
+  "RunBackupJob",
+  "CancelBackupRun",
+  "RunAllDueBackups",
+  "CleanBackupRetention",
+  "DownloadBackupRun",
+  "DeleteBackupRun",
+  "StartBackupRestore",
+  "CancelBackupRestore",
   "ImportDatabaseCSV",
   "CreateDatabaseTable",
   "CreateNote",
@@ -602,6 +626,37 @@ export const api = {
   checkAllDomains: () => call<DomainJobStatus>("CheckAllDomains"),
   cancelDomainJob: (jobId: string) => call<void>("CancelDomainJob", jobId),
   domainJob: (jobId: string) => call<DomainJobStatus>("DomainJob", jobId),
+
+  getBackupJobs: () => call<BackupJob[]>("GetBackupJobs"),
+  saveBackupJob: (input: BackupJobInput) => call<BackupJob>("SaveBackupJob", input),
+  deleteBackupJob: (id: string) => call<void>("DeleteBackupJob", id),
+  setBackupJobEnabled: (id: string, enabled: boolean) =>
+    call<BackupJob>("SetBackupJobEnabled", id, enabled),
+  getBackupsSummary: () => call<BackupsSummary>("GetBackupsSummary"),
+  getBackupHistory: (filter: BackupHistoryFilter = {}) =>
+    call<BackupHistoryResult>("GetBackupHistory", filter),
+  getBackupRun: (id: string) => call<BackupRun>("GetBackupRun", id),
+  runBackupJob: (id: string) => call<BackupRun>("RunBackupJob", id),
+  cancelBackupRun: (id: string) => call<void>("CancelBackupRun", id),
+  testBackupRun: (id: string) => call<BackupArchiveTestResult>("TestBackupRun", id),
+  getMissedBackupJobs: () => call<BackupMissedDue[]>("GetMissedBackupJobs"),
+  runAllDueBackups: () => call<BackupRun[]>("RunAllDueBackups"),
+  previewBackupRetention: (jobId: string) =>
+    call<BackupRetentionItem[]>("PreviewBackupRetention", jobId),
+  cleanBackupRetention: (jobId: string, runIds: string[]) =>
+    call<BackupRetentionResult>("CleanBackupRetention", jobId, runIds),
+  testBackupSource: (input: BackupJobInput) =>
+    call<BackupSourceCheck>("TestBackupSource", input),
+  downloadBackupRun: (id: string) => call<BackupRun>("DownloadBackupRun", id),
+  revealBackupRun: (id: string) => call<void>("RevealBackupRun", id),
+  deleteBackupRun: (id: string, confirm: boolean) =>
+    call<void>("DeleteBackupRun", id, confirm),
+  startBackupRestore: (runId: string, input: BackupRestoreInput) =>
+    call<BackupRestore>("StartBackupRestore", runId, input),
+  cancelBackupRestore: (id: string) => call<void>("CancelBackupRestore", id),
+  getBackupRestore: (id: string) => call<BackupRestore>("GetBackupRestore", id),
+  listBackupRestores: (runId = "") => call<BackupRestore[]>("ListBackupRestores", runId),
+  pickBackupFolder: () => call<string>("PickBackupFolder"),
 
   getNotes: () => call<NoteMeta[]>("GetNotes"),
   getNote: (id: string) => call<Note>("GetNote", id),
