@@ -96,6 +96,9 @@ type Service struct {
 
 	alertMu     syncMutex
 	alertCancel func()
+
+	jobMu syncMutex
+	jobs  map[string]*Job
 }
 
 func New(db *sql.DB) *Service {
@@ -106,6 +109,7 @@ func New(db *sql.DB) *Service {
 		rdapClient: defaultRDAPClient{},
 		dnsLookup:  defaultDNSResolver{},
 		notifier:   defaultNotifier{},
+		jobs:       map[string]*Job{},
 	}
 }
 

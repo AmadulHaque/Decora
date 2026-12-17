@@ -1558,6 +1558,26 @@ func (a *App) DismissDomainAlerts(domainID string) error {
 	return a.domains.DismissDomainAlerts(context.Background(), domainID)
 }
 
+func (a *App) PreviewDomainImport(text string) (domains.ImportPreview, error) {
+	return a.domains.PreviewDomainImport(context.Background(), text)
+}
+
+func (a *App) ImportDomains(text string) (domains.JobStatus, error) {
+	return a.domains.ImportDomains(context.Background(), text)
+}
+
+func (a *App) CheckAllDomains() (domains.JobStatus, error) {
+	return a.domains.CheckAllDomains(context.Background())
+}
+
+func (a *App) CancelDomainJob(jobID string) error {
+	return a.domains.CancelDomainJob(jobID)
+}
+
+func (a *App) DomainJob(jobID string) (domains.JobStatus, error) {
+	return a.domains.DomainJob(jobID)
+}
+
 // ---- Budgets ----
 
 func (a *App) GetBudgets() ([]budgets.Budget, error) {
