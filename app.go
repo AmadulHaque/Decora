@@ -1526,6 +1526,24 @@ func (a *App) ExportDomainsCSV() (string, error) {
 	return a.domains.ExportCSV(context.Background())
 }
 
+func (a *App) SaveDomainsCSV() (string, error) {
+	content, err := a.domains.ExportCSV(context.Background())
+	if err != nil {
+		return "", err
+	}
+	target, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Export domains",
+		DefaultFilename: "domains-" + time.Now().Format("2006-01-02") + ".csv",
+	})
+	if err != nil || target == "" {
+		return "", err
+	}
+	if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
 func (a *App) GetDomainDetail(id string) (domains.DomainDetail, error) {
 	return a.domains.GetDomainDetail(context.Background(), id)
 }

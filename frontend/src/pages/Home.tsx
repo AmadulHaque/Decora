@@ -5,11 +5,14 @@ import { formatDate } from "../lib/money";
 import type {
   Dashboard as DashboardData,
   DatabaseRecord,
+  DomainListResult,
+  DomainSummary,
   FinanceRoute,
   NoteMeta,
   ServerInput,
   ServerRecord,
 } from "../lib/types";
+import { expiryDaysText, expiryTone } from "../lib/domains";
 import { Icon, Money } from "../components/ui";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { useCachedQuery } from "../lib/cache";
@@ -51,16 +54,33 @@ export default function Home(props: {
   onOpenLocal: () => void;
   onOpenDatabase: (database: DatabaseRecord) => void;
   onOpenNotes: (noteId?: string) => void;
+  onOpenDomains: (domainId?: string) => void;
   onDataChanged: () => void;
   enabledServices: ServiceId[];
   onOpenSettings: () => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
+  const domainsEnabled = props.enabledServices.includes("domains");
   const dashboard = useCachedQuery<DashboardData>(
     "home:dashboard",
     () => api.getDashboard(),
     props.refreshKey,
   );
+  const domainsSummary = useCachedQuery<DomainSummary>(
+    "home:domains:summary",
+    () => api.getDomainsSummary(),
+    props.refreshKey,
+    domainsEnabled,
+  );
+  const domainsList = useCachedQuery<DomainListResult>(
+    "home:domains:upcoming",
+    () => api.getDomains({ sort: "expiry", limit: 4 }),
+    props.refreshKey,
+    domainsEnabled,
+  );
+  const domainSummary = domainsSummary.data;
+  const domainSoon = (domainSummary?.expiringSoon ?? 0) + (domainSummary?.sslExpiringSoon ?? 0);
+  const domainExpired = (domainSummary?.expired ?? 0) + (domainSummary?.sslExpired ?? 0);
   const data = dashboard.data ?? null;
   const [actionError, setActionError] = useState("");
   const error = actionError || dashboard.error;
@@ -116,6 +136,9 @@ export default function Home(props: {
       case "databases":
         scrollToSection("databases");
         break;
+      case "domains":
+        props.onOpenDomains();
+        break;
     }
   }
 
@@ -133,6 +156,21 @@ export default function Home(props: {
         return `${visibleServers.length} saved · Local terminal`;
       case "databases":
         return `${visibleDatabases.length} connections`;
+      case "domains": {
+        const total = domainSummary?.total ?? 0;
+        const warning =
+          domainSoon > 0
+            ? `${domainSoon} expiring soon`
+            : domainExpired > 0
+              ? `${domainExpired} expired`
+              : "";
+        return (
+          <>
+            {warning ? `${total} · ` : `${total} domains`}
+            {warning && <span className="dom-home-warn">{warning}</span>}
+          </>
+        );
+      }
       case "notes":
         return `${props.notes.length} pages`;
     }
@@ -146,6 +184,8 @@ export default function Home(props: {
         return "View servers";
       case "databases":
         return "View databases";
+      case "domains":
+        return "Open domains";
       case "notes":
         return "Open notes";
     }
@@ -620,6 +660,78 @@ export default function Home(props: {
                     </div>
                   );
                 })
+              )}
+            </div>
+          </section>
+
+          {/* Domains */}
+          <section
+            id="home-domains"
+            className={`home-section ${enabledSet.has("domains") ? "" : "service-off"} ${
+              collapsed.domains ? "collapsed" : ""
+            }`}
+          >
+            <div className="home-section-head">
+              <div className="home-section-title">
+                <button
+                  type="button"
+                  className="home-section-toggle"
+                  aria-expanded={!collapsed.domains}
+                  aria-label="Toggle Domains"
+                  onClick={() => toggleSection("domains")}
+                >
+                  <Icon name={collapsed.domains ? "chevronRight" : "chevronDown"} size={13} />
+                </button>
+                <Icon name="globe" size={15} />
+                Domains
+                <span className="home-section-count">{domainSummary?.total ?? 0}</span>
+              </div>
+              <div className="home-section-actions">
+                {(domainSoon > 0 || domainExpired > 0) && (
+                  <span className="dom-home-alert">
+                    <span className={`status-dot ${domainExpired > 0 ? "error" : "warn"}`} />
+                    {domainExpired > 0
+                      ? `${domainExpired} expired`
+                      : `${domainSoon} expiring soon`}
+                  </span>
+                )}
+                <button
+                  className="btn secondary small"
+                  onClick={() => props.onOpenDomains()}
+                >
+                  <Icon name="globe" size={13} /> Open domains
+                </button>
+              </div>
+            </div>
+
+            <div className="service-card">
+              {!domainsList.data || domainsList.data.domains.length === 0 ? (
+                <div className="home-empty">No domains yet.</div>
+              ) : (
+                domainsList.data.domains.map((domain) => (
+                  <div className="service-row" key={domain.id}>
+                    <span className="row-avatar">
+                      <Icon name="globe" size={14} />
+                    </span>
+                    <div className="row-main">
+                      <div className="row-title">{domain.name}</div>
+                      <div className="row-meta">
+                        <span className={`dom-tone-${expiryTone(domain.expiryStatus)}`}>
+                          {expiryDaysText(domain.daysLeft)}
+                        </span>
+                        {domain.registrar ? ` · ${domain.registrar}` : ""}
+                      </div>
+                    </div>
+                    <div className="row-actions">
+                      <button
+                        className="btn small"
+                        onClick={() => props.onOpenDomains(domain.id)}
+                      >
+                        Open
+                      </button>
+                    </div>
+                  </div>
+                ))
               )}
             </div>
           </section>

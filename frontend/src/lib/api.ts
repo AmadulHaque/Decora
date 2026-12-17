@@ -102,6 +102,19 @@ import type {
   DeployRepoScan,
   GitHubStatus,
   GitHubTestResult,
+  DomainAlert,
+  DomainDetail,
+  DomainDNSResult,
+  DomainFilter,
+  DomainImportPreview,
+  DomainInput,
+  DomainJobStatus,
+  DomainListResult,
+  DomainNameCheck,
+  DomainRDAPResult,
+  DomainRecord,
+  DomainSSLSummary,
+  DomainSummary,
 } from "./types";
 
 import { noteSaved } from "./saved";
@@ -166,6 +179,18 @@ const WRITE_METHODS = new Set([
   "CreateDatabase",
   "UpdateDatabase",
   "DeleteDatabase",
+  "CreateDomain",
+  "UpdateDomain",
+  "DeleteDomain",
+  "CheckDomainSSL",
+  "LookupDomainRDAP",
+  "LookupDomainDNS",
+  "CheckDomain",
+  "DismissDomainAlert",
+  "DismissDomainAlerts",
+  "ImportDomains",
+  "CheckAllDomains",
+  "CancelDomainJob",
   "ImportDatabaseCSV",
   "CreateDatabaseTable",
   "CreateNote",
@@ -549,6 +574,34 @@ export const api = {
   ) => call<void>("CreateDatabaseTable", id, database, schema, name, columns),
   getDatabaseRoles: (id: string, database: string) =>
     call<string[]>("GetDatabaseRoles", id, database),
+
+  getDomains: (filter: DomainFilter = {}) =>
+    call<DomainListResult>("GetDomains", filter),
+  getDomain: (id: string) => call<DomainRecord>("GetDomain", id),
+  createDomain: (input: DomainInput) => call<DomainRecord>("CreateDomain", input),
+  updateDomain: (id: string, input: DomainInput) =>
+    call<DomainRecord>("UpdateDomain", id, input),
+  deleteDomain: (id: string) => call<void>("DeleteDomain", id),
+  checkDomainName: (name: string) =>
+    call<DomainNameCheck>("CheckDomainName", name),
+  getDomainsSummary: () => call<DomainSummary>("GetDomainsSummary"),
+  exportDomainsCSV: () => call<string>("ExportDomainsCSV"),
+  saveDomainsCSV: () => call<string>("SaveDomainsCSV"),
+  getDomainDetail: (id: string) => call<DomainDetail>("GetDomainDetail", id),
+  checkDomainSSL: (id: string) => call<DomainSSLSummary>("CheckDomainSSL", id),
+  lookupDomainRDAP: (id: string) => call<DomainRDAPResult>("LookupDomainRDAP", id),
+  lookupDomainDNS: (id: string) => call<DomainDNSResult>("LookupDomainDNS", id),
+  checkDomain: (id: string) => call<DomainDetail>("CheckDomain", id),
+  getDomainAlerts: () => call<DomainAlert[]>("GetDomainAlerts"),
+  dismissDomainAlert: (id: string) => call<void>("DismissDomainAlert", id),
+  dismissDomainAlerts: (domainId: string) =>
+    call<void>("DismissDomainAlerts", domainId),
+  previewDomainImport: (text: string) =>
+    call<DomainImportPreview>("PreviewDomainImport", text),
+  importDomains: (text: string) => call<DomainJobStatus>("ImportDomains", text),
+  checkAllDomains: () => call<DomainJobStatus>("CheckAllDomains"),
+  cancelDomainJob: (jobId: string) => call<void>("CancelDomainJob", jobId),
+  domainJob: (jobId: string) => call<DomainJobStatus>("DomainJob", jobId),
 
   getNotes: () => call<NoteMeta[]>("GetNotes"),
   getNote: (id: string) => call<Note>("GetNote", id),
