@@ -17,6 +17,7 @@ const BRAND_NAME = process.env.BRAND_NAME || "Decora";
 const EDITION = process.env.EDITION === "public" ? "public" : "personal";
 const RENAME_SHOTS = process.env.RENAME_SHOTS === "1";
 const DEPLOY_SHOTS = process.env.DEPLOY_SHOTS === "1";
+const DOCKER_SHOTS = process.env.DOCKER_SHOTS === "1";
 const DOMAINS_SHOTS = process.env.DOMAINS_SHOTS === "1";
 const BACKUPS_SHOTS = process.env.BACKUPS_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
@@ -2108,10 +2109,13 @@ function mockBackend({ theme, brandName, edition }) {
       },
     }),
     FirewallAction: async () => ({ output: "", message: "Done", exitCode: 0 }),
-    DockerStatus: async () => ({
-      installed: true,
+    DockerStatus: async () => {
+      if (window.__dockerFail) throw new Error("Docker daemon is not reachable");
+      const installed = window.__dockerInstalled !== false;
+      return {
+      installed,
       version: "Docker version 29.10.2, build 7d4bcd8",
-      active: true,
+      active: window.__dockerActive !== false,
       compose: true,
       containers: [
         {
@@ -2153,8 +2157,9 @@ function mockBackend({ theme, brandName, edition }) {
         { type: "Local Volumes", total: "1", active: "1", size: "48MB", reclaimable: "0B" },
         { type: "Build Cache", total: "0", active: "0", size: "0B", reclaimable: "0B" },
       ],
-      apps: [],
-    }),
+      apps: [{ id: "uptime-kuma", port: 3001, state: "running" }],
+    };
+    },
     DockerApps: async () => [
       { id: "n8n", name: "n8n", category: "Automation", description: "Automate work across your apps with visual workflows, webhooks and AI steps.", icon: "bolt", color: "#ea4b71", port: 5678 },
       { id: "uptime-kuma", name: "Uptime Kuma", category: "Monitoring", description: "Watch your websites, APIs and servers, and get an alert the moment one goes down.", icon: "activity", color: "#3bd671", port: 3001 },
@@ -2181,7 +2186,14 @@ function mockBackend({ theme, brandName, edition }) {
       { id: "redis", name: "Redis", category: "Databases", description: "A fast in-memory store for caches, queues and sessions.", icon: "layers", color: "#dc382d", port: 6379 },
       { id: "mongodb", name: "MongoDB", category: "Databases", description: "A document database for modern apps, with flexible JSON-style records.", icon: "database", color: "#47a248", port: 27017 },
     ],
-    DockerAction: async () => ({ output: "", message: "Done", exitCode: 0 }),
+    DockerAction: async (serverId, input) => {
+      window.__lastDockerAction = input;
+      if (input.action === "logs") return { output: "web-1 | ready for requests\nweb-1 | GET /health 200\n", message: "", exitCode: 0 };
+      if (input.action === "apps-logs") return { output: "uptime-kuma | monitor started for 6 targets\nuptime-kuma | last heartbeat 2026-12-12 20:01\n", message: "", exitCode: 0 };
+      if (input.action === "inspect") return { output: '[\n  {\n    "Name": "bridge",\n    "Driver": "bridge",\n    "Scope": "local"\n  }\n]\n', message: "", exitCode: 0 };
+      if (input.action === "prune") return { output: "Deleted Containers:\n9b8c7d6e5f4a\n\nTotal reclaimed space: 34MB\n", message: "Prune complete", exitCode: 0 };
+      return { output: "", message: "Done", exitCode: 0 };
+    },
     ServerExec: async (id, command) => ({ output: `$ ${command}\n(real output would appear here)\n`, cwd: "~", exitCode: 0 }),
     DeployStatus: async () => ({
       deployments: deployState.deployments.map((item) => ({ ...item })),
@@ -4016,6 +4028,296 @@ async function captureDeploy(page, theme) {
   });
 }
 
+async function captureDocker(page, theme) {
+  const clearToasts = async () => {
+    try {
+      await page.evaluate(() => {
+        document.querySelectorAll(".toast-close").forEach((button) => button.click());
+      });
+    } catch {}
+    await page.waitForTimeout(150);
+  };
+  const openDocker = async () => {
+    await page
+      .locator(".service-sidebar")
+      .getByRole("button", { name: "Docker", exact: true })
+      .click();
+    await page.waitForSelector(".docker-page", { timeout: 5000 });
+    await page.waitForTimeout(300);
+  };
+  const remountDocker = async () => {
+    await page.locator(".service-sidebar").getByRole("button", { name: "Overview", exact: true }).click();
+    await page.waitForTimeout(250);
+    await openDocker();
+  };
+  const lastAction = () => page.evaluate(() => window.__lastDockerAction || null);
+  const expectAction = async (label, expected) => {
+    const action = await lastAction();
+    for (const [key, value] of Object.entries(expected)) {
+      if (!action || action[key] !== value) {
+        throw new Error(`${label}: expected ${key}=${value}, got ${JSON.stringify(action)}`);
+      }
+    }
+  };
+
+  await page
+    .locator(".service-row")
+    .filter({ hasText: "root@168.144.65.12" })
+    .getByRole("button", { name: "Connect" })
+    .click();
+  await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
+  await openDocker();
+  await clearToasts();
+
+  // Containers tab.
+  await page.waitForSelector(".docker-tabs", { timeout: 6000 });
+  await page.waitForTimeout(250);
+  if ((await page.locator(".docker-tab").count()) !== 6) {
+    throw new Error("Docker page did not render all 6 tabs");
+  }
+  if ((await page.locator(".docker-table tbody tr").count()) !== 2) {
+    throw new Error("Docker containers did not render 2 rows");
+  }
+  await shot(page, `docker-containers-${theme}`);
+
+  const filter = page.locator(".docker-filter input");
+  await filter.fill("web");
+  await page.waitForTimeout(150);
+  if ((await page.locator(".docker-table tbody tr").count()) !== 1) {
+    throw new Error("Docker container filter did not narrow to web-1");
+  }
+  await filter.fill("zzz");
+  await page.waitForTimeout(150);
+  if (!(await page.locator(".docker-panel-empty").innerText()).includes("No matching containers")) {
+    throw new Error("Docker no-match empty state missing");
+  }
+  await shot(page, `docker-no-match-${theme}`);
+  await filter.fill("");
+  await page.waitForTimeout(150);
+
+  const webRow = page.locator(".docker-table tbody tr").filter({ hasText: "web-1" });
+  await webRow.locator('button[title="Container logs"]').click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.waitForTimeout(200);
+  await shot(page, `docker-logs-${theme}`);
+  if (!(await page.locator('[role="dialog"]').innerText()).includes("ready for requests")) {
+    throw new Error("Docker log viewer did not show log output");
+  }
+  await page.locator(".modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(200);
+
+  await webRow.locator('button[title="Remove container"]').click();
+  await page.waitForSelector('[role="dialog"]');
+  const removeText = await page.locator('[role="dialog"]').innerText();
+  if (!removeText.includes("Remove “web-1”?") || !removeText.includes("container is stopped and deleted")) {
+    throw new Error(`Docker remove confirm missing details: ${removeText}`);
+  }
+  await shot(page, `docker-remove-container-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  // Run container modal + action.
+  await page.getByRole("button", { name: "Run container", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.waitForTimeout(200);
+  await shot(page, `docker-run-modal-${theme}`);
+  const runDialog = page.locator('[role="dialog"]');
+  await runDialog.getByLabel("Container name").fill("demo-web");
+  await runDialog.getByLabel("Ports").fill("8080:80");
+  await runDialog.getByLabel("Environment").fill("APP_ENV=production");
+  await page.locator(".modal-footer").getByRole("button", { name: "Run container", exact: true }).click();
+  await page.waitForTimeout(350);
+  await expectAction("Docker run", { action: "run", image: "nginx:latest", name: "demo-web", ports: "8080:80", env: "APP_ENV=production" });
+  await clearToasts();
+
+  // Pull image modal + action.
+  await page.getByRole("button", { name: "Pull", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.waitForTimeout(200);
+  await shot(page, `docker-pull-modal-${theme}`);
+  await page.locator('[role="dialog"]').getByLabel("Image").fill("redis:7-alpine");
+  await page.locator(".modal-footer").getByRole("button", { name: "Pull image", exact: true }).click();
+  await page.waitForTimeout(350);
+  await expectAction("Docker pull", { action: "pull", image: "redis:7-alpine" });
+  await clearToasts();
+
+  // Apps tab.
+  await page.getByRole("tab", { name: "Apps" }).click();
+  await page.waitForSelector(".docker-app-grid");
+  if ((await page.locator(".docker-app-card").count()) < 20) {
+    throw new Error("Docker app catalog did not render");
+  }
+  if ((await page.locator(".docker-app-badge.running").count()) !== 1) {
+    throw new Error("Docker installed app badge missing");
+  }
+  await page.waitForTimeout(200);
+  await shot(page, `docker-apps-${theme}`);
+  await page.locator(".docker-app-card").filter({ hasText: "n8n" }).first().click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.waitForTimeout(200);
+  await shot(page, `docker-app-install-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Install n8n", exact: true }).click();
+  await page.waitForTimeout(350);
+  await expectAction("Docker app install", { action: "apps-install", app: "n8n", port: 5678 });
+  await clearToasts();
+  await page.locator(".docker-app-card").filter({ hasText: "Uptime Kuma" }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.waitForTimeout(200);
+  const appDetailText = await page.locator('[role="dialog"]').innerText();
+  if (!appDetailText.includes("Running") || !appDetailText.includes("127.0.0.1:3001")) {
+    throw new Error(`Docker installed app detail missing state/address: ${appDetailText}`);
+  }
+  await shot(page, `docker-app-detail-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Logs", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.waitForTimeout(220);
+  const appLogsText = await page.locator('[role="dialog"]').innerText();
+  if (!appLogsText.includes("Logs · Uptime Kuma") || !appLogsText.includes("monitor started")) {
+    throw new Error(`Docker app logs modal did not replace app detail: ${appLogsText}`);
+  }
+  await expectAction("Docker app logs", { action: "apps-logs", app: "uptime-kuma" });
+  await shot(page, `docker-app-logs-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(200);
+
+  // Images tab.
+  await page.getByRole("tab", { name: "Images" }).click();
+  await page.waitForSelector(".docker-table");
+  await page.waitForTimeout(180);
+  await shot(page, `docker-images-${theme}`);
+  await page.locator(".docker-table tbody tr").first().locator('button[title="Remove image"]').click();
+  await page.waitForSelector('[role="dialog"]');
+  const imageRemove = await page.locator('[role="dialog"]').innerText();
+  if (!imageRemove.includes("ghcr.io/acme/web:2")) {
+    throw new Error(`Docker image confirm missing image name: ${imageRemove}`);
+  }
+  await shot(page, `docker-remove-image-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  // Volumes tab.
+  await page.getByRole("tab", { name: "Volumes" }).click();
+  await page.waitForTimeout(200);
+  await shot(page, `docker-volumes-${theme}`);
+  await page.locator(".docker-table tbody tr").filter({ hasText: "pgdata" }).locator('button[title="Remove volume"]').click();
+  await page.waitForSelector('[role="dialog"]');
+  const volumeRemove = await page.locator('[role="dialog"]').innerText();
+  if (!volumeRemove.includes("pgdata") || !volumeRemove.includes("deleted permanently")) {
+    throw new Error(`Docker volume confirm missing data warning: ${volumeRemove}`);
+  }
+  await shot(page, `docker-remove-volume-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  // Networks tab.
+  await page.getByRole("tab", { name: "Networks" }).click();
+  await page.waitForTimeout(200);
+  await shot(page, `docker-networks-${theme}`);
+  await page.locator(".docker-table tbody tr").filter({ hasText: "bridge" }).getByRole("button", { name: "Inspect" }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.waitForTimeout(220);
+  await shot(page, `docker-network-inspect-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(180);
+  await page.getByRole("button", { name: "Create network", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.waitForTimeout(200);
+  await page.locator('[role="dialog"]').getByLabel("Name").fill("apps");
+  await shot(page, `docker-network-create-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Create network", exact: true }).click();
+  await page.waitForTimeout(350);
+  await expectAction("Docker create network", { action: "network-create", name: "apps", driver: "bridge" });
+  await clearToasts();
+
+  // System & prune.
+  await page.getByRole("tab", { name: "System & Prune" }).click();
+  await page.waitForSelector(".docker-prune-grid");
+  await page.waitForTimeout(200);
+  if ((await page.locator(".docker-prune-grid .docker-prune-card").count()) !== 8) {
+    throw new Error("Docker prune cards did not render all 8 options");
+  }
+  await shot(page, `docker-system-${theme}`);
+  await page
+    .locator(".docker-prune-card")
+    .filter({ has: page.locator(".docker-prune-title", { hasText: /^Stopped containers$/ }) })
+    .getByRole("button", { name: "Prune", exact: true })
+    .click();
+  await page.waitForSelector('[role="dialog"]');
+  await shot(page, `docker-prune-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Prune", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.waitForTimeout(250);
+  await expectAction("Docker prune", { action: "prune", prune: "containers" });
+  await shot(page, `docker-prune-result-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(200);
+  await clearToasts();
+
+  // Daemon menu + stop confirm (cancelled).
+  await page.locator(".docker-version").click();
+  await page.waitForSelector(".docker-daemon-menu");
+  await page.waitForTimeout(150);
+  await shot(page, `docker-daemon-menu-${theme}`);
+  await page.getByRole("menuitem", { name: "Stop Docker" }).click();
+  await page.waitForSelector('[role="dialog"]');
+  const stopText = await page.locator('[role="dialog"]').innerText();
+  if (!stopText.includes("Every running container stops")) {
+    throw new Error(`Docker stop confirm missing consequence: ${stopText}`);
+  }
+  await shot(page, `docker-stop-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(200);
+
+  // Stopped daemon state.
+  await page.evaluate(() => {
+    window.__dockerActive = false;
+  });
+  await remountDocker();
+  await page.waitForSelector(".docker-daemon-banner");
+  await shot(page, `docker-daemon-stopped-${theme}`);
+  await page.evaluate(() => {
+    window.__dockerActive = true;
+  });
+  await remountDocker();
+  await page.waitForSelector(".docker-tabs");
+
+  // Not-installed state.
+  await page.evaluate(() => {
+    window.__dockerInstalled = false;
+  });
+  await remountDocker();
+  await page.waitForSelector(".docker-empty");
+  if (!(await page.locator(".docker-empty").innerText()).includes("Docker is not installed")) {
+    throw new Error("Docker not-installed state missing");
+  }
+  await shot(page, `docker-not-installed-${theme}`);
+  await page.evaluate(() => {
+    window.__dockerInstalled = true;
+  });
+  await remountDocker();
+  await page.waitForSelector(".docker-tabs");
+
+  // Error state + retry recovery.
+  await page.evaluate(() => {
+    window.__dockerFail = true;
+  });
+  await remountDocker();
+  await page.waitForSelector(".docker-page .form-error");
+  if (!(await page.locator(".docker-page .form-error").innerText()).includes("Docker daemon is not reachable")) {
+    throw new Error("Docker error state missing the backend message");
+  }
+  await shot(page, `docker-error-${theme}`);
+  await page.evaluate(() => {
+    window.__dockerFail = false;
+  });
+  await page.locator('.docker-toolbar button[title="Refresh"]').click();
+  await page.waitForFunction(() => !document.querySelector(".docker-page .form-error"), null, { timeout: 4000 });
+  await page.waitForTimeout(200);
+  if ((await page.locator(".docker-table tbody tr").count()) !== 2) {
+    throw new Error("Docker did not recover after refresh cleared the error");
+  }
+}
+
 async function captureDomains(page, theme) {
   const clearToasts = async () => {
     try {
@@ -4402,6 +4704,15 @@ async function run(theme) {
 
   if (DEPLOY_SHOTS) {
     await captureDeploy(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
+  }
+
+  if (DOCKER_SHOTS) {
+    await captureDocker(page, theme);
     if (errors.length) {
       console.log(`[${theme}] console errors:`, errors.slice(0, 8));
     }
