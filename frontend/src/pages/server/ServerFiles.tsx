@@ -100,6 +100,7 @@ export default function ServerFiles(props: { serverId: string }) {
   const [filter, setFilter] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "name", dir: 1 });
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [clipboard, setClipboard] = useState<Clipboard | null>(null);
   const [editingPath, setEditingPath] = useState(false);
@@ -123,9 +124,12 @@ export default function ServerFiles(props: { serverId: string }) {
       if (cached) {
         setEntries(cached);
         if (!dir) setHomePath((current) => current || deriveHome(cached));
+      } else {
+        setEntries([]);
       }
       setLoading(cached === undefined);
       setError("");
+      setLoadError("");
       api
         .serverFiles(props.serverId, dir)
         .then((list) => {
@@ -133,7 +137,7 @@ export default function ServerFiles(props: { serverId: string }) {
           setEntries(list);
           if (!dir) setHomePath((current) => current || deriveHome(list));
         })
-        .catch((e) => setError(errorMessage(e)))
+        .catch((e) => setLoadError(errorMessage(e)))
         .finally(() => setLoading(false));
     },
     [props.serverId, filesKey],
@@ -724,6 +728,19 @@ export default function ServerFiles(props: { serverId: string }) {
         {loading ? (
           <div className="fm-loading">
             <Spinner size={16} /> Reading directory…
+          </div>
+        ) : loadError ? (
+          <div className="fm-empty">
+            <EmptyState
+              title="Could not read this folder"
+              hint={loadError}
+              mark={<Icon name="lock" size={20} />}
+              action={
+                <button type="button" className="btn secondary" onClick={() => load(path)}>
+                  Try again
+                </button>
+              }
+            />
           </div>
         ) : visibleEntries.length === 0 ? (
           <div className="fm-empty">

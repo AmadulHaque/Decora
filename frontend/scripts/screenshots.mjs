@@ -2451,6 +2451,7 @@ function mockBackend({ theme, brandName, edition }) {
       terminalSessions.delete(sessionId);
     },
     ServerFiles: async (serverId, dir) => {
+      if (window.__serverFilesFail) throw new Error("Permission denied for this folder");
       const target =
         !dir || dir === "~"
           ? "/root"
@@ -4967,6 +4968,76 @@ async function run(theme) {
   await serverNav.getByRole("button", { name: "Files" }).click();
   await page.waitForTimeout(350);
   await shot(page, `server-files-${theme}`);
+  const fileGoPath = async (dir) => {
+    await page.locator(".fm-crumbs").dblclick();
+    const input = page.getByLabel("Remote path");
+    await input.fill(dir);
+    await input.press("Enter");
+    await page.waitForTimeout(350);
+  };
+  await fileGoPath("/var/www/html");
+  await page.locator(".fm-row").filter({ hasText: ".env" }).waitFor({ state: "visible", timeout: 5000 });
+  for (const tone of ["folder", "code", "config"]) {
+    if ((await page.locator(`.fm-file-icon.ft-${tone}`).count()) === 0) {
+      throw new Error(`Files type icon ft-${tone} missing in /var/www/html`);
+    }
+  }
+  await shot(page, `server-files-types-${theme}`);
+  await page.getByLabel("Filter entries").fill("index");
+  await page.waitForTimeout(200);
+  if ((await page.locator(".fm-row").count()) !== 1) {
+    throw new Error("Files filter did not narrow to index.html");
+  }
+  await page.getByLabel("Filter entries").fill("zzz-nothing");
+  await page.waitForTimeout(250);
+  if (!(await page.locator(".fm-empty").innerText()).includes("No matching entries")) {
+    throw new Error("Files no-match empty state missing");
+  }
+  await shot(page, `server-files-no-match-${theme}`);
+  await page.getByLabel("Filter entries").fill("");
+  await fileGoPath("/var/www/empty");
+  await page.waitForSelector(".fm-empty");
+  if (!(await page.locator(".fm-empty").innerText()).includes("This folder is empty")) {
+    throw new Error("Files empty-folder state missing");
+  }
+  await shot(page, `server-files-empty-${theme}`);
+  await page.evaluate(() => {
+    window.__serverFilesFail = true;
+  });
+  await fileGoPath("/var/www/private");
+  await page.getByRole("button", { name: "Try again", exact: true }).waitFor({ state: "visible" });
+  if (!(await page.locator(".fm-empty").innerText()).includes("Permission denied")) {
+    throw new Error("Files error state did not show the backend message");
+  }
+  if (await page.locator(".fm-empty .empty-state-title").innerText() !== "Could not read this folder") {
+    throw new Error("Files error state title mismatch");
+  }
+  await shot(page, `server-files-error-${theme}`);
+  await page.evaluate(() => {
+    window.__serverFilesFail = false;
+  });
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await page.waitForTimeout(300);
+  if (await page.locator(".fm-loading").count()) {
+    await page.waitForSelector(".fm-loading", { state: "detached" });
+  }
+  if ((await page.locator(".fm-empty .empty-state-title").innerText()) !== "This folder is empty") {
+    throw new Error("Files Try again did not recover to the empty folder state");
+  }
+  await fileGoPath("/var/www");
+  await page.locator(".fm-row").filter({ hasText: "README.md" }).waitFor({ state: "visible" });
+  await page.locator(".fm-row").filter({ hasText: "README.md" }).click();
+  await page.locator(".fm-tool.danger").click();
+  await page.waitForSelector('[role="dialog"]');
+  const deleteDialogText = await page.locator('[role="dialog"]').innerText();
+  if (!deleteDialogText.includes("/var/www/README.md") || !deleteDialogText.includes("cannot be undone")) {
+    throw new Error(`Files delete confirm does not name the path: ${deleteDialogText}`);
+  }
+  await shot(page, `server-files-delete-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(200);
+  await page.getByRole("button", { name: "Home directory" }).click();
+  await page.waitForTimeout(350);
   await page
     .locator(".data-table tr")
     .filter({ hasText: ".bashrc" })
@@ -5666,7 +5737,7 @@ async function run(theme) {
     ["Updates", "settings-updates"],
     ["Backup", "settings-backup"],
   ]) {
-    await page.locator(".settings-nav").getByRole("button", { name: label }).click();
+    await page.locator(".settings-nav").getByRole("button", { name: label, exact: true }).click();
     await page.waitForTimeout(250);
     await shot(page, `${name}-${theme}`);
     if (label === "Backup") {
