@@ -45,6 +45,7 @@ export default function ServerTerminal(props: { server?: ServerRecord; active?: 
   const [activeId, setActiveId] = useState<string>(() => tabs[0].id);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [highlighting, setHighlighting] = useState(false);
   const [copied, setCopied] = useState(false);
   const panes = useRef(new Map<string, TerminalPaneHandle>());
   const copyTimer = useRef<number | null>(null);
@@ -63,6 +64,7 @@ export default function ServerTerminal(props: { server?: ServerRecord; active?: 
     const tab = makeTab();
     setTabs((prev) => [...prev, tab]);
     setActiveId(tab.id);
+    setHighlighting(false);
   }
 
   useEffect(() => {
@@ -111,6 +113,18 @@ export default function ServerTerminal(props: { server?: ServerRecord; active?: 
         return { ...tab, status, error: message };
       }),
     );
+  }
+
+  function toggleHighlight() {
+    const pane = panes.current.get(activeId);
+    if (!pane) return;
+    if (highlighting) {
+      pane.clearSelection();
+      setHighlighting(false);
+    } else {
+      pane.selectAll();
+      setHighlighting(true);
+    }
   }
 
   function updateTitle(id: string, label: string, meta: TerminalMeta) {
@@ -234,6 +248,16 @@ export default function ServerTerminal(props: { server?: ServerRecord; active?: 
             <span>Files</span>
           </button>
           <button
+            className={`term-action ${highlighting ? "active" : ""}`}
+            type="button"
+            aria-pressed={highlighting}
+            onClick={toggleHighlight}
+            title="Select all terminal output"
+          >
+            <Icon name="highlight" size={13} />
+            <span>Highlight output</span>
+          </button>
+          <button
             className={`term-action ${copied ? "active copied" : ""}`}
             type="button"
             aria-label="Copy terminal output"
@@ -261,6 +285,9 @@ export default function ServerTerminal(props: { server?: ServerRecord; active?: 
               active={tab.id === activeId && (props.active ?? true)}
               onTitle={(label, meta) => updateTitle(tab.id, label, meta)}
               onStatus={(status, message) => updateStatus(tab.id, status, message)}
+              onSelectionChange={(selected) => {
+                if (tab.id === activeId) setHighlighting(selected);
+              }}
               onReconnect={() => reconnectTab(tab.id)}
             />
           ))

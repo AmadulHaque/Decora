@@ -1294,9 +1294,22 @@ export interface FinanceSyncStatus {
   lastSyncedAt: string;
   pending: number;
   state: string;
-  error?: string;
   schemaVersion: string;
+  error?: string;
   initError?: string;
+}
+
+export interface NotesSyncStatus {
+  configured: boolean;
+  connected: boolean;
+  secretStored: boolean;
+  clientId: string;
+  folderName: string;
+  folderId: string;
+  email: string;
+  lastSyncedAt: string;
+  state: string;
+  error?: string;
 }
 
 export interface FinanceSyncLogEntry {

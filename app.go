@@ -30,6 +30,7 @@ import (
 	"decora/internal/ledger"
 	"decora/internal/loans"
 	"decora/internal/notes"
+	"decora/internal/notessync"
 	"decora/internal/remote"
 	"decora/internal/servers"
 	"decora/internal/settings"
@@ -59,6 +60,7 @@ type App struct {
 	sshKeys    *sshkeys.Service
 	studio     *dbstudio.Service
 	finsync    *finsync.Service
+	notesSync  *notessync.Service
 
 	ctx        context.Context
 	openTabs   int
@@ -84,6 +86,7 @@ func newApp(st *store.Store) *App {
 	finsyncSvc := finsync.NewWithKeychain(st.DB, settingsSvc, finsync.Config{
 		BackupDir: filepath.Join(filepath.Dir(st.Path), "backups"),
 	})
+	notesSyncSvc := notessync.NewWithKeychain(st.DB, settingsSvc)
 	return &App{
 		store:      st,
 		accounts:   accounts.New(st.DB),
@@ -105,6 +108,7 @@ func newApp(st *store.Store) *App {
 		sshKeys:    sshKeySvc,
 		studio:     dbstudio.New(databaseSvc, remoteSvc),
 		finsync:    finsyncSvc,
+		notesSync:  notesSyncSvc,
 		terminals:  map[string]*remote.PtySession{},
 	}
 }
@@ -1191,6 +1195,50 @@ func (a *App) CreateGroup(serverID string, in remote.CreateGroupInput) (remote.S
 
 func (a *App) DeleteGroup(serverID, name string) (remote.SystemActionResult, error) {
 	return a.remote.DeleteGroup(context.Background(), serverID, name)
+}
+
+// ---- Notes Google Drive sync ----
+
+func (a *App) NotesSyncStatus() (notessync.Status, error) {
+	if a.notesSync == nil {
+		return notessync.Status{}, nil
+	}
+	return a.notesSync.Status(context.Background())
+}
+
+func (a *App) NotesSyncConfigure(clientID, clientSecret, folderName string) (notessync.Status, error) {
+	if a.notesSync == nil {
+		return notessync.Status{}, nil
+	}
+	return a.notesSync.Configure(context.Background(), clientID, clientSecret, folderName)
+}
+
+func (a *App) NotesSyncConnect() (notessync.Status, error) {
+	if a.notesSync == nil {
+		return notessync.Status{}, nil
+	}
+	return a.notesSync.Connect(context.Background())
+}
+
+func (a *App) NotesSyncDisconnect() (notessync.Status, error) {
+	if a.notesSync == nil {
+		return notessync.Status{}, nil
+	}
+	return a.notesSync.Disconnect(context.Background())
+}
+
+func (a *App) NotesSyncNow() (notessync.Status, error) {
+	if a.notesSync == nil {
+		return notessync.Status{}, nil
+	}
+	return a.notesSync.SyncNow(context.Background())
+}
+
+func (a *App) NotesSyncTestConnection() (string, error) {
+	if a.notesSync == nil {
+		return "", nil
+	}
+	return a.notesSync.TestConnection(context.Background())
 }
 
 // ---- Finance storage (Google Sheets) ----

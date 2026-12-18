@@ -106,6 +106,20 @@ function mockBackend({ theme, brandName, edition }) {
     initError: "",
   };
 
+  let notesSyncStatus = {
+    configured: false,
+    connected: false,
+    secretStored: false,
+    clientId: "",
+    folderName: "Decora Notes",
+    folderId: "",
+    email: "",
+    lastSyncedAt: "",
+    state: "not_configured",
+    error: "",
+  };
+  window.__notesSyncConnectCalls = 0;
+
   const accounts = [
     { id: "acc-cash", name: "নগদ", type: "cash", balance: 1850000, openingBalance: 1000000, currency: "BDT", isArchived: false, sortOrder: 1, createdAt: now, updatedAt: now },
     { id: "acc-dbb", name: "Dutch-Bangla Bank", type: "bank", provider: "DBBL", identifier: "4821", balance: 8450000, openingBalance: 5000000, currency: "BDT", isArchived: false, sortOrder: 2, createdAt: now, updatedAt: now },
@@ -2025,6 +2039,7 @@ function mockBackend({ theme, brandName, edition }) {
     GetSshKeySources: async (serverId) =>
       sshKeySources.filter((source) => source.serverId === serverId),
     SaveSshKeySource: async (serverId, username, folder) => {
+      window.__lastSshSource = { serverId, username, folder };
       const existing = sshKeySources.find(
         (source) => source.serverId === serverId && source.username === username,
       );
@@ -2037,8 +2052,10 @@ function mockBackend({ theme, brandName, edition }) {
       sshKeySources.push(saved);
       return { ...saved };
     },
-    ListServerSshKeys: async (serverId, username, folder) =>
-      folder && folder.endsWith(".ssh") ? remoteSshKeys : [],
+    ListServerSshKeys: async (serverId, username, folder) => {
+      window.__lastSshScan = { serverId, username, folder };
+      return folder.trim() === "/home/deploy/.ssh" ? remoteSshKeys : [];
+    },
     ReadServerSshKey: async (serverId, path) =>
       path.endsWith(".pub")
         ? "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL8m2vQ1kX9pQ owner@laptop"
@@ -2900,7 +2917,11 @@ function mockBackend({ theme, brandName, edition }) {
       ],
     }),
     Pm2Action: async (serverId, input) => {
+      window.__lastPm2Action = input;
       if (input.action === "uninstall") window.__pm2Installed = false;
+      if (input.action === "logs") {
+        return { output: "api | server ready on port 3000\napi | GET /health 200 12ms\n", message: "", exitCode: 0 };
+      }
       return { output: "", message: `PM2 ${input.action} ok`, exitCode: 0 };
     },
     WebServerSitePreview: async (input) =>
@@ -3310,6 +3331,59 @@ function mockBackend({ theme, brandName, edition }) {
       { id: 2, at: new Date().toISOString(), level: "info", message: "Connected to Google Sheets and pushed local finance data." },
       { id: 1, at: new Date().toISOString(), level: "info", message: "Backed up the local database." },
     ],
+    NotesSyncStatus: async () => ({ ...notesSyncStatus }),
+    NotesSyncConfigure: async (clientId, clientSecret, folderName) => {
+      if (!clientId) throw new Error("enter the Google OAuth Client ID");
+      if (!clientId.endsWith(".apps.googleusercontent.com")) throw new Error("the Google OAuth Client ID should end with .apps.googleusercontent.com");
+      if (!clientSecret && !notesSyncStatus.secretStored) throw new Error("enter the Google OAuth Client secret");
+      notesSyncStatus = {
+        ...notesSyncStatus,
+        configured: true,
+        secretStored: true,
+        clientId,
+        folderName: folderName || "Decora Notes",
+        state: notesSyncStatus.connected ? notesSyncStatus.state : "disconnected",
+      };
+      return { ...notesSyncStatus };
+    },
+    NotesSyncConnect: async () => {
+      window.__notesSyncConnectCalls = (window.__notesSyncConnectCalls || 0) + 1;
+      if (!notesSyncStatus.configured) throw new Error("save the Google OAuth Client ID and secret first");
+      notesSyncStatus = {
+        ...notesSyncStatus,
+        connected: true,
+        folderId: "notes-folder-demo",
+        email: "owner@example.com",
+        state: notesSyncStatus.lastSyncedAt ? "synced" : "connected",
+        error: "",
+      };
+      return { ...notesSyncStatus };
+    },
+    NotesSyncDisconnect: async () => {
+      notesSyncStatus = {
+        ...notesSyncStatus,
+        connected: false,
+        folderId: "",
+        email: "",
+        state: notesSyncStatus.configured ? "disconnected" : "not_configured",
+        error: "",
+      };
+      return { ...notesSyncStatus };
+    },
+    NotesSyncTestConnection: async () => {
+      if (!notesSyncStatus.connected) throw new Error("google_not_connected");
+      return `Connected to Google Drive as ${notesSyncStatus.email}`;
+    },
+    NotesSyncNow: async () => {
+      if (!notesSyncStatus.connected) throw new Error("google_not_connected");
+      notesSyncStatus = {
+        ...notesSyncStatus,
+        lastSyncedAt: new Date().toISOString(),
+        state: "synced",
+        error: "",
+      };
+      return { ...notesSyncStatus };
+    },
     BackupNow: async () => ({ name: "Decora-2026-12-10-120000-000.db", path: "/Users/me/Library/Application Support/Decora/data/backups/Decora-2026-12-10-120000-000.db", size: 48210, modTime: new Date().toISOString() }),
     ListBackups: async () => [{ name: "Decora-2026-12-10-090000-000.db", path: "/Users/me/Library/Application Support/Decora/data/backups/Decora-2026-12-10-090000-000.db", size: 48210, modTime: now }],
     DataFolder: async () => "/Users/me/Library/Application Support/Decora/data",
@@ -6242,6 +6316,43 @@ async function run(theme) {
   await page.locator(".key-server-panel").scrollIntoViewIfNeeded();
   await page.waitForTimeout(250);
   await shot(page, `ssh-keys-server-source-${theme}`);
+  if ((await page.locator(".key-server-list .key-server-row").count()) === 0) {
+    throw new Error("SSH keys were not discovered from the saved source folder");
+  }
+  const sourceUserInput = page.locator(".key-source-form").getByLabel("Server user");
+  const sourceFolderInput = page.locator(".key-source-form").getByLabel("SSH folder on server");
+  const sourceScan = async () => {
+    await page.locator(".key-source-actions").getByRole("button", { name: "Scan", exact: true }).click();
+    await page.waitForTimeout(350);
+  };
+  await sourceUserInput.fill("root");
+  await sourceFolderInput.fill("/root/.ssh");
+  await sourceScan();
+  if (!(await page.locator(".key-local-empty").innerText()).includes("/root/.ssh")) {
+    throw new Error("SSH folder scan did not show the empty state for /root/.ssh");
+  }
+  await shot(page, `ssh-keys-folder-empty-${theme}`);
+  await sourceUserInput.fill("deploy");
+  await sourceFolderInput.fill("/home/deploy/.ssh");
+  await page.locator(".key-source-actions").getByRole("button", { name: "Save folder", exact: true }).click();
+  await page.waitForTimeout(450);
+  const savedSource = await page.evaluate(() => window.__lastSshSource || null);
+  if (!savedSource || savedSource.username !== "deploy" || savedSource.folder !== "/home/deploy/.ssh") {
+    throw new Error(`SSH folder save did not persist the user folder: ${JSON.stringify(savedSource)}`);
+  }
+  const scannedSource = await page.evaluate(() => window.__lastSshScan || null);
+  if (!scannedSource || scannedSource.folder !== "/home/deploy/.ssh") {
+    throw new Error(`SSH folder scan did not use the user folder: ${JSON.stringify(scannedSource)}`);
+  }
+  if ((await page.locator(".key-server-list .key-server-row").count()) === 0) {
+    throw new Error("SSH keys were not discovered after saving /home/deploy/.ssh");
+  }
+  if ((await page.locator(".key-source-chip.active").count()) === 0) {
+    throw new Error("Saved SSH folder chip was not highlighted");
+  }
+  await page.waitForTimeout(200);
+  await clearToasts();
+  await shot(page, `ssh-keys-folder-found-${theme}`);
   await page.locator(".svc-page").evaluate((el) => {
     el.scrollTop = 0;
   });
@@ -6330,6 +6441,10 @@ async function run(theme) {
   if (!terminal || terminal.user !== "deploy") {
     throw new Error(`su did not switch to deploy: ${JSON.stringify(terminal)}`);
   }
+  const activeTabTitle = (await page.locator(".term-tab.active .term-tab-select").getAttribute("title")) || "";
+  if (!activeTabTitle.includes("deploy@adaptiveproof")) {
+    throw new Error(`sudo/su prompt did not update the terminal tab: ${activeTabTitle}`);
+  }
   await shot(page, `server-terminal-deploy-${theme}`);
 
   await page.keyboard.type("exit");
@@ -6417,9 +6532,28 @@ async function run(theme) {
   await page.keyboard.press("Control+c");
   await page.waitForTimeout(200);
 
-  if ((await page.getByRole("button", { name: "Highlight output", exact: true }).count()) !== 0) {
-    throw new Error("Highlight output button should be removed");
+  const highlightButton = page
+    .locator(".terminal-actions")
+    .getByRole("button", { name: "Highlight output", exact: true });
+  await highlightButton.click();
+  await page.waitForTimeout(250);
+  if ((await highlightButton.getAttribute("aria-pressed")) !== "true") {
+    throw new Error("Highlight output button did not become active");
   }
+  if ((await page.locator(".terminal-pane.active .xterm-selection > div").count()) === 0) {
+    throw new Error("Highlight output did not select the terminal output");
+  }
+  await shot(page, `server-terminal-highlight-${theme}`);
+  await highlightButton.click();
+  await page.waitForTimeout(200);
+  if ((await highlightButton.getAttribute("aria-pressed")) !== "false") {
+    throw new Error("Highlight output button did not toggle off");
+  }
+  if ((await page.locator(".terminal-pane.active .xterm-selection > div").count()) !== 0) {
+    throw new Error("Highlight output toggle-off did not clear the selection");
+  }
+  await highlightButton.click();
+  await page.waitForTimeout(200);
   const copyButton = page
     .locator(".terminal-actions")
     .getByRole("button", { name: "Copy terminal output", exact: true });
@@ -6431,6 +6565,9 @@ async function run(theme) {
   }
   if ((await page.locator(".terminal-pane.active .xterm-selection > div").count()) !== 0) {
     throw new Error("terminal selection stayed stuck after copying");
+  }
+  if ((await highlightButton.getAttribute("aria-pressed")) !== "false") {
+    throw new Error("Highlight output state stayed active after copying");
   }
   await shot(page, `server-terminal-copy-${theme}`);
   await clearToasts();
@@ -6689,6 +6826,12 @@ async function run(theme) {
     }
     await shot(page, `server-${slug}-${theme}`);
     if (label === "Web server") {
+      if ((await page.locator(".pm2-table, .ws-pm2-panel").count()) !== 0) {
+        throw new Error("PM2 should not be embedded inside Web server");
+      }
+      if ((await serverNav.getByRole("button", { name: "PM2", exact: true }).count()) !== 1) {
+        throw new Error("PM2 should have its own sidebar page");
+      }
       if ((await page.locator(".wsp-prereq-chip").count()) < 4) {
         throw new Error("Web server prerequisite strip did not render all checks");
       }
@@ -6783,12 +6926,73 @@ async function run(theme) {
     if (label === "PM2") {
       await page.locator(".pm2-table").scrollIntoViewIfNeeded();
       await page.waitForTimeout(200);
+      if ((await page.locator(".wsp-page").count()) !== 0) {
+        throw new Error("PM2 opened inside the Web server page");
+      }
       await shot(page, `server-pm2-list-${theme}`);
+      const pm2Filter = page.locator(".proc-filter input");
+      await pm2Filter.fill("api");
+      await page.waitForTimeout(180);
+      if ((await page.locator(".pm2-table tbody tr").count()) !== 1) {
+        throw new Error("PM2 filter did not narrow to api");
+      }
+      await pm2Filter.fill("");
+      await page.locator(".pm2-table tbody tr").filter({ hasText: "api" }).first().locator('button[title="View logs"]').click();
+      await page.waitForSelector('[role="dialog"]');
+      await page.waitForTimeout(180);
+      if (!(await page.locator('[role="dialog"]').innerText()).includes("server ready on port 3000")) {
+        throw new Error("PM2 log viewer did not show process logs");
+      }
+      await shot(page, `server-pm2-logs-${theme}`);
+      await page.locator(".modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+      await page.waitForTimeout(160);
+      await page.locator(".pm2-table tbody tr").filter({ hasText: "api" }).first().locator('button[title="Restart process"]').click();
+      await page.waitForTimeout(300);
+      let pm2Action = await page.evaluate(() => window.__lastPm2Action || null);
+      if (!pm2Action || pm2Action.action !== "restart" || pm2Action.name !== "api") {
+        throw new Error(`PM2 restart action mismatch: ${JSON.stringify(pm2Action)}`);
+      }
+      await clearToasts();
+      await page.getByRole("button", { name: "Start process", exact: true }).click();
+      await page.waitForSelector('[role="dialog"]');
+      if ((await page.locator('[role="dialog"] .ws-runner-grid button').count()) !== 4) {
+        throw new Error("PM2 start dialog did not show all 4 runner choices");
+      }
+      await page.locator('[role="dialog"]').getByLabel("Script file").fill("/var/www/api/server.js");
+      await page.locator('[role="dialog"]').getByLabel("Process name (optional)").fill("demo-api");
+      await page.locator('[role="dialog"]').getByLabel("Working directory (optional)").fill("/var/www/api");
+      await page.waitForTimeout(150);
+      await shot(page, `server-pm2-start-${theme}`);
+      await page.locator(".modal-footer").getByRole("button", { name: "Start process", exact: true }).click();
+      await page.waitForTimeout(320);
+      pm2Action = await page.evaluate(() => window.__lastPm2Action || null);
+      if (
+        !pm2Action ||
+        pm2Action.action !== "start-new" ||
+        pm2Action.runner !== "node" ||
+        pm2Action.name !== "demo-api" ||
+        pm2Action.script !== "/var/www/api/server.js"
+      ) {
+        throw new Error(`PM2 start action mismatch: ${JSON.stringify(pm2Action)}`);
+      }
+      await clearToasts();
+      await page.locator(".pm2-table tbody tr").filter({ hasText: "worker" }).first().locator('button[title="Delete process"]').click();
+      await page.waitForSelector('[role="dialog"]');
+      const pm2DeleteText = await page.locator('[role="dialog"]').innerText();
+      if (!pm2DeleteText.includes("Delete worker?") || !pm2DeleteText.includes("Files on disk are not touched")) {
+        throw new Error(`PM2 delete confirm missing details: ${pm2DeleteText}`);
+      }
+      await shot(page, `server-pm2-delete-${theme}`);
+      await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.waitForTimeout(180);
       await page.getByRole("button", { name: "Uninstall PM2", exact: true }).click();
       await page.waitForSelector('[role="dialog"]');
       const uninstallWarning = await page.locator(".confirm-warning").textContent();
       if (!uninstallWarning || !uninstallWarning.includes("running PM2 process")) {
         throw new Error(`expected running-process warning in uninstall dialog, got: ${uninstallWarning}`);
+      }
+      if (!(await page.locator('[role="dialog"]').innerText()).includes("Installed with")) {
+        throw new Error("PM2 uninstall summary missing runtime");
       }
       await shot(page, `server-pm2-uninstall-${theme}`);
       await page.keyboard.press("Escape");
@@ -6803,7 +7007,20 @@ async function run(theme) {
       await page.waitForTimeout(450);
       await page.locator(".pm2-install-choices").scrollIntoViewIfNeeded();
       await page.waitForTimeout(200);
+      if ((await page.getByRole("button", { name: "Install with Bun", exact: true }).count()) !== 1) {
+        throw new Error("PM2 install did not offer Bun");
+      }
+      if ((await page.getByRole("button", { name: "Install with Node.js", exact: true }).count()) !== 1) {
+        throw new Error("PM2 install did not offer Node.js");
+      }
       await shot(page, `server-pm2-install-${theme}`);
+      await page.getByRole("button", { name: "Install with Node.js", exact: true }).click();
+      await page.waitForTimeout(300);
+      pm2Action = await page.evaluate(() => window.__lastPm2Action || null);
+      if (!pm2Action || pm2Action.action !== "install" || pm2Action.runner !== "node") {
+        throw new Error(`PM2 install choice mismatch: ${JSON.stringify(pm2Action)}`);
+      }
+      await clearToasts();
       await page.evaluate(() => {
         window.__pm2Installed = true;
       });
@@ -7285,6 +7502,62 @@ async function run(theme) {
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await page.waitForTimeout(500);
   await shot(page, `settings-connection-connected-${theme}`);
+
+  // Notes Google sync: owner-config only, explicit connect, manual sync.
+  const notesConnection = page.locator(".settings-content");
+  if (!(await notesConnection.innerText()).includes("Needs config")) {
+    throw new Error("Notes Google sync should start unconfigured");
+  }
+  if ((await page.evaluate(() => window.__notesSyncConnectCalls || 0)) !== 0) {
+    throw new Error("Notes Google sync must not auto-connect");
+  }
+  const notesFields = page.locator(".settings-content .field");
+  await notesFields
+    .filter({ hasText: "Notes Google Client ID" })
+    .locator("input")
+    .fill("notes-client.apps.googleusercontent.com");
+  await notesFields
+    .filter({ hasText: "Notes Google Client secret" })
+    .locator("input")
+    .fill("notes-secret");
+  await page.getByRole("button", { name: "Save notes config", exact: true }).click();
+  await page.waitForTimeout(350);
+  if ((await page.evaluate(() => window.__notesSyncConnectCalls || 0)) !== 0) {
+    throw new Error("Saving Notes Google config must not connect automatically");
+  }
+  await page.getByRole("button", { name: "Connect notes", exact: true }).click();
+  await page.waitForTimeout(450);
+  if ((await page.evaluate(() => window.__notesSyncConnectCalls || 0)) !== 1) {
+    throw new Error("Connect notes did not trigger an explicit connection");
+  }
+  const notesConnectedText = await notesConnection.innerText();
+  if (!notesConnectedText.includes("Connected") || !notesConnectedText.includes("owner@example.com")) {
+    throw new Error("Notes Google sync did not show connected status");
+  }
+  await notesConnection.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await page.waitForTimeout(200);
+  await shot(page, `settings-connection-notes-connected-${theme}`);
+  await page.getByRole("button", { name: "Sync notes now", exact: true }).click();
+  await page.waitForTimeout(350);
+  if (!(await page.locator(".settings-content").innerText()).includes("Synced")) {
+    throw new Error("Notes Google sync did not report Synced");
+  }
+  await shot(page, `settings-connection-notes-synced-${theme}`);
+  await page.getByRole("button", { name: "Disconnect notes", exact: true }).click();
+  const notesDisconnectDialog = page.getByRole("dialog", { name: "Disconnect Notes Google sync" });
+  await notesDisconnectDialog.waitFor();
+  await shot(page, `settings-connection-notes-disconnect-${theme}`);
+  await notesDisconnectDialog
+    .locator(".modal-footer")
+    .getByRole("button", { name: "Cancel", exact: true })
+    .click();
+  await page.waitForTimeout(200);
+  await notesConnection.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await page.waitForTimeout(150);
 
   for (const [label, name] of [
     ["Security", "settings-security"],
