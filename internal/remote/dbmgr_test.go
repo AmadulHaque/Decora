@@ -101,3 +101,70 @@ func TestDatabaseScriptsParse(t *testing.T) {
 		}
 	}
 }
+
+func TestParseMySQLAndMariaDBStatus(t *testing.T) {
+	cases := []struct {
+		service, label, pkg string
+	}{
+		{"mariadb", "MariaDB", "mariadb-server"},
+		{"mysql", "MySQL", "mysql-server"},
+	}
+	for _, tc := range cases {
+		out := "IP\t10.0.0.2\nENGINE\tmysql\tmysql Ver 15.1\tactive\tenabled\t" + tc.service + "\n"
+		status := parseDatabasesStatus(out, "mysql")
+		var entry DatabaseEngine
+		for _, engine := range status.Engines {
+			if engine.Engine == "mysql" {
+				entry = engine
+			}
+		}
+		if !entry.Installed || entry.Label != tc.label || entry.Package != tc.pkg || entry.Service != tc.service {
+			t.Errorf("%s entry = %+v", tc.service, entry)
+		}
+	}
+}
+
+func TestDatabaseInstallVariants(t *testing.T) {
+	cases := []struct {
+		engine, action, pkg, message string
+	}{
+		{"mysql", "install:mysql", "mysql-server", "MySQL installed"},
+		{"mysql", "install:mariadb", "mariadb-server", "MariaDB installed"},
+		{"mysql", "uninstall:mysql", "mysql-server", "MySQL removed"},
+		{"mysql", "uninstall:mariadb", "mariadb-server", "MariaDB removed"},
+		{"postgresql", "install:postgresql", "postgresql", "PostgreSQL installed"},
+		{"mongodb", "install:mongodb", "mongodb-org", "MongoDB installed"},
+		{"redis", "install:redis", "redis-server", "Redis installed"},
+		{"mysql", "start:mariadb", "", "Started mariadb"},
+	}
+	dir := t.TempDir()
+	for i, tc := range cases {
+		script, message, err := buildDatabaseAction(tc.engine, tc.action)
+		if err != nil {
+			t.Fatalf("%s %s: %v", tc.engine, tc.action, err)
+		}
+		if message != tc.message {
+			t.Errorf("%s %s message = %q, want %q", tc.engine, tc.action, message, tc.message)
+		}
+		if tc.pkg != "" && !strings.Contains(script, tc.pkg) {
+			t.Errorf("%s %s script missing package %q:\n%s", tc.engine, tc.action, tc.pkg, script)
+		}
+		file := filepath.Join(dir, strings.ReplaceAll(tc.engine+"-"+tc.action, ":", "-")+".sh")
+		if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("sh", "-n", file).CombinedOutput(); err != nil {
+			t.Errorf("%s %s did not parse: %v\n%s", tc.engine, tc.action, err, out)
+		}
+		_ = i
+	}
+	for _, bad := range []struct{ engine, action string }{
+		{"mysql", "install:postgresql"},
+		{"redis", "install:mysql"},
+		{"postgresql", "explode"},
+	} {
+		if _, _, err := buildDatabaseAction(bad.engine, bad.action); err == nil {
+			t.Errorf("expected error for %s %s", bad.engine, bad.action)
+		}
+	}
+}

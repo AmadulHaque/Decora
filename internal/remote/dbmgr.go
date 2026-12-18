@@ -95,6 +95,38 @@ var dbEngineSpecs = map[string]dbEngineSpec{
 	"redis":      {"redis", "Redis", "redis-server", "redis-server", "redis-cli", false},
 }
 
+type dbInstallVariant struct {
+	ID      string
+	Label   string
+	Package string
+	Service string
+}
+
+var dbInstallVariants = map[string][]dbInstallVariant{
+	"postgresql": {
+		{ID: "postgresql", Label: "PostgreSQL", Package: "postgresql", Service: "postgresql"},
+	},
+	"mysql": {
+		{ID: "mysql", Label: "MySQL", Package: "mysql-server", Service: "mysql"},
+		{ID: "mariadb", Label: "MariaDB", Package: "mariadb-server", Service: "mariadb"},
+	},
+	"mongodb": {
+		{ID: "mongodb", Label: "MongoDB", Package: "mongodb-org", Service: "mongod"},
+	},
+	"redis": {
+		{ID: "redis", Label: "Redis", Package: "redis-server", Service: "redis-server"},
+	},
+}
+
+func dbVariant(engine, id string) (dbInstallVariant, bool) {
+	for _, variant := range dbInstallVariants[strings.ToLower(strings.TrimSpace(engine))] {
+		if variant.ID == strings.ToLower(strings.TrimSpace(id)) {
+			return variant, true
+		}
+	}
+	return dbInstallVariant{}, false
+}
+
 var (
 	safeDBName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$`)
 	safeDBUser = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$`)
@@ -237,12 +269,24 @@ func parseDatabasesStatus(out, selected string) DatabasesStatus {
 				}
 				active := strings.TrimSpace(fields[3]) == "active"
 				enabled := strings.TrimSpace(fields[4])
+				label := spec.label
+				packageName := spec.packageName
+				if engine == "mysql" {
+					switch strings.ToLower(service) {
+					case "mariadb":
+						label = "MariaDB"
+						packageName = "mariadb-server"
+					case "mysql":
+						label = "MySQL"
+						packageName = "mysql-server"
+					}
+				}
 				seen[engine] = DatabaseEngine{
 					Engine:      engine,
-					Label:       spec.label,
+					Label:       label,
 					Version:     normalizeDBVersion(engine, fields[2]),
 					Service:     service,
-					Package:     spec.packageName,
+					Package:     packageName,
 					Client:      spec.client,
 					Installed:   true,
 					Active:      active,
@@ -414,29 +458,55 @@ func databaseInstalled(engines []DatabaseEngine, engine string) bool {
 	return false
 }
 
-func (s *Service) DatabaseAction(ctx context.Context, serverID, engine, action string) (SystemActionResult, error) {
+func buildDatabaseAction(engine, action string) (script, message string, err error) {
 	spec, ok := dbSpec(engine)
 	if !ok {
-		return SystemActionResult{}, fmt.Errorf("unknown database engine %q", engine)
+		return "", "", fmt.Errorf("unknown database engine %q", engine)
 	}
-	action = strings.ToLower(strings.TrimSpace(action))
-	var script, message string
-	var err error
-	switch action {
+	raw := strings.ToLower(strings.TrimSpace(action))
+	base := raw
+	variantID := ""
+	if i := strings.Index(raw, ":"); i >= 0 {
+		base = raw[:i]
+		variantID = strings.TrimSpace(raw[i+1:])
+	}
+	switch base {
 	case "install", "uninstall":
-		body, buildErr := packageManagerScript(action, spec.packageName)
+		label := spec.label
+		packageName := spec.packageName
+		if variantID != "" {
+			variant, ok := dbVariant(engine, variantID)
+			if !ok {
+				return "", "", fmt.Errorf("unknown database installer %q for %s", variantID, engine)
+			}
+			label = variant.Label
+			packageName = variant.Package
+		}
+		body, buildErr := packageManagerScript(base, packageName)
 		if buildErr != nil {
-			return SystemActionResult{}, buildErr
+			return "", "", buildErr
 		}
-		script = sudoPreamble + body
-		message = spec.label + " " + map[string]string{"install": "installed", "uninstall": "removed"}[action]
+		past := map[string]string{"install": "installed", "uninstall": "removed"}[base]
+		return sudoPreamble + body, label + " " + past, nil
 	case "restart", "start", "stop", "enable", "disable":
-		script, message, err = dbControlScript(action, spec.service)
-		if err != nil {
-			return SystemActionResult{}, err
+		service := spec.service
+		if variantID != "" {
+			variant, ok := dbVariant(engine, variantID)
+			if !ok {
+				return "", "", fmt.Errorf("unknown database variant %q for %s", variantID, engine)
+			}
+			service = variant.Service
 		}
+		return dbControlScript(base, service)
 	default:
-		return SystemActionResult{}, fmt.Errorf("unknown action %q", action)
+		return "", "", fmt.Errorf("unknown action %q", action)
+	}
+}
+
+func (s *Service) DatabaseAction(ctx context.Context, serverID, engine, action string) (SystemActionResult, error) {
+	script, message, err := buildDatabaseAction(engine, action)
+	if err != nil {
+		return SystemActionResult{}, err
 	}
 	return s.runSystemAction(ctx, serverID, script, message)
 }

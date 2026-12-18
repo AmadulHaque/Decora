@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { toast } from "../../lib/toast";
 import type {
   CreateDatabaseAndUserInput,
   CreateDatabaseInput,
   CreateDatabaseUserInput,
+  DatabaseEngineInfo,
   DatabaseEntry,
   DatabaseUser,
   DatabasesStatus,
@@ -19,7 +20,31 @@ const ENGINE_TABS = [
   { engine: "postgresql", label: "PostgreSQL" },
   { engine: "mongodb", label: "MongoDB" },
   { engine: "redis", label: "Redis" },
+  { engine: "sqlite", label: "SQLite", embedded: true },
 ];
+
+interface DbInstallOption {
+  id: string;
+  engine: string;
+  label: string;
+  packageName?: string;
+  embedded?: boolean;
+}
+
+const DB_INSTALL_OPTIONS: DbInstallOption[] = [
+  { id: "postgresql", engine: "postgresql", label: "PostgreSQL", packageName: "postgresql" },
+  { id: "mysql", engine: "mysql", label: "MySQL", packageName: "mysql-server" },
+  { id: "mariadb", engine: "mysql", label: "MariaDB", packageName: "mariadb-server" },
+  { id: "mongodb", engine: "mongodb", label: "MongoDB", packageName: "mongodb-org" },
+  { id: "redis", engine: "redis", label: "Redis", packageName: "redis-server" },
+  { id: "sqlite", engine: "sqlite", label: "SQLite", embedded: true },
+];
+
+function mysqlVariantOf(entry?: DatabaseEngineInfo): "mysql" | "mariadb" | "" {
+  if (!entry?.installed) return "";
+  if (entry.service === "mariadb" || entry.package === "mariadb-server") return "mariadb";
+  return "mysql";
+}
 
 function engineLabel(engine: string): string {
   return ENGINE_TABS.find((tab) => tab.engine === engine)?.label ?? engine;
@@ -50,24 +75,47 @@ export default function ServerDatabases(props: { serverId: string; reloadKey?: n
   const [removeDb, setRemoveDb] = useState<DatabaseEntry | null>(null);
   const [removeUser, setRemoveUser] = useState<DatabaseUser | null>(null);
   const [uninstall, setUninstall] = useState(false);
+  const [installerBusy, setInstallerBusy] = useState("");
+  const lastStatusRef = useRef<DatabasesStatus | null>(null);
+  const embedded = engine === "sqlite";
 
   const query = useCachedQuery<DatabasesStatus>(
     `server:${props.serverId}:databases:${engine}`,
     () => api.databasesStatus(props.serverId, engine),
     props.reloadKey ?? 0,
+    !embedded,
   );
   const status = query.data ?? null;
-  const loading = query.loading;
+  if (status) lastStatusRef.current = status;
+  const engineStatus = status ?? lastStatusRef.current;
+  const loading = !embedded && query.loading;
   const error = query.error;
   const load = query.revalidate;
 
-  const engines = status?.engines ?? [];
+  const engines = engineStatus?.engines ?? [];
   const current = engines.find((entry) => entry.engine === engine);
-  const listsReady = status?.engine === engine;
+  const listsReady = engineStatus?.engine === engine;
   const databases = listsReady ? (status?.databases ?? []).filter((entry) => showSystem || !entry.system) : [];
   const users = listsReady ? (status?.users ?? []).filter((entry) => showSystem || !entry.system) : [];
   const canWrite = writable(engine);
   const combinedSupported = engine === "postgresql" || engine === "mysql";
+  const installedMysqlVariant = mysqlVariantOf(engines.find((entry) => entry.engine === "mysql"));
+  const uninstallAction =
+    engine === "mysql" && installedMysqlVariant ? `uninstall:${installedMysqlVariant}` : "uninstall";
+
+  async function installVariant(option: DbInstallOption) {
+    setInstallerBusy(option.id);
+    try {
+      const result = await api.databaseAction(props.serverId, option.engine, `install:${option.id}`);
+      toast(result.message || `${option.label} installed`);
+      if (option.engine !== engine) setEngine(option.engine);
+      await load();
+    } catch (e) {
+      toast(errorMessage(e), { tone: "error" });
+    } finally {
+      setInstallerBusy("");
+    }
+  }
 
   const act = useCallback(
     async (action: string) => {
@@ -126,6 +174,94 @@ export default function ServerDatabases(props: { serverId: string; reloadKey?: n
     }
   }
 
+  function renderInstallButton(option: DbInstallOption) {
+    return (
+      <button
+        type="button"
+        className="btn primary small db-installer-btn"
+        disabled={installerBusy === option.id}
+        onClick={() => void installVariant(option)}
+      >
+        {installerBusy === option.id ? <Spinner size={11} /> : <Icon name="download" size={12} />}
+        Install {option.label}
+      </button>
+    );
+  }
+
+  function renderInstallerOption(option: DbInstallOption) {
+    const info = engines.find((entry) => entry.engine === option.engine);
+    let installed = false;
+    let active = false;
+    let blockedBy = "";
+    if (option.embedded) {
+      installed = true;
+    } else if (option.engine === "mysql") {
+      installed = installedMysqlVariant === option.id;
+      active = installed && Boolean(info?.active);
+      if (installedMysqlVariant && !installed) {
+        blockedBy = installedMysqlVariant === "mariadb" ? "MariaDB" : "MySQL";
+      }
+    } else {
+      installed = Boolean(info?.installed);
+      active = installed && Boolean(info?.active);
+    }
+    const statusText = option.embedded
+      ? "Embedded · no installer needed"
+      : installed
+        ? `${active ? "Running" : "Stopped"}${info?.version ? ` · v${info.version}` : ""}`
+        : blockedBy
+          ? `${blockedBy} installed on this server`
+          : "Not installed";
+    const metaText = option.embedded
+      ? "Local .db file inside Decora"
+      : installed
+        ? info?.service || option.packageName || ""
+        : blockedBy
+          ? `Uninstall ${blockedBy} before installing ${option.label}`
+          : option.packageName || "";
+    return (
+      <div
+        key={option.id}
+        className={`db-installer-option ${option.embedded ? "is-embedded" : installed ? "is-installed" : blockedBy ? "is-blocked" : ""}`}
+      >
+        <span className="db-installer-icon">
+          <Icon name="database" size={15} />
+        </span>
+        <div className="db-installer-main">
+          <strong>{option.label}</strong>
+          <span className="db-installer-status">{statusText}</span>
+          <span className="db-installer-meta">{metaText}</span>
+        </div>
+        <div className="db-installer-action">
+          {option.embedded ? (
+            <button type="button" className="btn secondary small" onClick={() => setEngine("sqlite")}>
+              Open
+            </button>
+          ) : installed ? (
+            <button
+              type="button"
+              className="btn secondary small"
+              onClick={() => setEngine(option.engine)}
+            >
+              Manage
+            </button>
+          ) : blockedBy ? (
+            <button
+              type="button"
+              className="btn secondary small"
+              disabled
+              title={`Uninstall ${blockedBy} first`}
+            >
+              Install
+            </button>
+          ) : (
+            renderInstallButton(option)
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (loading && !status) {
     return (
       <div className="svc-page">
@@ -161,7 +297,40 @@ export default function ServerDatabases(props: { serverId: string; reloadKey?: n
 
       {error && <div className="form-error">{error}</div>}
 
-      {current?.installed ? (
+      <section className="svc-card db-installer-card" aria-label="Database installers">
+        <div className="svc-card-head">
+          <Icon name="download" size={14} />
+          <span className="svc-card-title">Database engines</span>
+          <span className="ws-count">
+            {engines.filter((entry) => entry.installed).length} installed
+          </span>
+          <div className="ws-grow" />
+          <span className="text-faint text-small">SQLite is embedded — no installer needed</span>
+        </div>
+        <div className="db-installer-grid">
+          {DB_INSTALL_OPTIONS.map((option) => renderInstallerOption(option))}
+        </div>
+      </section>
+
+      {engine === "sqlite" ? (
+        <div className="ws-server db-sqlite-panel">
+          <div className="ws-server-head">
+            <span className="ws-logo">
+              <Icon name="database" size={17} />
+            </span>
+            <div className="ws-server-titles">
+              <div className="ws-server-title">
+                <span className="ws-server-name">SQLite</span>
+                <span className="ws-chip accent">Embedded database</span>
+              </div>
+              <div className="ws-server-sub">
+                No installer needed — SQLite runs inside Decora using a local database file. There is
+                no server service to install or manage.
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : current?.installed ? (
         <div className="ws-server">
           <div className="ws-server-head">
             <span className="ws-logo">
@@ -230,18 +399,20 @@ export default function ServerDatabases(props: { serverId: string; reloadKey?: n
       ) : (
         <div className="svc-card">
           <EmptyState
-            title={`${current?.label ?? engineLabel(engine)} is not installed`}
+            title={
+              engine === "mysql"
+                ? "MySQL or MariaDB is not installed"
+                : `${current?.label ?? engineLabel(engine)} is not installed`
+            }
             mark={<Icon name="database" size={20} />}
             action={
-              <button
-                type="button"
-                className="btn primary"
-                disabled={busy === "install"}
-                onClick={() => void act("install")}
-              >
-                {busy === "install" ? <Spinner size={13} /> : <Icon name="download" size={14} />} Install{" "}
-                {current?.label ?? engineLabel(engine)}
-              </button>
+              <div className="db-install-choices">
+                {DB_INSTALL_OPTIONS.filter(
+                  (option) => option.engine === engine && !option.embedded,
+                ).map((option) => (
+                  <span key={option.id}>{renderInstallButton(option)}</span>
+                ))}
+              </div>
             }
           />
         </div>
@@ -503,7 +674,7 @@ export default function ServerDatabases(props: { serverId: string; reloadKey?: n
           confirmLabel="Uninstall"
           danger
           onConfirm={async () => {
-            const result = await api.databaseAction(props.serverId, engine, "uninstall");
+            const result = await api.databaseAction(props.serverId, engine, uninstallAction);
             toast(result.message || "Removed");
             await load();
           }}

@@ -25,6 +25,7 @@ const USERS_SHOTS = process.env.USERS_SHOTS === "1";
 const FIREWALL_SHOTS = process.env.FIREWALL_SHOTS === "1";
 const DESIGN_SHOTS = process.env.DESIGN_SHOTS === "1";
 const BACKUPS_SHOTS = process.env.BACKUPS_SHOTS === "1";
+const DATABASES_SHOTS = process.env.DATABASES_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
 const OUT = join(OUT_ROOT, PHASE);
 const PORT = 4173;
@@ -1541,6 +1542,8 @@ function mockBackend({ theme, brandName, edition }) {
     }
   }
 
+  let mockMysqlVariant = "";
+  let mockMongoInstalled = false;
   const httpGo = {
     GetVersion: async () => "0.2.1",
     GetSettings: async () => settings,
@@ -2938,10 +2941,22 @@ function mockBackend({ theme, brandName, edition }) {
       `server {\n    listen 80;\n    listen [::]:80;\n    server_name ${input.domain || "example.com"};\n\n    root ${input.folder || "/var/www/example.com"};\n    index index.html index.htm;\n\n    location / {\n        try_files $uri $uri/ =404;\n    }\n}\n`,
 
     DatabasesStatus: async (serverId, engine) => {
+      const mysqlInstalled = Boolean(mockMysqlVariant);
       const engines = [
-        { engine: "mysql", label: "MySQL / MariaDB", version: "10.11.6", service: "mariadb", package: "mariadb-server", client: "mysql", installed: false, active: false, bootEnabled: false, bootState: "disabled" },
+        {
+          engine: "mysql",
+          label: mysqlInstalled ? (mockMysqlVariant === "mariadb" ? "MariaDB" : "MySQL") : "MySQL / MariaDB",
+          version: mysqlInstalled ? (mockMysqlVariant === "mariadb" ? "10.11.6" : "8.4.2") : "",
+          service: mysqlInstalled ? (mockMysqlVariant === "mariadb" ? "mariadb" : "mysql") : "mariadb",
+          package: mockMysqlVariant === "mysql" ? "mysql-server" : "mariadb-server",
+          client: "mysql",
+          installed: mysqlInstalled,
+          active: mysqlInstalled,
+          bootEnabled: mysqlInstalled,
+          bootState: mysqlInstalled ? "enabled" : "disabled",
+        },
         { engine: "postgresql", label: "PostgreSQL", version: "16.16", service: "postgresql", package: "postgresql", client: "psql", installed: true, active: true, bootEnabled: true, bootState: "enabled" },
-        { engine: "mongodb", label: "MongoDB", version: "", service: "mongod", package: "mongodb-org", client: "mongosh", installed: false, active: false, bootEnabled: false, bootState: "" },
+        { engine: "mongodb", label: "MongoDB", version: mockMongoInstalled ? "8.0.4" : "", service: "mongod", package: "mongodb-org", client: "mongosh", installed: mockMongoInstalled, active: mockMongoInstalled, bootEnabled: mockMongoInstalled, bootState: mockMongoInstalled ? "enabled" : "" },
         { engine: "redis", label: "Redis", version: "7.0.15", service: "redis-server", package: "redis-server", client: "redis-cli", installed: true, active: true, bootEnabled: true, bootState: "enabled" },
       ];
       const pg = engine === "postgresql";
@@ -2966,7 +2981,22 @@ function mockBackend({ theme, brandName, edition }) {
         configFiles: ["/etc/postgresql/16/main/postgresql.conf", "/etc/postgresql/16/main/pg_hba.conf"],
       };
     },
-    DatabaseAction: async (serverId, engine, action) => ({ output: `${action} ${engine}`, message: `${engine}: ${action} ok`, exitCode: 0 }),
+    DatabaseAction: async (serverId, engine, action) => {
+      window.__lastDatabaseAction = { serverId, engine, action };
+      const [base, variant] = String(action).split(":");
+      if (base === "install") {
+        if (engine === "mysql") mockMysqlVariant = variant === "mariadb" ? "mariadb" : "mysql";
+        if (engine === "mongodb") mockMongoInstalled = true;
+        const labels = { postgresql: "PostgreSQL", mysql: "MySQL", mariadb: "MariaDB", mongodb: "MongoDB", redis: "Redis" };
+        return { output: "", message: `${labels[variant] || engine} installed`, exitCode: 0 };
+      }
+      if (base === "uninstall") {
+        if (engine === "mysql") mockMysqlVariant = "";
+        if (engine === "mongodb") mockMongoInstalled = false;
+        return { output: "", message: `${engine} removed`, exitCode: 0 };
+      }
+      return { output: `${action} ${engine}`, message: `${engine}: ${action} ok`, exitCode: 0 };
+    },
     DatabaseConsole: async (serverId, engine, database, statement) => ({ output: `${engine} ${database}: ${statement}\n(1 row)`, message: "Query executed", exitCode: 0 }),
     DatabaseLogs: async () => "2026-12-12 09:14:02.104 UTC [904] LOG:  database system is ready to accept connections\n2026-12-12 09:16:44.553 UTC [1042] ERROR:  relation \"users\" does not exist",
     DatabaseUserGrants: async (serverId, engine, user) => `Role name | Attributes | Member of\n----------+------------+-----------\n${user}   |            | {}`,
@@ -5768,6 +5798,152 @@ async function captureDocker(page, theme) {
   }
 }
 
+async function captureDatabases(page, theme) {
+  const clearToasts = async () => {
+    try {
+      await page.evaluate(() => {
+        document.querySelectorAll(".toast-close").forEach((button) => button.click());
+      });
+    } catch {}
+    await page.waitForTimeout(140);
+  };
+  const assertNoOverflow = async (label) => {
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1,
+    );
+    if (overflow) throw new Error(`${label} has horizontal overflow`);
+  };
+  await page
+    .locator(".service-row")
+    .filter({ hasText: "root@168.144.65.12" })
+    .getByRole("button", { name: "Connect" })
+    .click();
+  await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
+  await page.locator(".service-sidebar").getByRole("button", { name: "Databases", exact: true }).click();
+  await page.waitForSelector(".db-installer-grid", { timeout: 5000 });
+  await page.waitForSelector(".db-installer-option", { timeout: 5000 });
+  await page.waitForSelector(".ws-server", { timeout: 5000 });
+  await page.waitForTimeout(350);
+
+  const options = page.locator(".db-installer-option");
+  if ((await options.count()) !== 6) {
+    throw new Error(`expected 6 database installer options, got ${await options.count()}`);
+  }
+  const labels = await page.locator(".db-installer-main strong").allInnerTexts();
+  for (const want of ["PostgreSQL", "MySQL", "MariaDB", "MongoDB", "Redis", "SQLite"]) {
+    if (!labels.includes(want)) throw new Error(`database installer missing ${want}: ${labels}`);
+  }
+  const sqliteOption = options.filter({ hasText: "SQLite" });
+  const sqliteText = await sqliteOption.innerText();
+  if (!sqliteText.includes("Embedded") || !sqliteText.includes("no installer needed")) {
+    throw new Error(`SQLite option missing embedded/no-installer copy: ${sqliteText}`);
+  }
+  if ((await sqliteOption.getByRole("button", { name: "Install", exact: true }).count()) !== 0) {
+    throw new Error("SQLite should not offer an installer button");
+  }
+  if ((await sqliteOption.getByRole("button", { name: "Open", exact: true }).count()) !== 1) {
+    throw new Error("SQLite option should offer Open");
+  }
+  const mysqlOption = options.nth(1);
+  if ((await mysqlOption.getByRole("button", { name: "Install MySQL", exact: true }).count()) !== 1) {
+    throw new Error("MySQL installer option missing Install MySQL");
+  }
+  const mariaOption = options.nth(2);
+  if ((await mariaOption.getByRole("button", { name: "Install MariaDB", exact: true }).count()) !== 1) {
+    throw new Error("MariaDB installer option missing Install MariaDB");
+  }
+  const mongoOption = options.nth(3);
+  if ((await mongoOption.getByRole("button", { name: "Install MongoDB", exact: true }).count()) !== 1) {
+    throw new Error("MongoDB installer option missing Install MongoDB");
+  }
+  const layout = await page.evaluate(() => {
+    const grid = document.querySelector(".db-installer-grid");
+    if (!grid) return null;
+    const gridRect = grid.getBoundingClientRect();
+    const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length;
+    const cards = [...grid.querySelectorAll(".db-installer-option")];
+    const clipped = cards.some((card) => {
+      const rect = card.getBoundingClientRect();
+      const overflow = card.scrollWidth > card.clientWidth + 1;
+      const outside = rect.right > gridRect.right + 1 || rect.left < gridRect.left - 1;
+      const textClip = [...card.querySelectorAll("strong, .db-installer-status, .db-installer-meta")].some(
+        (node) => node.scrollWidth > node.clientWidth + 1,
+      );
+      return overflow || outside || textClip;
+    });
+    const rows = new Set(cards.map((card) => Math.round(card.getBoundingClientRect().top))).size;
+    return { cols, rows, clipped };
+  });
+  if (!layout || layout.cols > 3 || layout.rows < 2 || layout.clipped) {
+    throw new Error(`database installer strip layout issue: ${JSON.stringify(layout)}`);
+  }
+  await assertNoOverflow("Databases installers");
+  await shot(page, `databases-installers-${theme}`);
+
+  // SQLite tab: clearly embedded, no installer.
+  await page.locator(".svc-subbar .segmented").getByRole("button", { name: "SQLite", exact: true }).click();
+  await page.waitForSelector(".db-sqlite-panel", { timeout: 4000 });
+  await page.waitForTimeout(250);
+  const sqlitePanel = await page.locator(".db-sqlite-panel").innerText();
+  if (!sqlitePanel.includes("SQLite") || !sqlitePanel.includes("Embedded database") || !sqlitePanel.includes("No installer needed")) {
+    throw new Error(`SQLite panel missing embedded copy: ${sqlitePanel}`);
+  }
+  if ((await page.locator(".db-sqlite-panel").getByRole("button", { name: /^Install/ }).count()) !== 0) {
+    throw new Error("SQLite panel should not show an installer button");
+  }
+  await shot(page, `databases-sqlite-${theme}`);
+
+  // MySQL/MariaDB tab offers both installers.
+  await page.locator(".svc-subbar .segmented").getByRole("button", { name: "MySQL / MariaDB", exact: true }).click();
+  await page.waitForSelector(".db-install-choices", { timeout: 4000 });
+  const choices = page.locator(".db-install-choices");
+  if ((await choices.getByRole("button", { name: "Install MySQL", exact: true }).count()) !== 1) {
+    throw new Error("MySQL/MariaDB empty state missing Install MySQL");
+  }
+  if ((await choices.getByRole("button", { name: "Install MariaDB", exact: true }).count()) !== 1) {
+    throw new Error("MySQL/MariaDB empty state missing Install MariaDB");
+  }
+  await page.waitForTimeout(200);
+  await shot(page, `databases-mysql-options-${theme}`);
+
+  await choices.getByRole("button", { name: "Install MariaDB", exact: true }).click();
+  await page.waitForSelector(".ws-server-name", { timeout: 5000 });
+  await page.waitForFunction(
+    () => document.querySelector(".ws-server-name")?.textContent === "MariaDB",
+    null,
+    { timeout: 5000 },
+  );
+  const installAction = await page.evaluate(() => window.__lastDatabaseAction || null);
+  if (!installAction || installAction.engine !== "mysql" || installAction.action !== "install:mariadb") {
+    throw new Error(`MariaDB install action mismatch: ${JSON.stringify(installAction)}`);
+  }
+  if (!(await options.nth(1).innerText()).includes("MariaDB installed on this server")) {
+    throw new Error("MySQL option should show MariaDB conflict state");
+  }
+  await clearToasts();
+  await page.waitForTimeout(250);
+  await shot(page, `databases-mariadb-installed-${theme}`);
+
+  // MongoDB installer option works too.
+  await page.locator(".svc-subbar .segmented").getByRole("button", { name: "MongoDB", exact: true }).click();
+  await page.waitForSelector(".db-install-choices", { timeout: 4000 });
+  await page.locator(".db-install-choices").getByRole("button", { name: "Install MongoDB", exact: true }).click();
+  await page.waitForFunction(
+    () => document.querySelector(".ws-server-name")?.textContent === "MongoDB",
+    null,
+    { timeout: 5000 },
+  );
+  const mongoAction = await page.evaluate(() => window.__lastDatabaseAction || null);
+  if (!mongoAction || mongoAction.engine !== "mongodb" || mongoAction.action !== "install:mongodb") {
+    throw new Error(`MongoDB install action mismatch: ${JSON.stringify(mongoAction)}`);
+  }
+  await clearToasts();
+  await page.locator(".svc-subbar .segmented").getByRole("button", { name: "PostgreSQL", exact: true }).click();
+  await page.waitForSelector(".ws-server", { timeout: 4000 });
+  await page.waitForTimeout(250);
+  await shot(page, `databases-postgresql-${theme}`);
+}
+
 async function captureBackups(page, theme) {
   const clearToasts = async () => {
     try {
@@ -6137,6 +6313,15 @@ async function run(theme) {
 
   if (DESIGN_SHOTS) {
     await captureDesign(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
+  }
+
+  if (DATABASES_SHOTS) {
+    await captureDatabases(page, theme);
     if (errors.length) {
       console.log(`[${theme}] console errors:`, errors.slice(0, 8));
     }
