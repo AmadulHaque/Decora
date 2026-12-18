@@ -248,6 +248,8 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
       active: status?.active ?? service.active,
     });
   });
+  const expandedServiceSpec = serviceSpecs.find((spec) => spec.id === expandedServiceId);
+  const expandedServiceDraft = flow.services.find((item) => item.id === expandedServiceId);
 
   const zipSkipped = flow.source === "zip";
   const skippedForDisplay = useMemo(() => {
@@ -2070,7 +2072,7 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
             )}
 
             {stepIndex === 2 && (
-              <div className="dep-stage">
+              <div className="dep-stage dep-stage-services">
                 <div className="dep-service-tools">
                   <span className="dep-quiet">Suggested for {selectedStack?.label || "this stack"} — toggle anything off.</span>
                   <button type="button" className="dep-skip-link" onClick={skipServicesStage}>
@@ -2097,9 +2099,11 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                               <span className="dep-brand-icon-wrap">
                                 <BrandIcon id={serviceIconId(service)} size={20} />
                               </span>
-                              <span className="dep-stack-label">{spec.label}</span>
-                              {service.suggested && service.mode !== "skip" && <span className="dep-detected-chip">Suggested</span>}
-                              {service.mode === "skip" && <span className="dep-detected-chip muted">Skipped</span>}
+                              <span className="dep-service-tile-text">
+                                <span className="dep-stack-label">{spec.label}</span>
+                                {service.suggested && service.mode !== "skip" && <span className="dep-detected-chip">Suggested</span>}
+                                {service.mode === "skip" && <span className="dep-detected-chip muted">Skipped</span>}
+                              </span>
                               <span className="dep-tile-check"><Icon name="check" size={11} /></span>
                             </button>
                             <button
@@ -2115,7 +2119,6 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                               <Icon name="close" size={11} />
                             </button>
                           </div>
-                          {expanded && renderServiceConfig(service, "flow")}
                         </div>
                       );
                     }
@@ -2139,6 +2142,37 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                     );
                   })}
                 </div>
+                {expandedServiceSpec && expandedServiceDraft && (
+                  <div className="dep-service-detail">
+                    <div className="dep-service-detail-head">
+                      <div className="dep-service-detail-title">
+                        <span className="dep-brand-icon-wrap">
+                          <BrandIcon id={serviceIconId(expandedServiceDraft)} size={18} />
+                        </span>
+                        <div>
+                          <strong>{expandedServiceSpec.label}</strong>
+                          {expandedServiceDraft.suggested && expandedServiceDraft.mode !== "skip" && (
+                            <span className="dep-detected-chip">Suggested</span>
+                          )}
+                          {expandedServiceDraft.mode === "skip" && (
+                            <span className="dep-detected-chip muted">Skipped</span>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="dep-chip-btn"
+                        onClick={() => {
+                          setExpandedServiceId("");
+                          toggleService(expandedServiceSpec);
+                        }}
+                      >
+                        <Icon name="close" size={11} /> Remove service
+                      </button>
+                    </div>
+                    {renderServiceConfig(expandedServiceDraft, "flow")}
+                  </div>
+                )}
                 {invalidServices.length > 0 && (
                   <p className="dep-inline-error">
                     Set up {serviceLabel(invalidServices[0], serviceSpecs)} (Test connection or Confirm create), or Skip this stage.

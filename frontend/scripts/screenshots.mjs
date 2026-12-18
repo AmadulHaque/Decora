@@ -1542,7 +1542,7 @@ function mockBackend({ theme, brandName, edition }) {
   }
 
   const httpGo = {
-    GetVersion: async () => "0.2.0",
+    GetVersion: async () => "0.2.1",
     GetSettings: async () => settings,
     SetSetting: async (k, v) => { settings[k] = v; },
     GetDashboard: async () => {
@@ -4093,6 +4093,59 @@ async function captureDeploy(page, theme) {
   await page.waitForTimeout(300);
   await clearDeployToasts();
   await shot(page, `deploy-stage3-services-${theme}`);
+  const stage3Layout = await page.evaluate(() => {
+    const grid = document.querySelector(".dep-service-grid");
+    const stage = document.querySelector(".dep-stage-services");
+    const detail = document.querySelector(".dep-service-detail");
+    const card = document.querySelector(".dep-stage-card");
+    const footer = document.querySelector(".dep-stage-footer");
+    if (!grid || !stage || !detail || !card || !footer) return null;
+    const gridRect = grid.getBoundingClientRect();
+    const detailRect = detail.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    const footerRect = footer.getBoundingClientRect();
+    const tiles = [...grid.querySelectorAll(".dep-service-tile")];
+    const tileRects = tiles.map((tile) => tile.getBoundingClientRect());
+    const rows = new Set(tileRects.map((rect) => Math.round(rect.top)));
+    const columns = getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length;
+    const tileOverflow = tiles.some((tile) => tile.scrollWidth > tile.clientWidth + 1);
+    const chipCramped = tiles.some((tile) => {
+      const chip = tile.querySelector(".dep-detected-chip");
+      if (!chip) return false;
+      const tr = tile.getBoundingClientRect();
+      const cr = chip.getBoundingClientRect();
+      return cr.left < tr.left - 1 || cr.right > tr.right + 1 || chip.scrollWidth > chip.clientWidth + 1;
+    });
+    return {
+      columns,
+      tileRows: rows.size,
+      gridHeight: gridRect.height,
+      detailBelowGrid: detailRect.top >= gridRect.bottom - 1,
+      detailFullWidth: detailRect.width >= gridRect.width - 2,
+      footerGap: footerRect.top - cardRect.bottom,
+      tileOverflow,
+      chipCramped,
+    };
+  });
+  if (!stage3Layout) throw new Error("Deploy Stage 3 layout elements missing");
+  if (stage3Layout.tileRows < 2) {
+    throw new Error(`Stage 3 service tiles are squeezed into one row: ${JSON.stringify(stage3Layout)}`);
+  }
+  if (stage3Layout.columns > 3) {
+    throw new Error(`Stage 3 service grid has too many columns: ${JSON.stringify(stage3Layout)}`);
+  }
+  if (!stage3Layout.detailBelowGrid || !stage3Layout.detailFullWidth) {
+    throw new Error(`Stage 3 service config is not a full-width panel below the tiles: ${JSON.stringify(stage3Layout)}`);
+  }
+  if (stage3Layout.tileOverflow || stage3Layout.chipCramped) {
+    throw new Error(`Stage 3 tile content is cramped: ${JSON.stringify(stage3Layout)}`);
+  }
+  if (stage3Layout.gridHeight > stage3Layout.tileRows * 64 + 20) {
+    throw new Error(`Stage 3 service grid row stretched by config: ${JSON.stringify(stage3Layout)}`);
+  }
+  if (stage3Layout.footerGap > 28) {
+    throw new Error(`Stage 3 Next footer is too far from content: ${JSON.stringify(stage3Layout)}`);
+  }
   await page.locator(".dep-service-config").getByRole("button", { name: "Create new" }).click();
   await page.waitForTimeout(250);
   await shot(page, `deploy-stage3-create-confirm-${theme}`);
