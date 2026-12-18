@@ -7563,14 +7563,25 @@ body {
   font-size: var(--fs-sm);
 }
 
-.svc-console-input {
+.cron-file-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cron-comment-row .svc-row-meta {
+  color: var(--text-faint);
+}
+
+textarea.svc-console-input {
   min-height: 120px;
   padding: 8px 9px;
   font-family: var(--font-mono);
   resize: vertical;
 }
 
-.svc-raw-input {
+textarea.svc-raw-input {
   min-height: 320px;
   padding: 8px 9px;
   resize: vertical;

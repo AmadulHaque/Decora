@@ -19,6 +19,7 @@ const RENAME_SHOTS = process.env.RENAME_SHOTS === "1";
 const DEPLOY_SHOTS = process.env.DEPLOY_SHOTS === "1";
 const DOCKER_SHOTS = process.env.DOCKER_SHOTS === "1";
 const RUNTIMES_SHOTS = process.env.RUNTIMES_SHOTS === "1";
+const CRON_SHOTS = process.env.CRON_SHOTS === "1";
 const DOMAINS_SHOTS = process.env.DOMAINS_SHOTS === "1";
 const BACKUPS_SHOTS = process.env.BACKUPS_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
@@ -2982,21 +2983,90 @@ function mockBackend({ theme, brandName, edition }) {
       return { output: "", message: `nvm installed for ${user}`, exitCode: 0 };
     },
 
-    CronStatus: async (serverId, user) => ({
-      active: true,
-      bootEnabled: true,
-      timezone: "+06",
-      user,
-      users: ["root", "deploy"],
-      jobs: [],
-      variables: [],
-      raw: "",
-      systemFiles: [{ path: "/etc/crontab", content: "SHELL=/bin/sh\n17 * * * *\troot\tcd / && run-parts --report /etc/cron.hourly\n" }],
-    }),
-    AddCronJob: async () => ({ output: "", message: "Cron job added", exitCode: 0 }),
-    AddCronVariable: async () => ({ output: "", message: "Variable added", exitCode: 0 }),
-    DeleteCronJob: async () => ({ output: "", message: "Cron job deleted", exitCode: 0 }),
-    SaveCronRaw: async () => ({ output: "", message: "Crontab saved", exitCode: 0 }),
+    CronStatus: async (serverId, user) => {
+      if (window.__cronFail) throw new Error("Could not read cron jobs");
+      const rootRaw = [
+        "# m h dom mon dow command",
+        "MAILTO=ops@example.com",
+        "PATH=/usr/local/bin:/usr/bin:/bin",
+        "# Nightly backup",
+        "0 3 * * * /usr/local/bin/backup.sh --full",
+        "*/15 * * * * php /var/www/shop/artisan schedule:run >> /dev/null 2>&1",
+        "# Start queue worker at boot",
+        "@reboot /usr/local/bin/start-queue.sh",
+        "",
+      ].join("\n");
+      const deployRaw = [
+        "MAILTO=deploy@example.com",
+        "# Clean old uploads",
+        "30 4 * * * /home/deploy/cleanup.sh",
+        "",
+      ].join("\n");
+      const empty = Boolean(window.__cronEmpty);
+      return {
+        active: true,
+        bootEnabled: true,
+        timezone: "+06",
+        user,
+        users: ["root", "deploy"],
+        jobs: empty
+          ? []
+          : user === "root"
+            ? [
+                { line: 5, commentLine: 4, schedule: "0 3 * * *", command: "/usr/local/bin/backup.sh --full", comment: "Nightly backup" },
+                { line: 6, commentLine: 0, schedule: "*/15 * * * *", command: "php /var/www/shop/artisan schedule:run >> /dev/null 2>&1", comment: "" },
+                { line: 8, commentLine: 7, schedule: "@reboot", command: "/usr/local/bin/start-queue.sh", comment: "Start queue worker at boot" },
+              ]
+            : [
+                { line: 3, commentLine: 2, schedule: "30 4 * * *", command: "/home/deploy/cleanup.sh", comment: "Clean old uploads" },
+              ],
+        variables: empty
+          ? []
+          : user === "root"
+            ? [
+                { name: "MAILTO", value: "ops@example.com" },
+                { name: "PATH", value: "/usr/local/bin:/usr/bin:/bin" },
+              ]
+            : [{ name: "MAILTO", value: "deploy@example.com" }],
+        raw: empty ? "" : user === "root" ? rootRaw : deployRaw,
+        systemFiles: [
+          {
+            path: "/etc/crontab",
+            content: [
+              "SHELL=/bin/sh",
+              "PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin",
+              "# Run hourly jobs",
+              "17 * * * *\troot\tcd / && run-parts --report /etc/cron.hourly",
+              "",
+            ].join("\n"),
+          },
+          {
+            path: "/etc/cron.d/decora",
+            content: [
+              "# Decora maintenance",
+              "30 2 * * *\troot\t/usr/local/bin/decora-check",
+              "",
+            ].join("\n"),
+          },
+        ],
+      };
+    },
+    AddCronJob: async (serverId, user, input) => {
+      window.__lastCronAction = { action: "add", user, ...input };
+      return { output: "", message: "Cron job added", exitCode: 0 };
+    },
+    AddCronVariable: async (serverId, user, name, value) => {
+      window.__lastCronAction = { action: "variable", user, name, value };
+      return { output: "", message: "Variable added", exitCode: 0 };
+    },
+    DeleteCronJob: async (serverId, user, line, commentLine) => {
+      window.__lastCronAction = { action: "delete", user, line, commentLine };
+      return { output: "", message: "Cron job deleted", exitCode: 0 };
+    },
+    SaveCronRaw: async (serverId, user, raw) => {
+      window.__lastCronAction = { action: "raw", user, raw };
+      return { output: "", message: "Crontab saved", exitCode: 0 };
+    },
     CronLogs: async () => "Dec 12 09:00:01 my-server CRON[1204]: (root) CMD (cd / && run-parts --report /etc/cron.hourly)\nDec 12 09:00:01 my-server CRON[1205]: (root) MAIL (mailed 41 bytes of output)",
 
     ProcessesStatus: async () => ({
@@ -4051,6 +4121,191 @@ async function captureDeploy(page, theme) {
   });
 }
 
+async function captureCron(page, theme) {
+  const clearToasts = async () => {
+    try {
+      await page.evaluate(() => {
+        document.querySelectorAll(".toast-close").forEach((button) => button.click());
+      });
+    } catch {}
+    await page.waitForTimeout(150);
+  };
+  const expectAction = async (label, expected) => {
+    const action = await page.evaluate(() => window.__lastCronAction || null);
+    for (const [key, value] of Object.entries(expected)) {
+      if (!action || action[key] !== value) {
+        throw new Error(`${label}: expected ${key}=${value}, got ${JSON.stringify(action)}`);
+      }
+    }
+  };
+  const clickSidebar = async (name) => {
+    await page.locator(".service-sidebar").getByRole("button", { name, exact: true }).click();
+    await page.waitForTimeout(250);
+  };
+  const openFromHub = async () => {
+    await page
+      .locator(".service-row")
+      .filter({ hasText: "root@168.144.65.12" })
+      .getByRole("button", { name: "Connect" })
+      .click();
+    await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
+    await clickSidebar("Cron jobs");
+    await page.waitForSelector(".svc-page", { timeout: 5000 });
+    await page.waitForTimeout(300);
+  };
+
+  await openFromHub();
+  await page.waitForSelector(".svc-row");
+  if ((await page.locator(".svc-row").count()) !== 5) {
+    throw new Error("Cron user crontab did not render 2 variables + 3 jobs");
+  }
+  if (!(await page.locator(".svc-page").innerText()).includes("Nightly backup")) {
+    throw new Error("Cron job comment missing from list");
+  }
+  await shot(page, `cron-user-${theme}`);
+
+  // Add job.
+  await page.locator(".svc-rowbar").getByRole("button", { name: "Add job", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  const addDialog = page.locator('[role="dialog"]');
+  if (!(await addDialog.innerText()).includes("Add cron job for root")) {
+    throw new Error("Add cron dialog title missing user");
+  }
+  await addDialog.getByLabel("Cron expression").fill("*/5 * * * *");
+  await addDialog.getByLabel("Command").fill("/usr/local/bin/healthcheck.sh");
+  await addDialog.getByLabel("Comment (optional)").fill("Health check");
+  await page.waitForTimeout(200);
+  await shot(page, `cron-add-job-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Add job", exact: true }).click();
+  await page.waitForTimeout(350);
+  await expectAction("Add cron job", {
+    action: "add",
+    user: "root",
+    schedule: "*/5 * * * *",
+    command: "/usr/local/bin/healthcheck.sh",
+    comment: "Health check",
+  });
+  await clearToasts();
+
+  // Variable.
+  await page.locator(".svc-rowbar").getByRole("button", { name: "Variable", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.locator('[role="dialog"]').getByLabel("Name").fill("TZ");
+  await page.locator('[role="dialog"]').getByLabel("Value").fill("Asia/Dhaka");
+  await page.waitForTimeout(200);
+  await shot(page, `cron-variable-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Add variable", exact: true }).click();
+  await page.waitForTimeout(350);
+  await expectAction("Add cron variable", { action: "variable", user: "root", name: "TZ", value: "Asia/Dhaka" });
+  await clearToasts();
+
+  // Raw crontab editor.
+  await page.locator(".svc-rowbar").getByRole("button", { name: "Edit raw", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  const rawInput = page.locator(".svc-raw-input");
+  const initialRaw = await rawInput.inputValue();
+  if (!initialRaw.includes("backup.sh --full") || !initialRaw.includes("MAILTO=ops@example.com")) {
+    throw new Error("Raw crontab editor does not show existing crontab content");
+  }
+  await page.waitForTimeout(200);
+  await shot(page, `cron-raw-${theme}`);
+  await rawInput.fill(`${initialRaw}\n# reviewed\n`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Save crontab", exact: true }).click();
+  await page.waitForTimeout(350);
+  const rawAction = await page.evaluate(() => window.__lastCronAction || null);
+  if (!rawAction || rawAction.action !== "raw" || rawAction.user !== "root" || !String(rawAction.raw).includes("# reviewed")) {
+    throw new Error(`Save cron raw failed: ${JSON.stringify(rawAction)}`);
+  }
+  await clearToasts();
+
+  // Log viewer.
+  await page.locator(".svc-subbar").getByRole("button", { name: "Log", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.waitForSelector(".ws-log");
+  await page.waitForTimeout(200);
+  if (!(await page.locator('[role="dialog"]').innerText()).includes("CRON[1204]")) {
+    throw new Error("Cron log dialog missing log output");
+  }
+  await shot(page, `cron-log-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  // Delete confirm names schedule, command and user.
+  const backupRow = page.locator(".svc-row").filter({ hasText: "Nightly backup" });
+  await backupRow.locator('button[title="Delete job"]').click();
+  await page.waitForSelector('[role="dialog"]');
+  const deleteText = await page.locator('[role="dialog"]').innerText();
+  for (const required of ["Delete cron job", "0 3 * * *", "/usr/local/bin/backup.sh --full", "root's crontab"]) {
+    if (!deleteText.includes(required)) {
+      throw new Error(`Cron delete confirm missing "${required}": ${deleteText}`);
+    }
+  }
+  await shot(page, `cron-delete-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  // Switch user.
+  await page.locator(".svc-rowbar select").selectOption("deploy");
+  await page.locator(".svc-row").filter({ hasText: "/home/deploy/cleanup.sh" }).waitFor({ timeout: 4000 });
+  await page.waitForTimeout(180);
+  await shot(page, `cron-user-deploy-${theme}`);
+
+  // System cron: structured cards, not raw <pre>.
+  await page.locator(".svc-subbar .segmented").getByRole("button", { name: "System cron", exact: true }).click();
+  await page.waitForSelector(".svc-card");
+  await page.waitForTimeout(200);
+  if ((await page.locator(".svc-page pre").count()) !== 0) {
+    throw new Error("System cron still renders raw <pre> content");
+  }
+  const systemText = await page.locator(".svc-page").innerText();
+  for (const required of [
+    "/etc/crontab",
+    "/etc/cron.d/decora",
+    "17 * * * *",
+    "run-parts --report /etc/cron.hourly",
+    "30 2 * * *",
+    "/usr/local/bin/decora-check",
+  ]) {
+    if (!systemText.includes(required)) {
+      throw new Error(`Structured system cron missing "${required}": ${systemText}`);
+    }
+  }
+  if ((await page.locator(".svc-page .svc-row").count()) !== 6) {
+    throw new Error("Structured system cron did not render 6 parsed rows");
+  }
+  await shot(page, `cron-system-${theme}`);
+
+  // Empty state.
+  await page.locator(".svc-subbar .segmented").getByRole("button", { name: "User crontabs", exact: true }).click();
+  await page.evaluate(() => {
+    window.__cronEmpty = true;
+  });
+  await clickSidebar("Overview");
+  await clickSidebar("Cron jobs");
+  await page.getByText("No cron jobs for root", { exact: true }).waitFor({ timeout: 4000 });
+  await shot(page, `cron-empty-${theme}`);
+
+  // Initial-load error state + Try again recovery.
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForSelector(".topbar", { timeout: 8000 });
+  await page.evaluate(() => {
+    window.__cronFail = true;
+    window.__cronEmpty = false;
+  });
+  await openFromHub();
+  await page.getByRole("button", { name: "Try again", exact: true }).waitFor({ state: "visible", timeout: 5000 });
+  if (!(await page.locator(".svc-page").innerText()).includes("Could not read cron jobs")) {
+    throw new Error("Cron error state missing backend message");
+  }
+  await shot(page, `cron-error-${theme}`);
+  await page.evaluate(() => {
+    window.__cronFail = false;
+  });
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await page.waitForSelector(".svc-row", { timeout: 4000 });
+  await page.waitForTimeout(200);
+}
+
 async function captureRuntimes(page, theme) {
   const clearToasts = async () => {
     try {
@@ -4884,6 +5139,15 @@ async function run(theme) {
 
   if (RUNTIMES_SHOTS) {
     await captureRuntimes(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
+  }
+
+  if (CRON_SHOTS) {
+    await captureCron(page, theme);
     if (errors.length) {
       console.log(`[${theme}] console errors:`, errors.slice(0, 8));
     }
