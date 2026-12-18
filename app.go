@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"decora/internal/accounts"
+	"decora/internal/agent"
 	"decora/internal/backups"
 	"decora/internal/bills"
 	"decora/internal/budgets"
@@ -57,6 +58,7 @@ type App struct {
 	deploy     *deploy.Service
 	sshKeys    *sshkeys.Service
 	studio     *dbstudio.Service
+	agent      *agent.Service
 	finsync    *finsync.Service
 	notesSync  *notessync.Service
 
@@ -85,6 +87,14 @@ func newApp(st *store.Store) *App {
 		BackupDir: filepath.Join(filepath.Dir(st.Path), "backups"),
 	})
 	notesSyncSvc := notessync.NewWithKeychain(st.DB, settingsSvc)
+	studioSvc := dbstudio.New(databaseSvc, remoteSvc)
+	agentSvc := agent.New(st.DB, agent.Deps{
+		Overview: remoteSvc, Quick: remoteSvc, Pm2: remoteSvc, Runtimes: remoteSvc,
+		Processes: remoteSvc, Terminal: remoteSvc, SSHServer: remoteSvc, SSHKeys: sshKeySvc,
+		Files: remoteSvc, Docker: remoteSvc, Web: remoteSvc, Deploy: deploySvc,
+		Backups: backupsSvc, Databases: databaseSvc, Studio: studioSvc, DBEngines: remoteSvc,
+		Cron: remoteSvc, Users: remoteSvc, Firewall: remoteSvc,
+	})
 	return &App{
 		store:      st,
 		accounts:   accounts.New(st.DB),
@@ -103,7 +113,8 @@ func newApp(st *store.Store) *App {
 		remote:     remoteSvc,
 		deploy:     deploySvc,
 		sshKeys:    sshKeySvc,
-		studio:     dbstudio.New(databaseSvc, remoteSvc),
+		studio:     studioSvc,
+		agent:      agentSvc,
 		finsync:    finsyncSvc,
 		notesSync:  notesSyncSvc,
 		terminals:  map[string]*remote.PtySession{},
@@ -2170,4 +2181,50 @@ func (a *App) DeployScriptSuggestion(stack string) (deploy.DeployScriptSuggestio
 
 func (a *App) DeployRepositoryScan(repository, branch string) (deploy.DeployRepoScan, error) {
 	return a.deploy.ScanRepository(context.Background(), repository, branch)
+}
+
+// ---- Agent Connect ----
+
+func (a *App) AgentState(serverID string) (agent.State, error) {
+	return a.agent.State(context.Background(), serverID)
+}
+
+func (a *App) AgentSaveProvider(providerID, apiKey, baseURL string) ([]agent.ProviderStatus, error) {
+	return a.agent.SaveProvider(context.Background(), providerID, apiKey, baseURL)
+}
+
+func (a *App) AgentDeleteProviderKey(providerID string) ([]agent.ProviderStatus, error) {
+	return a.agent.DeleteProviderKey(context.Background(), providerID)
+}
+
+func (a *App) AgentListModels(providerID string) (agent.ModelsResult, error) {
+	return a.agent.ListModels(context.Background(), providerID)
+}
+
+func (a *App) AgentSaveSettings(serverID string, in agent.ServerSettingsInput) (agent.ServerSettings, error) {
+	return a.agent.SaveSettings(context.Background(), serverID, in)
+}
+
+func (a *App) AgentGetConversation(serverID, conversationID string) (agent.ConversationDetail, error) {
+	return a.agent.GetConversation(context.Background(), serverID, conversationID)
+}
+
+func (a *App) AgentSendMessage(serverID, conversationID, text string) (agent.ConversationDetail, error) {
+	return a.agent.SendMessage(context.Background(), serverID, conversationID, text)
+}
+
+func (a *App) AgentResolveAction(serverID, actionID string, approve bool, confirmText string) (agent.ConversationDetail, error) {
+	return a.agent.ResolveAction(context.Background(), serverID, actionID, approve, confirmText)
+}
+
+func (a *App) AgentRollbackAction(serverID, actionID string) (agent.ConversationDetail, error) {
+	return a.agent.RollbackAction(context.Background(), serverID, actionID)
+}
+
+func (a *App) AgentAudit(serverID string, limit int) ([]agent.AuditEvent, error) {
+	return a.agent.Audit(context.Background(), serverID, limit)
+}
+
+func (a *App) AgentExportAudit(serverID string) (string, error) {
+	return a.agent.ExportAudit(context.Background(), serverID)
 }

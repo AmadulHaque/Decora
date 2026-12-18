@@ -26,6 +26,7 @@ const FIREWALL_SHOTS = process.env.FIREWALL_SHOTS === "1";
 const DESIGN_SHOTS = process.env.DESIGN_SHOTS === "1";
 const BACKUPS_SHOTS = process.env.BACKUPS_SHOTS === "1";
 const DATABASES_SHOTS = process.env.DATABASES_SHOTS === "1";
+const AGENT_SHOTS = process.env.AGENT_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
 const OUT = join(OUT_ROOT, PHASE);
 const PORT = 4173;
@@ -1544,8 +1545,151 @@ function mockBackend({ theme, brandName, edition }) {
 
   let mockMysqlVariant = "";
   let mockMongoInstalled = false;
+
+  // ---- Agent Connect mock ----
+  const agentDefaultModels = {
+    anthropic: [
+      { id: "claude-sonnet-4-5", label: "Claude Sonnet 4.5", inputPerMillion: 3, outputPerMillion: 15 },
+      { id: "claude-opus-4-1", label: "Claude Opus 4.1", inputPerMillion: 15, outputPerMillion: 75 },
+      { id: "claude-haiku-4-5", label: "Claude Haiku 4.5", inputPerMillion: 1, outputPerMillion: 5 },
+    ],
+    openai: [
+      { id: "gpt-5", label: "GPT-5" },
+      { id: "gpt-4.1", label: "GPT-4.1" },
+      { id: "gpt-4o", label: "GPT-4o" },
+    ],
+    gemini: [{ id: "gemini-2.5-pro", label: "Gemini 2.5 Pro" }, { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash" }],
+    openrouter: [{ id: "anthropic/claude-sonnet-4", label: "Claude Sonnet 4" }, { id: "openai/gpt-4.1", label: "GPT-4.1" }],
+    deepseek: [{ id: "deepseek-chat", label: "DeepSeek Chat" }, { id: "deepseek-reasoner", label: "DeepSeek Reasoner" }],
+    groq: [{ id: "llama-3.3-70b-versatile", label: "Llama 3.3 70B" }],
+    mistral: [{ id: "mistral-large-latest", label: "Mistral Large" }],
+    xai: [{ id: "grok-4", label: "Grok 4" }],
+    together: [{ id: "meta-llama/Llama-3.3-70B-Instruct-Turbo", label: "Llama 3.3 70B Turbo" }],
+    custom: [],
+  };
+  const mockAgentProviders = [
+    ["anthropic", "Claude", "anthropic", "Anthropic Claude models.", "https://api.anthropic.com", false, true],
+    ["openai", "OpenAI / ChatGPT", "openai", "OpenAI GPT and reasoning models.", "https://api.openai.com/v1", false, true],
+    ["gemini", "Google Gemini", "gemini", "Google Gemini models.", "https://generativelanguage.googleapis.com", false, true],
+    ["openrouter", "OpenRouter", "openai-compatible", "Many providers through one OpenRouter key.", "https://openrouter.ai/api/v1", false, true],
+    ["deepseek", "DeepSeek", "openai-compatible", "DeepSeek chat and reasoning models.", "https://api.deepseek.com/v1", false, true],
+    ["groq", "Groq", "openai-compatible", "Fast open models on Groq.", "https://api.groq.com/openai/v1", false, true],
+    ["mistral", "Mistral", "openai-compatible", "Mistral models.", "https://api.mistral.ai/v1", false, true],
+    ["xai", "xAI Grok", "openai-compatible", "xAI Grok models.", "https://api.x.ai/v1", false, true],
+    ["together", "Together AI", "openai-compatible", "Open models hosted by Together AI.", "https://api.together.xyz/v1", false, true],
+    ["custom", "Custom OpenAI-compatible", "openai-compatible", "Any OpenAI-compatible endpoint (for example Command Code).", "", true, false],
+  ].map(([id, label, kind, description, baseUrl, custom, requiresKey]) => ({
+    id, label, kind, description, custom, requiresKey, baseUrl, defaultBaseUrl: baseUrl,
+    defaultModels: agentDefaultModels[id] || [], models: [...(agentDefaultModels[id] || [])],
+    configured: id === "anthropic", keyStored: id === "anthropic",
+  }));
+  const mockAgentSettings = {
+    serverId: "srv-1", provider: "anthropic", model: "claude-sonnet-4-5", effort: "medium",
+    tokenCap: 200000, costCapUsd: 5,
+    permissions: {
+      overview: { read: true, write: false, deploy: false, delete: false },
+      files: { read: true, write: true, deploy: false, delete: true },
+      databases: { read: true, write: true, deploy: false, delete: false },
+      backups: { read: true, write: true, deploy: false, delete: false },
+      deploy: { read: true, write: false, deploy: true, delete: false },
+      quick_actions: { read: true, write: false, deploy: false, delete: false },
+      processes: { read: true, write: true, deploy: false, delete: false },
+    },
+    databaseAllowlist: ["db-1"], updatedAt: "2026-12-18T09:00:00Z",
+  };
+  let mockAgentMessages = [
+    { id: "msg-1", conversationId: "conv-1", role: "user", content: "Why is the queue worker stopped? Check its config and old log file.", tokensIn: 0, tokensOut: 0, costUsd: 0, model: "", createdAt: "2026-12-18T09:10:00Z" },
+    { id: "msg-2", conversationId: "conv-1", role: "assistant", content: "The queue worker is stopped and REDIS_QUEUE is missing from /var/www/app/.env. I also found an old log file to remove. I prepared two actions for your approval:\n1. Add REDIS_QUEUE to .env.\n2. Delete the old queue log file.", tokensIn: 1800, tokensOut: 240, costUsd: 0.009, model: "claude-sonnet-4-5", createdAt: "2026-12-18T09:10:05Z" },
+  ];
+  let mockAgentActions = [
+    {
+      id: "act-1", conversationId: "conv-1", serverId: "srv-1", tool: "files_write", module: "files", access: "write",
+      title: "Update .env queue config", reason: "Queue worker is stopped because REDIS_QUEUE is missing from the app environment.",
+      arguments: JSON.stringify({ path: "/var/www/app/.env", content: "REDIS_QUEUE=default\n", reason: "Queue worker is stopped because REDIS_QUEUE is missing from the app environment." }),
+      preview: "Write /var/www/app/.env (19 bytes). Existing content is snapshotted for rollback.",
+      diff: "--- before (1 lines)\n+++ after (1 lines)\n- APP_ENV=production\n+ REDIS_QUEUE=default",
+      risk: "medium", destructive: false, status: "pending", rollbackSupported: true,
+      createdAt: "2026-12-18T09:10:06Z",
+    },
+    {
+      id: "act-2", conversationId: "conv-1", serverId: "srv-1", tool: "files_delete", module: "files", access: "delete",
+      title: "Delete old queue log", reason: "The old queue log is no longer needed and uses 42 MB on the disk.",
+      arguments: JSON.stringify({ path: "/var/www/app/storage/logs/old.log", reason: "The old queue log is no longer needed and uses 42 MB on the disk." }),
+      preview: "Permanently remove /var/www/app/storage/logs/old.log. A snapshot is captured for rollback.",
+      diff: "", risk: "high", destructive: true, status: "pending", rollbackSupported: true,
+      createdAt: "2026-12-18T09:10:07Z",
+    },
+    {
+      id: "act-3", conversationId: "conv-1", serverId: "srv-1", tool: "service_action", module: "processes", access: "write",
+      title: "Restart queue worker", reason: "Apply the environment change after the owner approved it.",
+      arguments: JSON.stringify({ name: "queue-worker", action: "restart", reason: "Apply the environment change after the owner approved it." }),
+      preview: "Run systemctl restart for queue-worker.", diff: "", risk: "medium", destructive: false,
+      result: JSON.stringify({ output: "queue-worker restarted", message: "Restarted queue-worker", exitCode: 0 }),
+      healthStatus: "healthy · load 0.42 · memory 1.2 GB · CPU 12.5%", status: "succeeded",
+      rollbackSupported: false, createdAt: "2026-12-18T08:40:00Z", completedAt: "2026-12-18T08:40:04Z",
+    },
+  ];
+  let mockAgentAudit = [
+    { id: "aud-1", serverId: "srv-1", conversationId: "conv-1", actionId: "act-1", kind: "approval", module: "files", tool: "files_write", summary: "Approval requested: Update .env queue config", reason: "Queue worker is stopped because REDIS_QUEUE is missing.", decision: "pending", risk: "medium", createdAt: "2026-12-18T09:10:06Z" },
+    { id: "aud-2", serverId: "srv-1", conversationId: "conv-1", actionId: "act-3", kind: "action", module: "processes", tool: "service_action", summary: "Restart queue worker", reason: "Apply the environment change", decision: "succeeded", risk: "medium", result: "Restarted queue-worker", health: "healthy · load 0.42 · memory 1.2 GB · CPU 12.5%", beforeData: "queue-worker: inactive", afterData: "queue-worker: active", createdAt: "2026-12-18T08:40:04Z" },
+    { id: "aud-3", serverId: "srv-1", conversationId: "conv-1", kind: "permission", module: "firewall", tool: "firewall_action", summary: "Denied firewall_action: requires write permission", reason: "Open port 6379", decision: "denied", risk: "high", createdAt: "2026-12-18T08:20:00Z" },
+    { id: "aud-4", serverId: "srv-1", conversationId: "conv-1", kind: "chat", summary: "Agent reply", decision: "completed", result: "Prepared two actions for approval.", createdAt: "2026-12-18T09:10:05Z" },
+  ];
+  function cloneAgentAction(action) { return { ...action }; }
+  function mockAgentDetail() {
+    const pending = mockAgentActions.filter((a) => a.status === "pending").length;
+    return {
+      conversation: { id: "conv-1", serverId: "srv-1", title: "Queue worker fix", createdAt: "2026-12-18T09:10:00Z", updatedAt: "2026-12-18T09:10:05Z", messageCount: mockAgentMessages.length, pendingCount: pending },
+      messages: mockAgentMessages.map((m) => ({ ...m })),
+      actions: mockAgentActions.map(cloneAgentAction),
+    };
+  }
+  function mockAgentProvidersPublic() {
+    return mockAgentProviders.map(({ models, ...provider }) => ({
+      ...provider, defaultModels: provider.defaultModels.map((m) => ({ ...m })),
+      configured: provider.id === "custom" ? Boolean(provider.baseUrl) || provider.keyStored : provider.keyStored,
+    }));
+  }
+  function mockAgentState() {
+    const pending = mockAgentActions.filter((a) => a.status === "pending").length;
+    return {
+      serverId: "srv-1",
+      providers: mockAgentProvidersPublic(),
+      settings: {
+        ...mockAgentSettings,
+        permissions: Object.fromEntries(Object.entries(mockAgentSettings.permissions).map(([k, v]) => [k, { ...v }])),
+        databaseAllowlist: [...mockAgentSettings.databaseAllowlist],
+      },
+      modules: [
+        ["overview", "Overview", "Server health, load, disks and system details."],
+        ["quick_actions", "Quick actions", "Package updates, services, power, SSH and tuning."],
+        ["pm2", "PM2", "PM2 processes and runtime."],
+        ["runtimes", "Runtimes", "Node.js, Bun, Go and PHP versions."],
+        ["processes", "Processes & services", "Processes, systemd services and listening ports."],
+        ["terminal", "Terminal", "Run shell commands on the server."],
+        ["ssh_keys", "SSH keys", "Server SSH keys and Decora key installs."],
+        ["files", "Files", "Browse, read, edit, rename, chmod and delete files."],
+        ["docker", "Docker", "Containers, images, volumes, networks, apps and prune."],
+        ["web_server", "Web server", "Nginx/Apache/Caddy services and sites."],
+        ["deploy", "Deploy", "Deploy projects, start/redeploy, rollback and sites."],
+        ["backups", "Backups", "Backup jobs, runs, retention and restores."],
+        ["databases", "Databases", "Opt-in saved database connections and SQL."],
+        ["cron", "Cron jobs", "User cron jobs and variables."],
+        ["users", "Users", "Users, groups and account locking."],
+        ["firewall", "Firewall", "UFW rules, defaults and firewall state."],
+      ].map(([id, label, description]) => ({ id, label, description })),
+      databases: [{ id: "db-1", name: "Prod PG", engine: "postgresql", databaseName: "appdb", serverId: "srv-1" }],
+      conversations: [{ id: "conv-1", serverId: "srv-1", title: "Queue worker fix", createdAt: "2026-12-18T09:10:00Z", updatedAt: "2026-12-18T09:10:05Z", messageCount: mockAgentMessages.length, pendingCount: pending }],
+      active: mockAgentDetail(),
+      usage: { monthTokens: 2040, monthCostUsd: 0.42, tokenCap: mockAgentSettings.tokenCap, costCapUsd: mockAgentSettings.costCapUsd, exhausted: false },
+      pendingActions: pending,
+    };
+  }
+  function mockAgentPushAudit(event) {
+    mockAgentAudit.unshift({ id: "aud-" + (mockAgentAudit.length + 1), serverId: "srv-1", conversationId: "conv-1", createdAt: new Date().toISOString(), ...event });
+  }
   const httpGo = {
-    GetVersion: async () => "0.2.2",
+    GetVersion: async () => "0.3.0",
     GetSettings: async () => settings,
     SetSetting: async (k, v) => { settings[k] = v; },
     GetDashboard: async () => {
@@ -3981,6 +4125,81 @@ function mockBackend({ theme, brandName, edition }) {
     ListBackupRestores: async (runId = "") => backupRestores
       .filter((item) => !runId || item.runId === runId)
       .map((item) => ({ ...item })),
+    AgentState: async () => mockAgentState(),
+    AgentSaveProvider: async (providerId, apiKey, baseUrl) => {
+      const provider = mockAgentProviders.find((p) => p.id === providerId);
+      if (!provider) throw new Error("unknown provider");
+      if (baseUrl) provider.baseUrl = baseUrl.replace(/\/+$/, "");
+      if (apiKey) provider.keyStored = true;
+      if (provider.custom && !provider.baseUrl) throw new Error("enter the base URL for the custom provider");
+      return mockAgentProvidersPublic();
+    },
+    AgentDeleteProviderKey: async (providerId) => {
+      const provider = mockAgentProviders.find((p) => p.id === providerId);
+      if (provider) provider.keyStored = false;
+      return mockAgentProvidersPublic();
+    },
+    AgentListModels: async (providerId) => {
+      const provider = mockAgentProviders.find((p) => p.id === providerId);
+      if (!provider) throw new Error("unknown provider");
+      if (provider.id === "custom" && provider.baseUrl && provider.models.length === 0) {
+        provider.models = [{ id: "command-code-v1", label: "Command Code v1" }];
+      }
+      return {
+        provider: providerId,
+        models: provider.models.map((m) => ({ ...m })),
+        warning: provider.configured ? "" : "Connect this provider to load live models; showing built-in models.",
+      };
+    },
+    AgentSaveSettings: async (serverId, input) => {
+      Object.assign(mockAgentSettings, {
+        serverId, provider: input.provider, model: input.model || "", effort: input.effort || "medium",
+        tokenCap: Number(input.tokenCap) || 0, costCapUsd: Number(input.costCapUsd) || 0,
+        permissions: Object.fromEntries(Object.entries(input.permissions || {}).map(([k, v]) => [k, { ...v }])),
+        databaseAllowlist: [...(input.databaseAllowlist || [])], updatedAt: new Date().toISOString(),
+      });
+      return { ...mockAgentSettings, permissions: { ...mockAgentSettings.permissions } };
+    },
+    AgentGetConversation: async (serverId, conversationId) => mockAgentDetail(),
+    AgentSendMessage: async (serverId, conversationId, text) => {
+      if (!text.trim()) throw new Error("type a message");
+      const now = new Date().toISOString();
+      mockAgentMessages.push({ id: "msg-" + (mockAgentMessages.length + 1), conversationId: "conv-1", role: "user", content: text, tokensIn: 0, tokensOut: 0, costUsd: 0, model: "", createdAt: now });
+      mockAgentMessages.push({ id: "msg-" + (mockAgentMessages.length + 1), conversationId: "conv-1", role: "assistant", content: "The queue worker logs show it restarted cleanly after the env change. No further action is needed unless it stops again.", tokensIn: 320, tokensOut: 48, costUsd: 0.0016, model: mockAgentSettings.model, createdAt: now });
+      mockAgentPushAudit({ kind: "chat", summary: "Agent reply", decision: "completed", result: "Checked queue worker logs." });
+      return mockAgentDetail();
+    },
+    AgentResolveAction: async (serverId, actionId, approve, confirmText) => {
+      const action = mockAgentActions.find((a) => a.id === actionId);
+      if (!action) throw new Error("action not found");
+      if (action.status !== "pending") throw new Error("this action is no longer pending");
+      if (!approve) {
+        action.status = "denied";
+        mockAgentPushAudit({ actionId, kind: "approval", module: action.module, tool: action.tool, summary: action.title, reason: action.reason, decision: "denied", risk: action.risk });
+        return mockAgentDetail();
+      }
+      if (action.destructive && String(confirmText || "").trim().toUpperCase() !== "DELETE") {
+        throw new Error("type DELETE to confirm this destructive action");
+      }
+      action.status = "succeeded";
+      action.result = JSON.stringify({ message: action.tool === "files_write" ? "File written" : "File deleted", path: JSON.parse(action.arguments).path });
+      action.healthStatus = "healthy · load 0.42 · memory 1.2 GB · CPU 12.5%";
+      action.completedAt = new Date().toISOString();
+      mockAgentPushAudit({ actionId, kind: "approval", module: action.module, tool: action.tool, summary: action.title, reason: action.reason, decision: "accepted", risk: action.risk });
+      mockAgentPushAudit({ actionId, kind: "action", module: action.module, tool: action.tool, summary: action.title, reason: action.reason, decision: "succeeded", risk: action.risk, result: action.result, health: action.healthStatus });
+      return mockAgentDetail();
+    },
+    AgentRollbackAction: async (serverId, actionId) => {
+      const action = mockAgentActions.find((a) => a.id === actionId);
+      if (!action) throw new Error("action not found");
+      if (!action.rollbackSupported) throw new Error("automatic rollback is not available for this action");
+      action.status = "rolled_back";
+      action.rolledBackAt = new Date().toISOString();
+      mockAgentPushAudit({ actionId, kind: "rollback", module: action.module, tool: action.tool, summary: "Rolled back: " + action.title, reason: "Owner requested rollback", decision: "rolled_back", risk: action.risk });
+      return mockAgentDetail();
+    },
+    AgentAudit: async () => mockAgentAudit.map((e) => ({ ...e })),
+    AgentExportAudit: async () => "time,kind,module,tool,summary,reason,decision,risk,actor\n" + mockAgentAudit.map((e) => `${e.createdAt},${e.kind},${e.module || ""},${e.tool || ""},"${e.summary}","${e.reason || ""}",${e.decision || ""},${e.risk || ""},owner`).join("\n"),
     PickBackupFolder: async () => "/Users/me/Decora/backups",
   };
 
@@ -4400,6 +4619,9 @@ async function captureDesign(page, theme) {
   await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
   await page.waitForSelector(".srv-dash", { timeout: 5000 });
   await capture("overview");
+
+  await openServerPage("Agent Connect", ".agent-chat-scroll");
+  await capture("agent-connect");
 
   await openServerPage("Quick actions", ".qa-hero");
   await capture("quick-actions");
@@ -5798,6 +6020,163 @@ async function captureDocker(page, theme) {
   }
 }
 
+async function captureAgent(page, theme) {
+  const clearToasts = async () => {
+    try {
+      await page.evaluate(() => {
+        document.querySelectorAll(".toast-close").forEach((button) => button.click());
+      });
+    } catch {}
+    await page.waitForTimeout(140);
+  };
+  const assertNoOverflow = async (label) => {
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1,
+    );
+    if (overflow) throw new Error(`${label} has horizontal overflow`);
+  };
+
+  await page
+    .locator(".service-row")
+    .filter({ hasText: "root@168.144.65.12" })
+    .getByRole("button", { name: "Connect" })
+    .click();
+  await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
+  const sidebar = page.locator(".tab-host:not(.is-hidden) .service-sidebar");
+  if ((await sidebar.getByRole("button", { name: "Agent Connect", exact: true }).count()) !== 1) {
+    throw new Error("Agent Connect sidebar item missing inside server");
+  }
+  await sidebar.getByRole("button", { name: "Agent Connect", exact: true }).click();
+  await page.waitForSelector(".agent-page", { timeout: 5000 });
+  await page.waitForSelector(".agent-chat-scroll", { timeout: 5000 });
+  await page.waitForTimeout(350);
+
+  if ((await page.locator(".agent-action-card.pending").count()) !== 2) {
+    throw new Error("expected 2 pending approval cards in Agent chat");
+  }
+  if ((await page.locator(".agent-toolbar select").count()) < 2) {
+    throw new Error("Agent toolbar missing provider/model selectors");
+  }
+  if ((await page.locator(".agent-effort button").count()) !== 3) {
+    throw new Error("Agent effort selector missing choices");
+  }
+  await assertNoOverflow("Agent chat");
+  await shot(page, `agent-chat-${theme}`);
+
+  const envCard = page.locator(".agent-action-card.pending").filter({ hasText: "Update .env queue config" });
+  await envCard.locator("details summary").click();
+  await page.waitForTimeout(150);
+  const envText = await envCard.innerText();
+  const envLower = envText.toLowerCase();
+  for (const want of ["why needed", "exact action", "redis_queue=default", "medium"]) {
+    if (!envLower.includes(want)) throw new Error(`approval card missing ${want}: ${envText.slice(0, 400)}`);
+  }
+  await shot(page, `agent-approval-card-${theme}`);
+
+  const destructive = page.locator(".agent-action-card.pending").filter({ hasText: "Delete old queue log" });
+  const destructiveApprove = destructive.getByRole("button", { name: "Approve destructive action" });
+  if (!(await destructiveApprove.isDisabled())) {
+    throw new Error("destructive approval must wait for typed DELETE confirmation");
+  }
+  const confirmInput = destructive.getByLabel("Confirm destructive action Delete old queue log");
+  await confirmInput.fill("DELETE");
+  await page.waitForTimeout(100);
+  if (await destructiveApprove.isDisabled()) {
+    throw new Error("destructive approval stayed disabled after typing DELETE");
+  }
+  await confirmInput.fill("");
+  await page.waitForTimeout(100);
+  await shot(page, `agent-destructive-confirm-${theme}`);
+
+  await envCard.getByRole("button", { name: "Approve", exact: true }).click();
+  await page.waitForSelector(".agent-action-card.status-succeeded", { timeout: 5000 });
+  await page.waitForTimeout(250);
+  await clearToasts();
+  await shot(page, `agent-approved-${theme}`);
+
+  const succeeded = page.locator(".agent-action-card.status-succeeded").filter({ hasText: "Update .env queue config" });
+  await succeeded.getByRole("button", { name: "Rollback", exact: true }).click();
+  await page.waitForSelector(".agent-action-card.status-rolled_back", { timeout: 5000 });
+  await page.waitForTimeout(250);
+  await clearToasts();
+  await shot(page, `agent-rolledback-${theme}`);
+
+  await page.locator(".agent-composer textarea").fill("Check the queue worker logs and tell me if it is healthy.");
+  await page.locator(".agent-composer").getByRole("button", { name: "Send", exact: true }).click();
+  await page.waitForFunction(
+    () => document.querySelector(".agent-messages")?.innerText.includes("restarted cleanly"),
+    null,
+    { timeout: 6000 },
+  );
+  await page.waitForTimeout(250);
+  await clearToasts();
+  await shot(page, `agent-chat-reply-${theme}`);
+
+  await page.locator(".agent-subbar").getByRole("tab", { name: "Permissions" }).click();
+  await page.waitForSelector(".agent-perm-grid", { timeout: 5000 });
+  await page.waitForTimeout(200);
+  if ((await page.locator(".agent-perm-card").count()) !== 16) {
+    throw new Error(`expected 16 module permission cards, got ${await page.locator(".agent-perm-card").count()}`);
+  }
+  if ((await page.locator(".agent-perm-grid input[type=checkbox]").count()) !== 64) {
+    throw new Error("expected read/write/deploy/delete toggles for every module");
+  }
+  if (!(await page.getByLabel("Allow agent database Prod PG").isChecked())) {
+    throw new Error("database opt-in should show the allowlisted database checked");
+  }
+  await page.getByLabel("Cron jobs Read").check();
+  await page.getByRole("button", { name: "Save permissions" }).click();
+  await page.waitForSelector(".toast", { timeout: 4000 });
+  await clearToasts();
+  await assertNoOverflow("Agent permissions");
+  await shot(page, `agent-permissions-${theme}`);
+
+  await page.locator(".agent-subbar").getByRole("tab", { name: "Providers" }).click();
+  await page.waitForSelector(".agent-provider-list", { timeout: 5000 });
+  await page.waitForTimeout(200);
+  if ((await page.locator(".agent-provider-card").count()) !== 10) {
+    throw new Error(`expected 10 provider cards, got ${await page.locator(".agent-provider-card").count()}`);
+  }
+  await page.locator(".agent-provider-card").filter({ hasText: "Custom OpenAI-compatible" }).click();
+  await page.getByLabel("Provider base URL").waitFor({ timeout: 3000 });
+  await page.getByLabel("Provider base URL").fill("https://api.commandcode.ai/v1");
+  await page.getByLabel("Provider API key").fill("sk-test-command-code-1234567890");
+  await page.getByRole("button", { name: "Save connection" }).click();
+  await page.waitForTimeout(400);
+  await clearToasts();
+  if ((await page.getByLabel("Provider API key").inputValue()) !== "") {
+    throw new Error("saved API key must not remain visible in the input");
+  }
+  if (!(await page.locator(".agent-provider-config").innerText()).includes("Key in OS keychain")) {
+    throw new Error("provider panel did not show keychain storage state");
+  }
+  await page.getByRole("button", { name: "Load models" }).click();
+  await page.waitForSelector(".agent-model-chip", { timeout: 3000 });
+  if (!(await page.locator(".agent-model-chips").innerText()).includes("Command Code v1")) {
+    throw new Error("custom provider models did not load");
+  }
+  await clearToasts();
+  await assertNoOverflow("Agent providers");
+  await shot(page, `agent-providers-${theme}`);
+
+  await page.locator(".agent-subbar").getByRole("tab", { name: "Audit" }).click();
+  await page.waitForSelector(".agent-audit-list", { timeout: 5000 });
+  await page.waitForTimeout(250);
+  if ((await page.locator(".agent-audit-row").count()) < 4) {
+    throw new Error("audit list missing events");
+  }
+  await assertNoOverflow("Agent audit");
+  await shot(page, `agent-audit-${theme}`);
+  const downloadPromise = page.waitForEvent("download", { timeout: 4000 });
+  await page.getByRole("button", { name: "Export CSV" }).click();
+  const download = await downloadPromise;
+  if (!download.suggestedFilename().endsWith(".csv")) {
+    throw new Error(`audit export filename = ${download.suggestedFilename()}`);
+  }
+  await page.waitForTimeout(200);
+  await clearToasts();
+}
+
 async function captureDatabases(page, theme) {
   const clearToasts = async () => {
     try {
@@ -6313,6 +6692,15 @@ async function run(theme) {
 
   if (DESIGN_SHOTS) {
     await captureDesign(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
+  }
+
+  if (AGENT_SHOTS) {
+    await captureAgent(page, theme);
     if (errors.length) {
       console.log(`[${theme}] console errors:`, errors.slice(0, 8));
     }

@@ -19,9 +19,11 @@ import ServerUsers from "./server/ServerUsers";
 import ServerSshKeys from "./server/ServerSshKeys";
 import ServerFirewall from "./server/ServerFirewall";
 import ServerDocker from "./server/ServerDocker";
+import ServerAgent from "./server/ServerAgent";
 
 type Section =
   | "overview"
+  | "agent"
   | "quick"
   | "terminal"
   | "files"
@@ -47,6 +49,7 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { id: "overview", label: "Overview", icon: "dashboard" },
+  { id: "agent", label: "Agent Connect", icon: "agent", serverOnly: true },
   { id: "quick", label: "Quick actions", icon: "bolt" },
   { id: "terminal", label: "Terminal", icon: "terminal" },
   { id: "sshkeys", label: "SSH keys", icon: "key" },
@@ -311,6 +314,7 @@ export default function ServerTab(props: {
         {section !== "terminal" && section !== "docker" && (
           <div className="content-scroll">
             {section === "overview" && <ServerOverviewPanel serverId={server?.id} />}
+            {section === "agent" && server && <ServerAgent key={server.id} serverId={server.id} />}
             {section === "quick" && <ServerQuickActions server={server} />}
             {section === "files" && server && <ServerFiles key={server.id} serverId={server.id} />}
             {section === "web" && server && (
@@ -359,6 +363,7 @@ export default function ServerTab(props: {
               />
             )}
             {section !== "overview" &&
+              section !== "agent" &&
               section !== "quick" &&
               section !== "files" &&
               section !== "web" &&

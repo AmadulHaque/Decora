@@ -46,6 +46,13 @@ import type {
   ServerRecord,
   ServerTestResult,
   SettingsMap,
+  AgentState,
+  AgentProviderStatus,
+  AgentModelsResult,
+  AgentServerSettings,
+  AgentServerSettingsInput,
+  AgentConversationDetail,
+  AgentAuditEvent,
   SshKeyInfo,
   SshKeyInstallResult,
   SshKeySource,
@@ -737,7 +744,29 @@ export const api = {
   listBackups: () => call<BackupInfo[]>("ListBackups"),
   dataFolder: () => call<string>("DataFolder"),
   revealDataFolder: () => call<void>("RevealDataFolder"),
+
+  agentState: (serverId: string) => call<AgentState>("AgentState", serverId),
+  agentSaveProvider: (providerId: string, apiKey: string, baseUrl: string) =>
+    call<AgentProviderStatus[]>("AgentSaveProvider", providerId, apiKey, baseUrl),
+  agentDeleteProviderKey: (providerId: string) =>
+    call<AgentProviderStatus[]>("AgentDeleteProviderKey", providerId),
+  agentListModels: (providerId: string) =>
+    call<AgentModelsResult>("AgentListModels", providerId),
+  agentSaveSettings: (serverId: string, input: AgentServerSettingsInput) =>
+    call<AgentServerSettings>("AgentSaveSettings", serverId, input),
+  agentGetConversation: (serverId: string, conversationId: string) =>
+    call<AgentConversationDetail>("AgentGetConversation", serverId, conversationId),
+  agentSendMessage: (serverId: string, conversationId: string, text: string) =>
+    call<AgentConversationDetail>("AgentSendMessage", serverId, conversationId, text),
+  agentResolveAction: (serverId: string, actionId: string, approve: boolean, confirmText: string) =>
+    call<AgentConversationDetail>("AgentResolveAction", serverId, actionId, approve, confirmText),
+  agentRollbackAction: (serverId: string, actionId: string) =>
+    call<AgentConversationDetail>("AgentRollbackAction", serverId, actionId),
+  agentAudit: (serverId: string, limit = 100) =>
+    call<AgentAuditEvent[]>("AgentAudit", serverId, limit),
+  agentExportAudit: (serverId: string) => call<string>("AgentExportAudit", serverId),
 };
+
 
 export function errorMessage(e: unknown): string {
   if (e instanceof Error) {

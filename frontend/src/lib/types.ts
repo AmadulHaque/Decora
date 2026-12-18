@@ -1933,3 +1933,172 @@ export interface BackupArchiveTestResult {
   message: string;
   entries?: string[];
 }
+
+/* ---------------- Agent Connect ---------------- */
+
+export interface AgentModuleInfo {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface AgentPermission {
+  read: boolean;
+  write: boolean;
+  deploy: boolean;
+  delete: boolean;
+}
+
+export type AgentPermissions = Record<string, AgentPermission>;
+
+export interface AgentModelOption {
+  id: string;
+  label: string;
+  inputPerMillion?: number;
+  outputPerMillion?: number;
+}
+
+export interface AgentProviderStatus {
+  id: string;
+  label: string;
+  kind: string;
+  description: string;
+  configured: boolean;
+  keyStored: boolean;
+  custom: boolean;
+  requiresKey: boolean;
+  baseUrl: string;
+  defaultBaseUrl: string;
+  defaultModels: AgentModelOption[];
+}
+
+export interface AgentModelsResult {
+  provider: string;
+  models: AgentModelOption[];
+  warning?: string;
+}
+
+export interface AgentServerSettings {
+  serverId: string;
+  provider: string;
+  model: string;
+  effort: "low" | "medium" | "high" | string;
+  tokenCap: number;
+  costCapUsd: number;
+  permissions: AgentPermissions;
+  databaseAllowlist: string[];
+  updatedAt?: string;
+}
+
+export interface AgentServerSettingsInput {
+  provider: string;
+  model: string;
+  effort: string;
+  tokenCap: number;
+  costCapUsd: number;
+  permissions: AgentPermissions;
+  databaseAllowlist: string[];
+}
+
+export interface AgentDatabaseChoice {
+  id: string;
+  name: string;
+  engine: string;
+  databaseName: string;
+  serverId?: string;
+}
+
+export interface AgentUsageSummary {
+  monthTokens: number;
+  monthCostUsd: number;
+  tokenCap: number;
+  costCapUsd: number;
+  exhausted: boolean;
+}
+
+export interface AgentConversationSummary {
+  id: string;
+  serverId: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+  pendingCount: number;
+}
+
+export interface AgentChatMessage {
+  id: string;
+  conversationId: string;
+  role: "user" | "assistant" | string;
+  content: string;
+  tokensIn: number;
+  tokensOut: number;
+  costUsd: number;
+  model: string;
+  createdAt: string;
+}
+
+export interface AgentActionView {
+  id: string;
+  conversationId?: string;
+  serverId: string;
+  tool: string;
+  module: string;
+  access: string;
+  title: string;
+  reason: string;
+  arguments: string;
+  preview: string;
+  diff?: string;
+  risk: string;
+  destructive: boolean;
+  beforeState?: string;
+  afterState?: string;
+  result?: string;
+  healthStatus?: string;
+  status: "pending" | "denied" | "executing" | "succeeded" | "failed" | "rolled_back" | string;
+  error?: string;
+  rollbackSupported: boolean;
+  createdAt: string;
+  decidedAt?: string;
+  completedAt?: string;
+  rolledBackAt?: string;
+}
+
+export interface AgentConversationDetail {
+  conversation: AgentConversationSummary;
+  messages: AgentChatMessage[];
+  actions: AgentActionView[];
+}
+
+export interface AgentAuditEvent {
+  id: string;
+  serverId: string;
+  conversationId?: string;
+  actionId?: string;
+  kind: string;
+  module?: string;
+  tool?: string;
+  summary: string;
+  reason?: string;
+  decision?: string;
+  risk?: string;
+  beforeData?: string;
+  afterData?: string;
+  result?: string;
+  error?: string;
+  health?: string;
+  createdAt: string;
+}
+
+export interface AgentState {
+  serverId: string;
+  providers: AgentProviderStatus[];
+  settings: AgentServerSettings;
+  modules: AgentModuleInfo[];
+  databases: AgentDatabaseChoice[];
+  conversations: AgentConversationSummary[];
+  active?: AgentConversationDetail;
+  usage: AgentUsageSummary;
+  pendingActions: number;
+}

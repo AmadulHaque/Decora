@@ -501,6 +501,12 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M9 12l2 2 4-4" />
     </>
   ),
+  agent: (
+    <>
+      <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" />
+      <path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" />
+    </>
+  ),
   docker: (
     <>
       <path d="M3 12h13v3a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5z" />
