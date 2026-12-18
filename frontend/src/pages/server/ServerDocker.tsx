@@ -415,6 +415,7 @@ export default function ServerDocker(props: { serverId: string; reloadKey?: numb
         action: "apps-logs",
         app: app.id,
       });
+      setAppDetail(null);
       setViewer({ title: `Logs · ${app.name}`, text: result.output || "No log output yet." });
     } catch (e) {
       toast(errorMessage(e), { tone: "error" });
