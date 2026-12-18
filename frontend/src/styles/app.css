@@ -14692,7 +14692,7 @@ body {
 }
 
 .dep-stage-card {
-  min-height: 340px;
+  min-height: 240px;
   padding: 16px 18px;
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -15285,9 +15285,11 @@ body {
 .dep-tile-remove {
   display: grid;
   place-items: center;
-  width: 24px;
+  width: 22px;
+  height: 22px;
+  align-self: center;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 999px;
   background: var(--surface);
   color: var(--text-faint);
   cursor: pointer;

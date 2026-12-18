@@ -3806,6 +3806,9 @@ async function captureDeploy(page, theme) {
   // New deployment: GitHub full stage walk.
   await page.locator(".dep-header .dep-primary-btn").click();
   await page.waitForSelector(".dep-source-grid");
+  if ((await page.locator(".dep-progress-step").count()) !== 8) {
+    throw new Error("Deploy walk did not render all 8 stages");
+  }
   await page.getByRole("button", { name: /GitHub repository/ }).click();
   await page.getByLabel("GitHub repository").fill("AmadulHaque/decora-shop");
   await page.getByRole("button", { name: "Read repository" }).click();
@@ -3965,6 +3968,7 @@ async function captureDeploy(page, theme) {
   await page.waitForSelector(".dep-drop-zone");
   await page.locator(".dep-drop-zone").click();
   await page.waitForSelector(".dep-zip-card");
+  await clearDeployToasts();
   await page.waitForTimeout(250);
   await shot(page, `deploy-stage1-zip-${theme}`);
   await page.locator(".dep-flow-head-left .dep-icon-btn").click();
