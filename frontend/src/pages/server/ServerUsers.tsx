@@ -10,7 +10,7 @@ import type {
   UpdateUserInput,
   UsersStatus,
 } from "../../lib/types";
-import { Icon, Modal, Spinner } from "../../components/ui";
+import { EmptyState, Icon, Modal, Spinner } from "../../components/ui";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import { useCachedQuery } from "../../lib/cache";
 
@@ -58,7 +58,6 @@ function useUserSubmit(onSaved: () => Promise<void>) {
 
 export default function ServerUsers(props: { serverId: string; reloadKey?: number }) {
   const [tab, setTab] = useState<Tab>("users");
-  const [busy, setBusy] = useState("");
   const [filter, setFilter] = useState("");
   const [showSystem, setShowSystem] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -66,6 +65,7 @@ export default function ServerUsers(props: { serverId: string; reloadKey?: numbe
   const [passwordUser, setPasswordUser] = useState<SystemUser | null>(null);
   const [deleteUser, setDeleteUser] = useState<SystemUser | null>(null);
   const [manageUser, setManageUser] = useState<SystemUser | null>(null);
+  const [confirmLock, setConfirmLock] = useState<SystemUser | null>(null);
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
   const [deleteGroup, setDeleteGroup] = useState<SystemGroup | null>(null);
   const [sudoOpen, setSudoOpen] = useState(false);
@@ -107,24 +107,30 @@ export default function ServerUsers(props: { serverId: string; reloadKey?: numbe
       !needle || [session.user, session.tty, session.host, session.login].join(" ").toLowerCase().includes(needle),
   );
 
-  async function toggleLock(user: SystemUser) {
-    setBusy(`lock:${user.name}`);
-    try {
-      const result = await api.setUserLocked(props.serverId, user.name, !user.locked);
-      toast(result.message || "Done");
-      await load();
-    } catch (e) {
-      toast(errorMessage(e), { tone: "error" });
-    } finally {
-      setBusy("");
-    }
-  }
-
   if (loading && !status) {
     return (
       <div className="svc-page">
         <div className="ws-loading">
           <Spinner size={18} /> Reading users and groups…
+        </div>
+      </div>
+    );
+  }
+
+  if (error && !status) {
+    return (
+      <div className="svc-page">
+        <div className="svc-card svc-empty-large">
+          <EmptyState
+            title="Could not read users"
+            hint={error}
+            mark={<Icon name="users" size={22} />}
+            action={
+              <button type="button" className="btn secondary" onClick={() => void load()}>
+                Try again
+              </button>
+            }
+          />
         </div>
       </div>
     );
@@ -140,9 +146,11 @@ export default function ServerUsers(props: { serverId: string; reloadKey?: numbe
           </button>
           <button type="button" className={tab === "groups" ? "active" : ""} onClick={() => setTab("groups")}>
             <Icon name="users" size={14} /> Groups
+            <span className="svc-tab-count">{visibleGroups.length}</span>
           </button>
           <button type="button" className={tab === "sessions" ? "active" : ""} onClick={() => setTab("sessions")}>
             <Icon name="terminal" size={14} /> Sessions
+            <span className="svc-tab-count">{visibleSessions.length}</span>
           </button>
         </div>
         <div className="ws-grow" />
@@ -217,6 +225,11 @@ export default function ServerUsers(props: { serverId: string; reloadKey?: numbe
                               <Icon name="shield" size={10} /> admin
                             </span>
                           )}
+                          {user.locked && !user.root && (
+                            <span className="user-badge locked">
+                              <Icon name="lock" size={10} /> locked
+                            </span>
+                          )}
                         </div>
                         <div className="user-sub">{user.gecos || user.name}</div>
                       </div>
@@ -261,7 +274,6 @@ export default function ServerUsers(props: { serverId: string; reloadKey?: numbe
                         type="button"
                         className="icon-button small"
                         title="More actions"
-                        disabled={busy === `lock:${user.name}`}
                         onClick={() => setManageUser(user)}
                       >
                         <Icon name="more" size={14} />
@@ -433,7 +445,7 @@ export default function ServerUsers(props: { serverId: string; reloadKey?: numbe
                 onClick={() => {
                   const user = manageUser;
                   setManageUser(null);
-                  void toggleLock(user);
+                  setConfirmLock(user);
                 }}
               >
                 <Icon name={manageUser.locked ? "key" : "lock"} size={14} />{" "}
@@ -460,10 +472,43 @@ export default function ServerUsers(props: { serverId: string; reloadKey?: numbe
       {createGroupOpen && (
         <CreateGroupDialog serverId={props.serverId} onClose={() => setCreateGroupOpen(false)} onSaved={load} />
       )}
+      {confirmLock && (
+        <ConfirmDialog
+          title={`${confirmLock.locked ? "Unlock" : "Lock"} ${confirmLock.name}'s account?`}
+          message={
+            <p>
+              {confirmLock.locked ? (
+                <>
+                  Unlock <strong>{confirmLock.name}</strong>? They can sign in with their password
+                  again.
+                </>
+              ) : (
+                <>
+                  Lock <strong>{confirmLock.name}</strong>? They cannot sign in with their password
+                  until unlocked.
+                </>
+              )}
+            </p>
+          }
+          confirmLabel={confirmLock.locked ? "Unlock account" : "Lock account"}
+          danger={!confirmLock.locked}
+          onConfirm={async () => {
+            const result = await api.setUserLocked(
+              props.serverId,
+              confirmLock.name,
+              !confirmLock.locked,
+            );
+            toast(result.message || "Done");
+            await load();
+          }}
+          onClose={() => setConfirmLock(null)}
+        />
+      )}
+
       {deleteGroup && (
         <ConfirmDialog
           title={`Delete group ${deleteGroup.name}`}
-          message={<p>This removes the group. Users keep their accounts and primary groups.</p>}
+          message={<p>This permanently removes the group. Users keep their accounts and primary groups.</p>}
           confirmLabel="Delete group"
           danger
           onConfirm={async () => {
@@ -902,7 +947,10 @@ function DeleteUserDialog(props: {
         </>
       }
     >
-      <p>This permanently removes the account. It cannot be undone.</p>
+      <p>
+        Delete <strong>{props.user.name}</strong>&apos;s account? This permanently removes the
+        account. It cannot be undone.
+      </p>
       <label className="svc-check">
         <input type="checkbox" checked={removeHome} onChange={(event) => setRemoveHome(event.target.checked)} /> Also delete
         the home directory ({props.user.home})
