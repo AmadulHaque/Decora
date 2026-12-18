@@ -21,6 +21,7 @@ const DOCKER_SHOTS = process.env.DOCKER_SHOTS === "1";
 const RUNTIMES_SHOTS = process.env.RUNTIMES_SHOTS === "1";
 const CRON_SHOTS = process.env.CRON_SHOTS === "1";
 const PROCESSES_SHOTS = process.env.PROCESSES_SHOTS === "1";
+const USERS_SHOTS = process.env.USERS_SHOTS === "1";
 const DOMAINS_SHOTS = process.env.DOMAINS_SHOTS === "1";
 const BACKUPS_SHOTS = process.env.BACKUPS_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
@@ -3139,6 +3140,7 @@ function mockBackend({ theme, brandName, edition }) {
     },
 
     UsersStatus: async () => {
+      if (window.__usersFail) throw new Error("Could not read users");
       const groupSpec = [
         ["root", 0, ["root"]],
         ["adm", 4, ["deploy"]],
@@ -3151,6 +3153,7 @@ function mockBackend({ theme, brandName, edition }) {
         ["video", 44, []],
         ["www-data", 33, ["www-data", "deploy"]],
         ["deploy", 1000, ["deploy"]],
+        ["ops", 1001, ["ops"]],
         ["_ssh", 103, []],
         ["admin", 1025, ["deploy"]],
         ["backup", 34, []],
@@ -3191,6 +3194,8 @@ function mockBackend({ theme, brandName, edition }) {
         users: [
           { name: "root", uid: 0, gid: 0, gecos: "root", home: "/root", shell: "/bin/bash", groups: ["root"], primaryGroup: "root", admin: false, system: false, root: true, current: true, locked: true, lastLogin: "Dec 12, 2026 at 8:01 PM", expires: "" },
           { name: "deploy", uid: 1000, gid: 1000, gecos: "deploy", home: "/home/deploy", shell: "/bin/bash", groups: ["deploy", "sudo", "www-data"], primaryGroup: "deploy", admin: true, system: false, root: false, current: false, locked: false, lastLogin: "Dec 12, 2026 at 6:01 PM", expires: "" },
+          { name: "ops", uid: 1001, gid: 1001, gecos: "Ops Bot", home: "/home/ops", shell: "/bin/bash", groups: ["ops", "sudo"], primaryGroup: "ops", admin: true, system: false, root: false, current: false, locked: true, lastLogin: "Never", expires: "" },
+          { name: "www-data", uid: 33, gid: 33, gecos: "www-data", home: "/var/www", shell: "/usr/sbin/nologin", groups: ["www-data"], primaryGroup: "www-data", admin: false, system: true, root: false, current: false, locked: true, lastLogin: "Never", expires: "" },
         ],
         groups: groupSpec.map(([name, gid, members]) => ({
           name,
@@ -3206,13 +3211,35 @@ function mockBackend({ theme, brandName, edition }) {
       { user: "root", tty: "pts/0", login: "2026-12-12 20:01", idle: "00:00", host: "103.42.5.212", pid: 886 },
       { user: "deploy", tty: "pts/1", login: "2026-12-12 18:01", idle: "00:29", host: "10.0.0.5", pid: 1204 },
     ],
-    CreateUser: async (serverId, input) => ({ output: "", message: `User ${input.name} created`, exitCode: 0 }),
-    UpdateUser: async (serverId, input) => ({ output: "", message: `User ${input.name} updated`, exitCode: 0 }),
-    DeleteUser: async (serverId, name) => ({ output: "", message: `User ${name} deleted`, exitCode: 0 }),
-    SetUserPassword: async (serverId, name) => ({ output: "", message: `Password updated for ${name}`, exitCode: 0 }),
-    SetUserLocked: async (serverId, name, locked) => ({ output: "", message: `User ${name} ${locked ? "locked" : "unlocked"}`, exitCode: 0 }),
-    CreateGroup: async (serverId, input) => ({ output: "", message: `Group ${input.name} created`, exitCode: 0 }),
-    DeleteGroup: async (serverId, name) => ({ output: "", message: `Group ${name} deleted`, exitCode: 0 }),
+    CreateUser: async (serverId, input) => {
+      const { password, ...safe } = input;
+      window.__lastUserAction = { action: "create", ...safe, hasPassword: Boolean(password) };
+      return { output: "", message: `User ${input.name} created`, exitCode: 0 };
+    },
+    UpdateUser: async (serverId, input) => {
+      window.__lastUserAction = { action: "update", ...input };
+      return { output: "", message: `User ${input.name} updated`, exitCode: 0 };
+    },
+    DeleteUser: async (serverId, name, removeHome) => {
+      window.__lastUserAction = { action: "delete", name, removeHome: Boolean(removeHome) };
+      return { output: "", message: `User ${name} deleted`, exitCode: 0 };
+    },
+    SetUserPassword: async (serverId, name, password) => {
+      window.__lastUserAction = { action: "password", name, hasPassword: String(password).length > 0 };
+      return { output: "", message: `Password updated for ${name}`, exitCode: 0 };
+    },
+    SetUserLocked: async (serverId, name, locked) => {
+      window.__lastUserAction = { action: "lock", name, locked };
+      return { output: "", message: `User ${name} ${locked ? "locked" : "unlocked"}`, exitCode: 0 };
+    },
+    CreateGroup: async (serverId, input) => {
+      window.__lastUserAction = { action: "create-group", ...input };
+      return { output: "", message: `Group ${input.name} created`, exitCode: 0 };
+    },
+    DeleteGroup: async (serverId, name) => {
+      window.__lastUserAction = { action: "delete-group", name };
+      return { output: "", message: `Group ${name} deleted`, exitCode: 0 };
+    },
 
     // Settings modal helpers used in later phases.
     FinanceStatus: async () => ({ ...financeStatus }),
@@ -4138,6 +4165,241 @@ async function captureDeploy(page, theme) {
       localStorage.removeItem("__deployEmpty");
     } catch {}
   });
+}
+
+async function captureUsers(page, theme) {
+  const clearToasts = async () => {
+    try {
+      await page.evaluate(() => {
+        document.querySelectorAll(".toast-close").forEach((button) => button.click());
+      });
+    } catch {}
+    await page.waitForTimeout(150);
+  };
+  const expectAction = async (label, expected) => {
+    const action = await page.evaluate(() => window.__lastUserAction || null);
+    for (const [key, value] of Object.entries(expected)) {
+      if (!action || action[key] !== value) {
+        throw new Error(`${label}: expected ${key}=${value}, got ${JSON.stringify(action)}`);
+      }
+    }
+  };
+  const clickSidebar = async (name) => {
+    await page.locator(".service-sidebar").getByRole("button", { name, exact: true }).click();
+    await page.waitForTimeout(300);
+  };
+  const openFromHub = async () => {
+    await page
+      .locator(".service-row")
+      .filter({ hasText: "root@168.144.65.12" })
+      .getByRole("button", { name: "Connect" })
+      .click();
+    await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
+    await clickSidebar("Users");
+    await page.waitForSelector(".svc-page", { timeout: 5000 });
+    await page.waitForTimeout(350);
+  };
+  const userRow = (name) =>
+    page.locator(".users-table tbody tr").filter({ has: page.locator(".user-name", { hasText: new RegExp(`^${name}$`) }) });
+
+  await openFromHub();
+  await page.waitForSelector(".users-table tbody tr");
+  if ((await page.locator(".users-table tbody tr").count()) !== 3) {
+    throw new Error("Users table did not show the 3 non-system accounts");
+  }
+  if (!(await page.locator(".user-badge.locked").count())) {
+    throw new Error("Locked user badge missing for the locked account");
+  }
+  if (!(await page.locator(".user-badge.admin").count())) {
+    throw new Error("Admin user badge missing");
+  }
+  await shot(page, `users-list-${theme}`);
+
+  const filter = page.locator(".user-filter input");
+  await filter.fill("deploy");
+  await page.waitForTimeout(180);
+  if ((await page.locator(".users-table tbody tr").count()) !== 1) {
+    throw new Error("Users filter did not narrow to deploy");
+  }
+  await shot(page, `users-filter-${theme}`);
+  await filter.fill("zzz-nothing");
+  await page.waitForTimeout(180);
+  if (!(await page.locator(".users-table .table-empty").innerText()).includes("No matching users")) {
+    throw new Error("Users no-match state missing");
+  }
+  await shot(page, `users-no-match-${theme}`);
+  await filter.fill("");
+  await page.getByLabel("Show system accounts").check();
+  await page.waitForTimeout(180);
+  if ((await page.locator(".users-table tbody tr").count()) !== 4) {
+    throw new Error("Show system accounts did not reveal www-data");
+  }
+  await shot(page, `users-system-${theme}`);
+  await page.getByLabel("Show system accounts").uncheck();
+  await page.waitForTimeout(150);
+
+  // sudo rules viewer.
+  await page.getByRole("button", { name: "sudo rules", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.waitForSelector('[role="dialog"] .ws-log');
+  await page.waitForTimeout(180);
+  const sudoText = await page.locator('[role="dialog"]').innerText();
+  if (!sudoText.includes("Defaults") || !sudoText.includes("%sudo")) {
+    throw new Error(`Sudo rules viewer missing content: ${sudoText}`);
+  }
+  await shot(page, `users-sudo-rules-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  // Create user.
+  await page.getByRole("button", { name: "Create user", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  const createDialog = page.locator('[role="dialog"]');
+  await createDialog.getByLabel("User name").fill("qa");
+  await createDialog.getByLabel("Full name (optional)").fill("QA Bot");
+  await createDialog.getByRole("button", { name: "Generate", exact: true }).click();
+  const generated = await createDialog.locator(".user-password-row input").inputValue();
+  if (generated.length < 8) throw new Error("Generate did not fill a password");
+  await createDialog.getByRole("button", { name: "www-data", exact: true }).click();
+  await page.waitForTimeout(200);
+  await shot(page, `users-create-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Create user", exact: true }).click();
+  await page.waitForTimeout(350);
+  await expectAction("Create user", { action: "create", name: "qa", fullName: "QA Bot", hasPassword: true, systemAccount: false });
+  const createdAction = await page.evaluate(() => window.__lastUserAction || null);
+  if (!createdAction || !createdAction.groups.includes("www-data")) {
+    throw new Error(`Create user groups missing www-data: ${JSON.stringify(createdAction)}`);
+  }
+  await clearToasts();
+
+  // Edit user.
+  await userRow("deploy").locator('button[title="Edit user"]').click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.waitForTimeout(200);
+  await shot(page, `users-edit-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Save changes", exact: true }).click();
+  await page.waitForTimeout(350);
+  await expectAction("Update user", { action: "update", name: "deploy" });
+  await clearToasts();
+
+  // Change password.
+  await userRow("deploy").locator('button[title="Change password"]').click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.locator('[role="dialog"]').getByRole("button", { name: "Generate", exact: true }).click();
+  await page.waitForTimeout(180);
+  await shot(page, `users-password-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Update password", exact: true }).click();
+  await page.waitForTimeout(350);
+  await expectAction("Set password", { action: "password", name: "deploy", hasPassword: true });
+  await clearToasts();
+
+  // Manage: lock confirmation + delete dialog.
+  await userRow("deploy").locator('button[title="More actions"]').click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.waitForTimeout(180);
+  await shot(page, `users-manage-${theme}`);
+  await page.locator('[role="dialog"]').getByRole("button", { name: /Lock account/ }).click();
+  await page.waitForSelector('[role="dialog"]');
+  const lockText = await page.locator('[role="dialog"]').innerText();
+  for (const required of ["Lock deploy's account?", "cannot sign in with their password", "until unlocked"]) {
+    if (!lockText.includes(required)) {
+      throw new Error(`Lock confirm missing "${required}": ${lockText}`);
+    }
+  }
+  await shot(page, `users-lock-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Lock account", exact: true }).click();
+  await page.waitForTimeout(350);
+  await expectAction("Lock user", { action: "lock", name: "deploy", locked: true });
+  await clearToasts();
+
+  await userRow("deploy").locator('button[title="More actions"]').click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.locator('[role="dialog"]').getByRole("button", { name: /Delete user/ }).click();
+  await page.waitForSelector('[role="dialog"]');
+  const deleteText = await page.locator('[role="dialog"]').innerText();
+  for (const required of ["Delete deploy", "permanently removes the account", "cannot be undone", "/home/deploy"]) {
+    if (!deleteText.includes(required)) {
+      throw new Error(`Delete user dialog missing "${required}": ${deleteText}`);
+    }
+  }
+  await shot(page, `users-delete-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  // Groups tab.
+  await page.locator(".svc-subbar .segmented").getByRole("button", { name: /Groups/ }).click();
+  await page.waitForSelector(".groups-table tbody tr");
+  if ((await page.locator(".groups-table tbody tr").count()) !== 7) {
+    throw new Error("Groups tab did not show the 7 non-system groups");
+  }
+  await shot(page, `users-groups-${theme}`);
+  await page.getByLabel("Show system accounts").check();
+  await page.waitForTimeout(180);
+  if ((await page.locator(".groups-table tbody tr").count()) !== 45) {
+    throw new Error("Show system accounts did not reveal all 45 groups");
+  }
+  await filter.fill("sudo");
+  await page.waitForTimeout(180);
+  if ((await page.locator(".groups-table tbody tr").count()) !== 1) {
+    throw new Error("Groups filter did not narrow to sudo");
+  }
+  await filter.fill("");
+  await page.getByLabel("Show system accounts").uncheck();
+  await page.waitForTimeout(150);
+
+  await page.getByRole("button", { name: "Create group", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.locator('[role="dialog"]').getByLabel("Group name").fill("qa-team");
+  await page.locator('[role="dialog"]').getByLabel("Group ID (optional)").fill("1500");
+  await page.waitForTimeout(180);
+  await shot(page, `users-create-group-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Create group", exact: true }).click();
+  await page.waitForTimeout(350);
+  await expectAction("Create group", { action: "create-group", name: "qa-team", gid: 1500 });
+  await clearToasts();
+
+  await page.locator(".groups-table tbody tr").filter({ hasText: "admin" }).first().locator('button[title="Delete admin"]').click();
+  await page.waitForSelector('[role="dialog"]');
+  const groupDeleteText = await page.locator('[role="dialog"]').innerText();
+  if (!groupDeleteText.includes("Delete group admin") || !groupDeleteText.includes("permanently removes the group")) {
+    throw new Error(`Delete group confirm missing details: ${groupDeleteText}`);
+  }
+  await shot(page, `users-delete-group-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  // Sessions tab.
+  await page.locator(".svc-subbar .segmented").getByRole("button", { name: /Sessions/ }).click();
+  await page.waitForSelector(".sessions-table tbody tr");
+  if ((await page.locator(".sessions-table tbody tr").count()) !== 2) {
+    throw new Error("Sessions tab did not show 2 active sessions");
+  }
+  await shot(page, `users-sessions-${theme}`);
+  await filter.fill("deploy");
+  await page.waitForTimeout(180);
+  if ((await page.locator(".sessions-table tbody tr").count()) !== 1) {
+    throw new Error("Sessions filter did not narrow to deploy");
+  }
+  await filter.fill("");
+
+  // Initial error state + Try again recovery.
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForSelector(".topbar", { timeout: 8000 });
+  await page.evaluate(() => {
+    window.__usersFail = true;
+  });
+  await openFromHub();
+  await page.getByRole("button", { name: "Try again", exact: true }).waitFor({ state: "visible", timeout: 5000 });
+  if (!(await page.locator(".svc-page").innerText()).includes("Could not read users")) {
+    throw new Error("Users error state missing backend message");
+  }
+  await shot(page, `users-error-${theme}`);
+  await page.evaluate(() => {
+    window.__usersFail = false;
+  });
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await page.waitForSelector(".users-table tbody tr", { timeout: 4000 });
+  await page.waitForTimeout(200);
 }
 
 async function captureProcesses(page, theme) {
@@ -5430,6 +5692,15 @@ async function run(theme) {
 
   if (PROCESSES_SHOTS) {
     await captureProcesses(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
+  }
+
+  if (USERS_SHOTS) {
+    await captureUsers(page, theme);
     if (errors.length) {
       console.log(`[${theme}] console errors:`, errors.slice(0, 8));
     }
