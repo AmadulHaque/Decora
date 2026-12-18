@@ -18,6 +18,7 @@ const EDITION = process.env.EDITION === "public" ? "public" : "personal";
 const RENAME_SHOTS = process.env.RENAME_SHOTS === "1";
 const DEPLOY_SHOTS = process.env.DEPLOY_SHOTS === "1";
 const DOCKER_SHOTS = process.env.DOCKER_SHOTS === "1";
+const RUNTIMES_SHOTS = process.env.RUNTIMES_SHOTS === "1";
 const DOMAINS_SHOTS = process.env.DOMAINS_SHOTS === "1";
 const BACKUPS_SHOTS = process.env.BACKUPS_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
@@ -2935,16 +2936,26 @@ function mockBackend({ theme, brandName, edition }) {
     GrantDatabaseUser: async (serverId, input) => ({ output: "", message: `Granted on ${input.database}`, exitCode: 0 }),
     CreateDatabaseAndUser: async (serverId, input) => ({ output: "", message: `Created ${input.database} and ${input.user}`, exitCode: 0 }),
 
-    RuntimesStatus: async () => ({
-      arch: "x86_64",
-      users: ["root", "deploy"],
-      runtimes: [
-        { runtime: "node", label: "Node.js", installed: false, versions: [], note: "Official Node.js builds for the server architecture, checked against the published SHA-256 checksums. The first version you install becomes the default." },
+    RuntimesStatus: async () => {
+      if (window.__runtimesFail) throw new Error("Could not read runtime versions");
+      const runtimes = [
+        { runtime: "node", label: "Node.js", installed: true, versions: [
+          { version: "24.12.0", source: "managed", path: "/usr/local/lib/nodejs/node-v24.12.0-linux-x64/bin/node", default: false },
+          { version: "22.21.0", source: "managed", path: "/usr/local/lib/nodejs/node-v22.21.0-linux-x64/bin/node", default: true },
+          { version: "20.18.0", source: "nvm", path: "/root/.nvm/versions/node/v20.18.0/bin/node", default: false },
+        ], note: "Official Node.js builds for the server architecture, checked against the published SHA-256 checksums. The first version you install becomes the default." },
         { runtime: "bun", label: "Bun", installed: true, versions: [{ version: "1.1.30", source: "system", path: "/usr/local/bin/bun", default: true }], note: "Installed for the selected user with Bun's official installer." },
         { runtime: "go", label: "Go", installed: true, versions: [{ version: "1.24.0", source: "system", path: "/usr/local/go/bin/go", default: true }], note: "Installed with the system package manager." },
         { runtime: "php", label: "PHP", installed: true, versions: [{ version: "8.3.6", source: "system", path: "/usr/bin/php", default: true }], note: "Installed with the system package manager." },
-      ],
-    }),
+      ];
+      return {
+        arch: "x86_64",
+        users: ["root", "deploy"],
+        runtimes: window.__runtimesEmpty
+          ? runtimes.map((entry) => ({ ...entry, installed: false, versions: [] }))
+          : runtimes,
+      };
+    },
     AvailableRuntimeVersions: async (runtime) =>
       runtime === "node"
         ? [
@@ -2954,10 +2965,22 @@ function mockBackend({ theme, brandName, edition }) {
             { version: "27.2.0", label: "27.2.0 (Current)", lts: false },
           ]
         : [],
-    InstallRuntimeVersion: async (serverId, input) => ({ output: "", message: `${input.runtime} installed`, exitCode: 0 }),
-    SetRuntimeDefault: async (serverId, runtime, version) => ({ output: "", message: `Default set to ${version}`, exitCode: 0 }),
-    UninstallRuntimeVersion: async (serverId, runtime, version) => ({ output: "", message: `${runtime} ${version} removed`, exitCode: 0 }),
-    InstallNvm: async (serverId, user) => ({ output: "", message: `nvm installed for ${user}`, exitCode: 0 }),
+    InstallRuntimeVersion: async (serverId, input) => {
+      window.__lastRuntimeAction = { action: "install", runtime: input.runtime, version: input.version, user: input.user };
+      return { output: "", message: `${input.runtime} installed`, exitCode: 0 };
+    },
+    SetRuntimeDefault: async (serverId, runtime, version) => {
+      window.__lastRuntimeAction = { action: "default", runtime, version };
+      return { output: "", message: `Default set to ${version}`, exitCode: 0 };
+    },
+    UninstallRuntimeVersion: async (serverId, runtime, version) => {
+      window.__lastRuntimeAction = { action: "uninstall", runtime, version };
+      return { output: "", message: `${runtime} ${version} removed`, exitCode: 0 };
+    },
+    InstallNvm: async (serverId, user) => {
+      window.__lastRuntimeAction = { action: "nvm", user };
+      return { output: "", message: `nvm installed for ${user}`, exitCode: 0 };
+    },
 
     CronStatus: async (serverId, user) => ({
       active: true,
@@ -4028,6 +4051,145 @@ async function captureDeploy(page, theme) {
   });
 }
 
+async function captureRuntimes(page, theme) {
+  const clearToasts = async () => {
+    try {
+      await page.evaluate(() => {
+        document.querySelectorAll(".toast-close").forEach((button) => button.click());
+      });
+    } catch {}
+    await page.waitForTimeout(150);
+  };
+  const expectAction = async (label, expected) => {
+    const action = await page.evaluate(() => window.__lastRuntimeAction || null);
+    for (const [key, value] of Object.entries(expected)) {
+      if (!action || action[key] !== value) {
+        throw new Error(`${label}: expected ${key}=${value}, got ${JSON.stringify(action)}`);
+      }
+    }
+  };
+  const openFromHub = async () => {
+    await page
+      .locator(".service-row")
+      .filter({ hasText: "root@168.144.65.12" })
+      .getByRole("button", { name: "Connect" })
+      .click();
+    await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
+    await page.locator(".service-sidebar").getByRole("button", { name: "Runtimes", exact: true }).click();
+    await page.waitForSelector(".svc-page", { timeout: 5000 });
+    await page.waitForTimeout(300);
+  };
+  const remount = async () => {
+    await page.locator(".service-sidebar").getByRole("button", { name: "Overview", exact: true }).click();
+    await page.waitForTimeout(200);
+    await page.locator(".service-sidebar").getByRole("button", { name: "Runtimes", exact: true }).click();
+    await page.waitForSelector(".svc-page", { timeout: 5000 });
+    await page.waitForTimeout(300);
+  };
+
+  await openFromHub();
+  await page.waitForSelector(".svc-row");
+  if ((await page.locator(".svc-subbar .segmented button").count()) !== 4) {
+    throw new Error("Runtimes did not render all 4 runtime tabs");
+  }
+  if ((await page.locator(".svc-row").count()) !== 3) {
+    throw new Error("Runtimes Node.js tab did not render 3 installed versions");
+  }
+  await shot(page, `runtimes-node-${theme}`);
+
+  const row24 = () => page.locator(".svc-row").filter({ hasText: "24.12.0" });
+  await row24().getByRole("button", { name: "Set default", exact: true }).click();
+  await page.waitForTimeout(300);
+  await expectAction("Runtime set default", { action: "default", runtime: "node", version: "24.12.0" });
+  await clearToasts();
+  await row24().locator('button[title="Uninstall 24.12.0"]').click();
+  await page.waitForSelector('[role="dialog"]');
+  const uninstallText = await page.locator('[role="dialog"]').innerText();
+  if (
+    !uninstallText.includes("Uninstall Node.js 24.12.0") ||
+    !uninstallText.includes("Other versions are not touched.")
+  ) {
+    throw new Error(`Runtimes uninstall confirm missing details: ${uninstallText}`);
+  }
+  await shot(page, `runtimes-uninstall-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  await page.locator(".svc-page .svc-install select").first().selectOption("26.15.0");
+  await page.getByRole("button", { name: "Install", exact: true }).click();
+  await page.waitForTimeout(300);
+  await expectAction("Node install", { action: "install", runtime: "node", version: "26.15.0", user: "root" });
+  await clearToasts();
+
+  await page.locator(".svc-inline-field select").selectOption("deploy");
+  await page.getByRole("button", { name: "Install nvm", exact: true }).click();
+  await page.waitForTimeout(300);
+  await expectAction("Install nvm", { action: "nvm", user: "deploy" });
+  await clearToasts();
+
+  await page.locator(".svc-subbar .segmented").getByRole("button", { name: /Bun/ }).click();
+  await page.waitForTimeout(180);
+  if (!(await page.locator(".svc-page").innerText()).includes("1.1.30")) {
+    throw new Error("Runtimes Bun tab missing installed version");
+  }
+  await shot(page, `runtimes-bun-${theme}`);
+  await page.locator(".svc-page .svc-install select").selectOption("deploy");
+  await page.getByRole("button", { name: "Install Bun", exact: true }).click();
+  await page.waitForTimeout(300);
+  await expectAction("Bun install", { action: "install", runtime: "bun", user: "deploy" });
+  await clearToasts();
+
+  await page.locator(".svc-subbar .segmented").getByRole("button", { name: /Go/ }).click();
+  await page.waitForTimeout(180);
+  if (!(await page.locator(".svc-page").innerText()).includes("1.24.0")) {
+    throw new Error("Runtimes Go tab missing installed version");
+  }
+  await shot(page, `runtimes-go-${theme}`);
+  await page.getByRole("button", { name: "Install Go", exact: true }).click();
+  await page.waitForTimeout(300);
+  await expectAction("Go install", { action: "install", runtime: "go" });
+  await clearToasts();
+
+  await page.locator(".svc-subbar .segmented").getByRole("button", { name: /PHP/ }).click();
+  await page.waitForTimeout(180);
+  if (!(await page.locator(".svc-page").innerText()).includes("8.3.6")) {
+    throw new Error("Runtimes PHP tab missing installed version");
+  }
+  await shot(page, `runtimes-php-${theme}`);
+  await page.getByRole("button", { name: "Install PHP", exact: true }).click();
+  await page.waitForTimeout(300);
+  await expectAction("PHP install", { action: "install", runtime: "php" });
+  await clearToasts();
+
+  // Empty state for every runtime (no installed versions).
+  await page.evaluate(() => {
+    window.__runtimesEmpty = true;
+  });
+  await remount();
+  await page.getByText("No Node.js version installed yet", { exact: true }).waitFor({ timeout: 4000 });
+  await shot(page, `runtimes-empty-${theme}`);
+
+  // Initial-load error state + Try again recovery.
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForSelector(".topbar", { timeout: 8000 });
+  await page.evaluate(() => {
+    window.__runtimesFail = true;
+    window.__runtimesEmpty = false;
+  });
+  await openFromHub();
+  await page.getByRole("button", { name: "Try again", exact: true }).waitFor({ state: "visible", timeout: 5000 });
+  if (!(await page.locator(".svc-page").innerText()).includes("Could not read runtime versions")) {
+    throw new Error("Runtimes error state missing backend message");
+  }
+  await shot(page, `runtimes-error-${theme}`);
+  await page.evaluate(() => {
+    window.__runtimesFail = false;
+  });
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await page.waitForSelector(".svc-row", { timeout: 4000 });
+  await page.waitForTimeout(200);
+}
+
 async function captureDocker(page, theme) {
   const clearToasts = async () => {
     try {
@@ -4713,6 +4875,15 @@ async function run(theme) {
 
   if (DOCKER_SHOTS) {
     await captureDocker(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
+  }
+
+  if (RUNTIMES_SHOTS) {
+    await captureRuntimes(page, theme);
     if (errors.length) {
       console.log(`[${theme}] console errors:`, errors.slice(0, 8));
     }
