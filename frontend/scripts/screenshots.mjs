@@ -1545,7 +1545,7 @@ function mockBackend({ theme, brandName, edition }) {
   let mockMysqlVariant = "";
   let mockMongoInstalled = false;
   const httpGo = {
-    GetVersion: async () => "0.2.1",
+    GetVersion: async () => "0.2.2",
     GetSettings: async () => settings,
     SetSetting: async (k, v) => { settings[k] = v; },
     GetDashboard: async () => {
