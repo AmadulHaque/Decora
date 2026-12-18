@@ -23,6 +23,7 @@ const CRON_SHOTS = process.env.CRON_SHOTS === "1";
 const PROCESSES_SHOTS = process.env.PROCESSES_SHOTS === "1";
 const USERS_SHOTS = process.env.USERS_SHOTS === "1";
 const FIREWALL_SHOTS = process.env.FIREWALL_SHOTS === "1";
+const DESIGN_SHOTS = process.env.DESIGN_SHOTS === "1";
 const DOMAINS_SHOTS = process.env.DOMAINS_SHOTS === "1";
 const BACKUPS_SHOTS = process.env.BACKUPS_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
@@ -4251,6 +4252,113 @@ async function captureDeploy(page, theme) {
   });
 }
 
+async function captureDesign(page, theme) {
+  const clearToasts = async () => {
+    try {
+      await page.evaluate(() => {
+        document.querySelectorAll(".toast-close").forEach((button) => button.click());
+      });
+    } catch {}
+    await page.waitForTimeout(120);
+  };
+  const home = async () => {
+    await page.locator(".topbar-grid").click();
+    await page.waitForSelector(".service-hub-card", { timeout: 5000 });
+    await page.waitForTimeout(300);
+  };
+  const capture = async (name) => {
+    await clearToasts();
+    await page.waitForTimeout(180);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1,
+    );
+    if (overflow) throw new Error(`Design page ${name} has horizontal overflow`);
+    await shot(page, `design-${name}-${theme}`);
+  };
+  const serverNav = page.locator(".service-sidebar");
+  const openServerPage = async (label, ready) => {
+    await serverNav.getByRole("button", { name: label, exact: true }).click();
+    if (ready) await page.waitForSelector(ready, { timeout: 5000 });
+    await page.waitForTimeout(350);
+  };
+
+  await capture("home");
+
+  await page
+    .locator(".service-row")
+    .filter({ hasText: "root@168.144.65.12" })
+    .getByRole("button", { name: "Connect" })
+    .click();
+  await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
+  await page.waitForSelector(".srv-dash", { timeout: 5000 });
+  await capture("overview");
+
+  await openServerPage("Quick actions", ".qa-hero");
+  await capture("quick-actions");
+
+  await openServerPage("Terminal", ".terminal .xterm");
+  await page.waitForTimeout(450);
+  await capture("terminal");
+
+  await openServerPage("SSH keys", ".key-server-panel");
+  await page.locator(".svc-page").evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await capture("ssh-keys");
+
+  await openServerPage("Files", ".fm-table tbody tr");
+  await capture("files");
+
+  await openServerPage("Docker", ".docker-tabs");
+  await capture("docker");
+
+  await openServerPage("Web server", ".wsp-prereq-chip");
+  await capture("web-server");
+
+  await openServerPage("Deploy", ".dep-page .dep-project-grid");
+  await capture("deploy");
+
+  await openServerPage("Databases", ".svc-subbar");
+  await page.waitForSelector(".ws-loading", { state: "detached" }).catch(() => undefined);
+  await capture("databases");
+
+  await openServerPage("Runtimes", ".svc-row");
+  await capture("runtimes");
+
+  await openServerPage("PM2", ".pm2-table tbody tr");
+  await capture("pm2");
+
+  await openServerPage("Cron jobs", ".svc-subbar");
+  await page.waitForSelector(".svc-row", { timeout: 5000 });
+  await capture("cron-jobs");
+
+  await openServerPage("Processes", ".processes-table tbody tr");
+  await capture("processes");
+
+  await openServerPage("Users", ".users-table tbody tr");
+  await capture("users");
+
+  await openServerPage("Firewall", ".fw-table tbody tr");
+  await capture("firewall");
+
+  await home();
+  await page.locator(".service-hub-card").filter({ hasText: "Domains" }).click();
+  await page.waitForSelector(".dom-hero", { timeout: 5000 });
+  await page.waitForSelector(".dom-row", { timeout: 5000 });
+  await capture("domains");
+
+  await home();
+  await page.locator(".service-hub-card").filter({ hasText: "Backups" }).click();
+  await page.waitForSelector(".bkp-job-list", { timeout: 5000 });
+  await capture("backups");
+
+  await home();
+  await page.locator(".service-hub-card").filter({ hasText: "Notes" }).click();
+  await page.waitForSelector(".notes-shell", { timeout: 5000 });
+  await page.waitForTimeout(350);
+  await capture("notes");
+}
+
 async function captureFirewall(page, theme) {
   const clearToasts = async () => {
     try {
@@ -6030,6 +6138,15 @@ async function run(theme) {
 
   if (FIREWALL_SHOTS) {
     await captureFirewall(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
+  }
+
+  if (DESIGN_SHOTS) {
+    await captureDesign(page, theme);
     if (errors.length) {
       console.log(`[${theme}] console errors:`, errors.slice(0, 8));
     }

@@ -12802,26 +12802,10 @@ textarea.svc-raw-input {
   color: var(--warning);
 }
 
-.qa-tone-updates {
-  --qa-tint: var(--accent-text);
-  --qa-tint-soft: var(--accent-soft);
-}
-
-.qa-tone-security {
-  --qa-tint: var(--expense);
-  --qa-tint-soft: var(--expense-soft);
-}
-
-.qa-tone-performance {
-  --qa-tint: var(--income);
-  --qa-tint-soft: var(--income-soft);
-}
-
-.qa-tone-disk {
-  --qa-tint: var(--warning);
-  --qa-tint-soft: var(--warning-soft);
-}
-
+.qa-tone-updates,
+.qa-tone-security,
+.qa-tone-performance,
+.qa-tone-disk,
 .qa-tone-general {
   --qa-tint: var(--text-muted);
   --qa-tint-soft: var(--surface-2);
