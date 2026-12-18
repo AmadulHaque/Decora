@@ -1300,6 +1300,15 @@ function mockBackend({ theme, brandName, edition }) {
       createdAt: "2026-12-01T09:00:00Z", updatedAt: backupNowIso,
     },
     {
+      id: "bj-staging", name: "Staging DB dump", type: "database", serverId: "srv-2", destination: "server",
+      databaseRef: { databaseId: "db-4", engine: "postgresql", database: "staging", host: "10.0.0.24", port: 5432, username: "deploy" },
+      scheduleKind: "weekly", scheduleTime: "05:00", scheduleWeekday: 0,
+      targetLocalDir: "", targetRemoteDir: "/var/backups/staging",
+      keepLastN: 2, keepDays: 7, compression: true, enabled: true,
+      overdue: false, nextDue: "2026-12-19T05:00:00Z",
+      createdAt: "2026-12-05T09:00:00Z", updatedAt: backupNowIso,
+    },
+    {
       id: "bj-files", name: "Shop storage files", type: "files", serverId: "srv-1", destination: "s3", s3Endpoint: "https://s3.example.com", s3Region: "us-east-1", s3Bucket: "decora-backups", s3Prefix: "production", s3CredentialsStored: true,
       sourcePath: "/var/www/rongomonch/current/storage", excludePatterns: ["*.log", "cache"],
       scheduleKind: "daily", scheduleTime: "04:00", scheduleWeekday: 0,
@@ -1364,8 +1373,8 @@ function mockBackend({ theme, brandName, edition }) {
       trigger: "scheduled", status: "success", scheduledFor: "2026-12-17T04:00:00Z",
       startedAt: "2026-12-17T04:00:02Z", finishedAt: "2026-12-17T04:00:43Z", durationMs: 41200,
       sizeBytes: 298844160, checksumSha256: checksumOf("d"),
-      localPath: `${backupLocalDir}/backup-shop-storage-files-20261217-040002-b2c3d4e5.tar.gz`,
-      remotePath: `${backupRemoteDir}/backup-shop-storage-files-20261217-040002-b2c3d4e5.tar.gz`,
+      localPath: "", remotePath: "",
+      destination: "s3", destinationDetail: "s3://decora-backups/production/backup-shop-storage-files-20261217-040002-b2c3d4e5.tar.gz",
       fileName: "backup-shop-storage-files-20261217-040002-b2c3d4e5.tar.gz",
       errorMessage: "", errorDetail: "", verified: true, createdByApp: true,
     },
@@ -5721,17 +5730,18 @@ async function captureBackups(page, theme) {
     );
     if (overflow) throw new Error(`${label} has horizontal overflow`);
   };
-  const openServerBackups = async (ready = ".server-backups-embedded .bkp-job-list") => {
+  const openServerBackups = async (ready = ".server-backups-embedded .bkp-job-list", rowText = "root@168.144.65.12") => {
     await page
       .locator(".service-row")
-      .filter({ hasText: "root@168.144.65.12" })
+      .filter({ hasText: rowText })
       .getByRole("button", { name: "Connect" })
       .click();
-    await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
-    await page.locator(".service-sidebar").getByRole("button", { name: "Backups", exact: true }).click();
-    await page.waitForSelector(ready, { timeout: 5000 });
+    const active = page.locator(".tab-host:not(.is-hidden)");
+    await active.locator(".connection-pill.ok").waitFor({ timeout: 4000 });
+    await active.locator(".service-sidebar").getByRole("button", { name: "Backups", exact: true }).click();
+    await active.locator(ready).waitFor({ timeout: 5000 });
     if (ready.includes("bkp-job-list")) {
-      await page.waitForSelector(".bkp-job-card", { timeout: 5000 });
+      await active.locator(".bkp-job-card").first().waitFor({ timeout: 5000 });
     }
     await page.waitForTimeout(350);
   };
@@ -5764,6 +5774,20 @@ async function captureBackups(page, theme) {
   }
   await shot(page, `settings-services-no-domains-backups-${theme}`);
   await page.keyboard.press("Escape");
+  await page.waitForTimeout(250);
+
+  // Each connected server has its own Backups list (Staging has 1 job).
+  await openServerBackups(".server-backups-embedded .bkp-job-list", "deploy@10.0.0.24");
+  if ((await page.locator(".server-backups-embedded .bkp-job-card").count()) !== 1) {
+    throw new Error("Staging server Backups did not filter to its 1 job");
+  }
+  const stagingText = await page.locator(".bkp-job-list").innerText();
+  if (!stagingText.includes("Staging DB dump") || stagingText.includes("PostgreSQL nightly")) {
+    throw new Error(`Staging Backups isolation failed: ${stagingText}`);
+  }
+  await shot(page, `backups-staging-${theme}`);
+  await page.locator('.tab[title="Staging"] .tab-close').click();
+  await page.waitForSelector(".service-hub-card", { timeout: 5000 });
   await page.waitForTimeout(250);
 
   // Backups lives inside the connected server.
@@ -5883,6 +5907,24 @@ async function captureBackups(page, theme) {
   await page.waitForSelector(".bkp-test-result.ok", { timeout: 3000 });
   await page.waitForTimeout(150);
   await shot(page, `backups-history-expanded-${theme}`);
+
+  // Cloud-backed run shows destination and can be downloaded from history.
+  await page.locator(".bkp-row").filter({ hasText: "Shop storage files" }).filter({ hasText: "Decora" }).first().click().catch(async () => {
+    await page.locator(".bkp-row").filter({ hasText: "Shop storage files" }).first().click();
+  });
+  await page.waitForTimeout(250);
+  const cloudText = await page.locator(".bkp-detail-row").innerText();
+  if (!cloudText.toLowerCase().includes("destination") || !cloudText.includes("s3://decora-backups/production/")) {
+    throw new Error(`Cloud destination detail missing: ${cloudText}`);
+  }
+  await page.locator(".bkp-detail-actions").getByRole("button", { name: "Download" }).click();
+  const downloadToast = page.locator(".toast").filter({ hasText: "Downloaded to" }).first();
+  await downloadToast.waitFor({ timeout: 3000 });
+  await page.waitForTimeout(150);
+  await shot(page, `backups-history-cloud-download-${theme}`);
+  await clearToasts();
+  await page.locator(".bkp-row").filter({ hasText: "PostgreSQL nightly" }).first().click();
+  await page.waitForTimeout(250);
 
   // Restore dialog: production typed confirmation, progress, result.
   await page.locator(".bkp-detail-actions").getByRole("button", { name: "Restore" }).click();
