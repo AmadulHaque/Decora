@@ -99,6 +99,25 @@ export default function ServerRuntimes(props: { serverId: string; reloadKey?: nu
     );
   }
 
+  if (error && !status) {
+    return (
+      <div className="svc-page">
+        <div className="svc-card svc-empty-large">
+          <EmptyState
+            title="Could not read runtimes"
+            hint={error}
+            mark={<Icon name="shield" size={20} />}
+            action={
+              <button type="button" className="btn secondary" onClick={() => void load()}>
+                Try again
+              </button>
+            }
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="svc-page">
       <div className="svc-subbar">
@@ -212,13 +231,16 @@ export default function ServerRuntimes(props: { serverId: string; reloadKey?: nu
               </>
             ) : runtime === "bun" ? (
               <>
-                <select className="text-input svc-select" value={nvmUser} onChange={(event) => setNvmUser(event.target.value)}>
-                  {users.map((user) => (
-                    <option key={user} value={user}>
-                      {user}
-                    </option>
-                  ))}
-                </select>
+                <label className="svc-inline-field">
+                  <span>Install for</span>
+                  <select className="text-input svc-select" value={nvmUser} onChange={(event) => setNvmUser(event.target.value)}>
+                    {users.map((user) => (
+                      <option key={user} value={user}>
+                        {user}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <button type="button" className="btn primary" disabled={busy === "install:bun"} onClick={install}>
                   {busy === "install:bun" ? <Spinner size={13} /> : <Icon name="download" size={14} />} Install Bun
                 </button>
