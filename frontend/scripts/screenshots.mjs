@@ -22,6 +22,7 @@ const RUNTIMES_SHOTS = process.env.RUNTIMES_SHOTS === "1";
 const CRON_SHOTS = process.env.CRON_SHOTS === "1";
 const PROCESSES_SHOTS = process.env.PROCESSES_SHOTS === "1";
 const USERS_SHOTS = process.env.USERS_SHOTS === "1";
+const FIREWALL_SHOTS = process.env.FIREWALL_SHOTS === "1";
 const DOMAINS_SHOTS = process.env.DOMAINS_SHOTS === "1";
 const BACKUPS_SHOTS = process.env.BACKUPS_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
@@ -2072,18 +2073,22 @@ function mockBackend({ theme, brandName, edition }) {
       };
       return outputs[section] || `No ${section} data in the mock backend.`;
     },
-    FirewallStatus: async () => ({
+    FirewallStatus: async () => {
+      if (window.__firewallFail) throw new Error("Could not read firewall status");
+      const installed = window.__firewallInstalled !== false;
+      const active = window.__firewallActive !== false;
+      return {
       backend: "ufw",
       ufw: {
         name: "ufw",
         label: "UFW",
-        installed: true,
-        active: true,
+        installed,
+        active,
         defaultIncoming: "deny",
         defaultOutgoing: "allow",
         defaultRouted: "disabled",
         logging: "on (low)",
-        rules: [
+        rules: window.__firewallEmpty ? [] : [
           { index: 1, to: "22/tcp", action: "ALLOW IN", from: "Anywhere", comment: "", direction: "in", proto: "tcp", port: "22", v6: false },
           { index: 2, to: "80/tcp", action: "ALLOW IN", from: "Anywhere", comment: "", direction: "in", proto: "tcp", port: "80", v6: false },
           { index: 3, to: "443/tcp", action: "ALLOW IN", from: "Anywhere", comment: "", direction: "in", proto: "tcp", port: "443", v6: false },
@@ -2111,8 +2116,13 @@ function mockBackend({ theme, brandName, edition }) {
           { index: 5, to: "any", action: "ALLOW OUT", from: "Anywhere", comment: "OUTPUT", direction: "out", proto: "", port: "", v6: false },
         ],
       },
-    }),
-    FirewallAction: async () => ({ output: "", message: "Done", exitCode: 0 }),
+    };
+    },
+    FirewallAction: async (serverId, input) => {
+      window.__lastFirewallAction = input;
+      const messages = { enable: "Firewall enabled", disable: "Firewall disabled", delete: "Rule deleted", add: "Rule added", defaults: "Default policies updated" };
+      return { output: "", message: messages[input.action] || "Done", exitCode: 0 };
+    },
     DockerStatus: async () => {
       if (window.__dockerFail) throw new Error("Docker daemon is not reachable");
       const installed = window.__dockerInstalled !== false;
@@ -4167,6 +4177,242 @@ async function captureDeploy(page, theme) {
   });
 }
 
+async function captureFirewall(page, theme) {
+  const clearToasts = async () => {
+    try {
+      await page.evaluate(() => {
+        document.querySelectorAll(".toast-close").forEach((button) => button.click());
+      });
+    } catch {}
+    await page.waitForTimeout(150);
+  };
+  const expectAction = async (label, expected) => {
+    const action = await page.evaluate(() => window.__lastFirewallAction || null);
+    for (const [key, value] of Object.entries(expected)) {
+      if (!action || action[key] !== value) {
+        throw new Error(`${label}: expected ${key}=${value}, got ${JSON.stringify(action)}`);
+      }
+    }
+    return action;
+  };
+  const clickSidebar = async (name) => {
+    await page.locator(".service-sidebar").getByRole("button", { name, exact: true }).click();
+    await page.waitForTimeout(300);
+  };
+  const openFromHub = async () => {
+    await page
+      .locator(".service-row")
+      .filter({ hasText: "root@168.144.65.12" })
+      .getByRole("button", { name: "Connect" })
+      .click();
+    await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
+    await clickSidebar("Firewall");
+    await page.waitForSelector(".fw-page", { timeout: 5000 });
+    await page.waitForTimeout(350);
+  };
+  const remount = async () => {
+    await clickSidebar("Overview");
+    await clickSidebar("Firewall");
+    await page.waitForSelector(".fw-page", { timeout: 5000 });
+    await page.waitForTimeout(300);
+  };
+
+  await openFromHub();
+  await page.waitForSelector(".fw-table tbody tr");
+  if ((await page.locator(".fw-table tbody tr").count()) !== 8) {
+    throw new Error("Firewall UFW table did not render 8 rules");
+  }
+  const statusRow = page.locator(".fw-status");
+  if (!(await statusRow.innerText()).includes("UFW is active")) {
+    throw new Error("UFW active status missing");
+  }
+  if (!(await statusRow.innerText()).includes("Logging: on (low)")) {
+    throw new Error("UFW logging status missing");
+  }
+  await shot(page, `firewall-ufw-${theme}`);
+
+  // Quick-add confirmation + action.
+  await page.locator(".fw-rules-actions").getByRole("button", { name: "SSH", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  const quickText = await page.locator('[role="dialog"]').innerText();
+  for (const required of ["Allow SSH?", "incoming allow rule for TCP port 22", "from anywhere", "UFW"]) {
+    if (!quickText.includes(required)) {
+      throw new Error(`Quick add confirm missing "${required}": ${quickText}`);
+    }
+  }
+  await shot(page, `firewall-quick-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Add rule", exact: true }).click();
+  await page.waitForTimeout(350);
+  await expectAction("Quick add SSH", { action: "add", rule: "allow", direction: "in", port: "22", protocol: "tcp" });
+  await clearToasts();
+
+  // Add rule form.
+  await page.locator(".fw-rules-actions").getByRole("button", { name: "Add rule", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  const addRule = page.locator('[role="dialog"]');
+  await addRule.getByLabel("Action").selectOption("limit");
+  await addRule.getByLabel("Port").fill("8999");
+  await addRule.getByLabel("From").fill("203.0.113.0/24");
+  await addRule.getByLabel("Comment").fill("Admin staging");
+  await page.waitForTimeout(180);
+  await shot(page, `firewall-add-rule-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Add rule", exact: true }).click();
+  await page.waitForTimeout(350);
+  const addPayload = await expectAction("Add firewall rule", {
+    action: "add",
+    rule: "limit",
+    direction: "in",
+    port: "8999",
+    protocol: "tcp",
+    from: "203.0.113.0/24",
+    comment: "Admin staging",
+  });
+  if (addPayload.port !== "8999" || addPayload.rule !== "limit") {
+    throw new Error(`Firewall add payload mismatch: ${JSON.stringify(addPayload)}`);
+  }
+  await clearToasts();
+
+  // Validation error in add form.
+  await page.locator(".fw-rules-actions").getByRole("button", { name: "Add rule", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.locator('[role="dialog"]').getByLabel("Port").fill("not-a-port");
+  await page.locator(".modal-footer").getByRole("button", { name: "Add rule", exact: true }).click();
+  await page.waitForSelector('[role="dialog"] .form-error');
+  if (!(await page.locator('[role="dialog"] .form-error').innerText()).includes("Use a single port")) {
+    throw new Error("Firewall add-rule validation message missing");
+  }
+  await shot(page, `firewall-add-error-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  // Delete rule confirmation.
+  await page.locator('button[title="Delete rule 4"]').click();
+  await page.waitForSelector('[role="dialog"]');
+  const deleteText = await page.locator('[role="dialog"]').innerText();
+  for (const required of [
+    "Delete this rule?",
+    "Delete rule 4: ALLOW OUT 5432/tcp from Anywhere?",
+    "removed from UFW immediately",
+  ]) {
+    if (!deleteText.includes(required)) {
+      throw new Error(`Firewall delete confirm missing "${required}": ${deleteText}`);
+    }
+  }
+  await shot(page, `firewall-delete-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  // Default policies + allow-incoming warning.
+  await statusRow.getByRole("button", { name: "Default policies", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  const policyDialog = page.locator('[role="dialog"]');
+  await policyDialog.getByLabel("Incoming").selectOption("allow");
+  await page.waitForSelector('[role="dialog"] .confirm-warning');
+  if (!(await page.locator('[role="dialog"] .confirm-warning').innerText()).includes("Allow incoming by default")) {
+    throw new Error("Default policy allow-incoming warning missing");
+  }
+  await page.waitForTimeout(150);
+  await shot(page, `firewall-defaults-warning-${theme}`);
+  await policyDialog.getByLabel("Incoming").selectOption("deny");
+  await page.locator(".modal-footer").getByRole("button", { name: "Save policies", exact: true }).click();
+  await page.waitForTimeout(350);
+  await expectAction("Save firewall defaults", { action: "defaults", incoming: "deny", outgoing: "allow", routed: "deny" });
+  await clearToasts();
+
+  // Disable confirmation.
+  await statusRow.getByRole("button", { name: "Disable", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  const disableText = await page.locator('[role="dialog"]').innerText();
+  if (!disableText.includes("Disable the firewall?") || !disableText.includes("Every port will be reachable")) {
+    throw new Error(`Disable firewall confirm missing details: ${disableText}`);
+  }
+  await shot(page, `firewall-disable-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  // Inactive state + enable confirmation.
+  await page.evaluate(() => {
+    window.__firewallActive = false;
+  });
+  await remount();
+  await page.getByText("UFW is inactive").waitFor({ state: "visible", timeout: 4000 });
+  await shot(page, `firewall-inactive-${theme}`);
+  await page.locator(".fw-status").getByRole("button", { name: "Enable", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  const enableText = await page.locator('[role="dialog"]').innerText();
+  if (!enableText.includes("Enable the firewall?") || !enableText.includes("If SSH is not allowed, this connection can drop")) {
+    throw new Error(`Enable firewall confirm missing details: ${enableText}`);
+  }
+  await shot(page, `firewall-enable-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  // iptables read-only backend.
+  await page.evaluate(() => {
+    window.__firewallActive = true;
+  });
+  await remount();
+  await page.getByRole("group", { name: "Firewall engine" }).getByRole("button", { name: "iptables", exact: true }).click();
+  await page.waitForTimeout(350);
+  if (!(await page.locator(".fw-status").innerText()).includes("iptables is active")) {
+    throw new Error("iptables backend status missing");
+  }
+  if (!(await page.locator(".fw-rules-actions").innerText()).includes("Read-only view")) {
+    throw new Error("iptables backend should be read-only");
+  }
+  if ((await page.locator(".fw-row-actions button").count()) !== 0) {
+    throw new Error("iptables read-only view should not show delete actions");
+  }
+  await shot(page, `firewall-iptables-${theme}`);
+  await page.getByRole("group", { name: "Firewall engine" }).getByRole("button", { name: "ufw", exact: true }).click();
+  await page.waitForTimeout(300);
+
+  // Not-installed state.
+  await page.evaluate(() => {
+    window.__firewallInstalled = false;
+  });
+  await remount();
+  await page.getByText("UFW is not installed").waitFor({ state: "visible", timeout: 4000 });
+  if (!(await page.locator(".fw-rules-actions").innerText()).includes("Not available")) {
+    throw new Error("Not-installed firewall should say Not available");
+  }
+  await shot(page, `firewall-not-installed-${theme}`);
+  await page.evaluate(() => {
+    window.__firewallInstalled = true;
+  });
+
+  // Empty rules state.
+  await page.evaluate(() => {
+    window.__firewallEmpty = true;
+  });
+  await remount();
+  await page.getByText("No rules yet").waitFor({ state: "visible", timeout: 4000 });
+  await shot(page, `firewall-empty-${theme}`);
+  await page.evaluate(() => {
+    window.__firewallEmpty = false;
+  });
+
+  // Initial error state + Try again recovery.
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForSelector(".topbar", { timeout: 8000 });
+  await page.evaluate(() => {
+    window.__firewallFail = true;
+  });
+  await openFromHub();
+  await page.getByRole("button", { name: "Try again", exact: true }).waitFor({ state: "visible", timeout: 5000 });
+  const errorText = await page.locator(".fw-page").innerText();
+  if (!errorText.includes("Could not read firewall rules") || !errorText.includes("Could not read firewall status")) {
+    throw new Error(`Firewall error state missing title/message: ${errorText}`);
+  }
+  await shot(page, `firewall-error-${theme}`);
+  await page.evaluate(() => {
+    window.__firewallFail = false;
+  });
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await page.waitForSelector(".fw-table tbody tr", { timeout: 4000 });
+  await page.waitForTimeout(200);
+}
+
 async function captureUsers(page, theme) {
   const clearToasts = async () => {
     try {
@@ -5701,6 +5947,15 @@ async function run(theme) {
 
   if (USERS_SHOTS) {
     await captureUsers(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
+  }
+
+  if (FIREWALL_SHOTS) {
+    await captureFirewall(page, theme);
     if (errors.length) {
       console.log(`[${theme}] console errors:`, errors.slice(0, 8));
     }

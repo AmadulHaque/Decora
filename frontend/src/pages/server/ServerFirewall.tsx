@@ -17,6 +17,11 @@ const FROM_RE = /^[0-9A-Za-z:._/-]{1,64}$/;
 
 const ACTIONS = ["allow", "deny", "reject", "limit"];
 const POLICIES = ["allow", "deny", "reject"];
+const QUICK_PORTS: { port: number; label: string }[] = [
+  { port: 22, label: "SSH" },
+  { port: 80, label: "HTTP" },
+  { port: 443, label: "HTTPS" },
+];
 
 function actionTone(action: string): string {
   const upper = action.toUpperCase();
@@ -59,6 +64,7 @@ export default function ServerFirewall(props: {
   const [defaultsOpen, setDefaultsOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<FirewallRule | null>(null);
   const [confirmToggle, setConfirmToggle] = useState(false);
+  const [confirmQuick, setConfirmQuick] = useState<number | null>(null);
 
   if (loading && !status) {
     return (
@@ -73,11 +79,21 @@ export default function ServerFirewall(props: {
   if (error && !status) {
     return (
       <div className="fw-page">
-        <div className="form-error">{error === "backend_unavailable" ? "Backend unavailable." : error}</div>
-        <div>
-          <button className="btn secondary" onClick={() => void query.revalidate()}>
-            <Icon name="refresh" size={14} /> Retry
-          </button>
+        <div className="fw-status">
+          <span className="fw-status-icon off">
+            <Icon name="shield" size={20} />
+          </span>
+          <div className="fw-status-main">
+            <div className="fw-status-title">Could not read firewall rules</div>
+            <div className="fw-status-sub">
+              {error === "backend_unavailable" ? "Backend unavailable." : error}
+            </div>
+          </div>
+          <div className="fw-status-actions">
+            <button type="button" className="btn secondary small" onClick={() => void query.revalidate()}>
+              Try again
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -194,30 +210,17 @@ export default function ServerFirewall(props: {
           <div className="fw-rules-actions">
             {canManage ? (
               <>
-                <button
-                  type="button"
-                  className="btn ghost small"
-                  disabled={Boolean(busy)}
-                  onClick={() => void quickAdd(22)}
-                >
-                  {busy === "quick:22" ? <Spinner size={11} /> : <Icon name="plus" size={12} />} SSH
-                </button>
-                <button
-                  type="button"
-                  className="btn ghost small"
-                  disabled={Boolean(busy)}
-                  onClick={() => void quickAdd(80)}
-                >
-                  {busy === "quick:80" ? <Spinner size={11} /> : <Icon name="plus" size={12} />} HTTP
-                </button>
-                <button
-                  type="button"
-                  className="btn ghost small"
-                  disabled={Boolean(busy)}
-                  onClick={() => void quickAdd(443)}
-                >
-                  {busy === "quick:443" ? <Spinner size={11} /> : <Icon name="plus" size={12} />} HTTPS
-                </button>
+                {QUICK_PORTS.map(({ port, label }) => (
+                  <button
+                    key={port}
+                    type="button"
+                    className="btn ghost small"
+                    disabled={Boolean(busy)}
+                    onClick={() => setConfirmQuick(port)}
+                  >
+                    {busy === `quick:${port}` ? <Spinner size={11} /> : <Icon name="plus" size={12} />} {label}
+                  </button>
+                ))}
                 <button
                   type="button"
                   className="btn primary small"
@@ -334,10 +337,27 @@ export default function ServerFirewall(props: {
         />
       )}
 
+      {confirmQuick !== null && (
+        <ConfirmDialog
+          title={`Allow ${QUICK_PORTS.find((entry) => entry.port === confirmQuick)?.label ?? `port ${confirmQuick}`}?`}
+          message={
+            <p>
+              Add an incoming allow rule for TCP port {confirmQuick} from anywhere to UFW?
+            </p>
+          }
+          confirmLabel="Add rule"
+          onConfirm={async () => {
+            await quickAdd(confirmQuick);
+          }}
+          onClose={() => setConfirmQuick(null)}
+        />
+      )}
+
       {pendingDelete && (
         <ConfirmDialog
           title="Delete this rule?"
-          message={`Delete rule ${pendingDelete.index} (${pendingDelete.action} ${pendingDelete.to})?`}
+          message={`Delete rule ${pendingDelete.index}: ${pendingDelete.action} ${pendingDelete.to} from ${pendingDelete.from}?`}
+          warning="The rule is removed from UFW immediately."
           confirmLabel="Delete rule"
           danger
           onConfirm={async () => {
@@ -535,6 +555,11 @@ function DefaultPoliciesForm(props: {
             ))}
           </select>
         </label>
+        {incoming === "allow" && (
+          <div className="confirm-warning">
+            Allow incoming by default lets every port through unless a specific rule blocks it.
+          </div>
+        )}
       </form>
     </Modal>
   );
