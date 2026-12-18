@@ -347,43 +347,64 @@ func (s *Service) executeRestore(ctx context.Context, restore Restore, run Run, 
 		}
 	}
 	if localSource == "" {
-		if run.RemotePath == "" || run.ServerID == "" || s.transport == nil {
-			s.failRestore(restore, started, "The backup file was not found.", "")
-			return
-		}
 		tmpDir, err := os.MkdirTemp("", "decora-restore-src-")
 		if err != nil {
 			s.failRestore(restore, started, "Could not prepare a temporary folder for the restore.", err.Error())
 			return
 		}
 		cleanupTempDir = tmpDir
-		localSource = filepath.Join(tmpDir, sanitizeFileName(filepath.Base(run.RemotePath)))
-		size, err := s.transport.StatBackupFile(ctx, run.ServerID, run.RemotePath)
-		if err != nil {
-			if ctx.Err() != nil {
-				s.cancelRestore(restore, started)
-				return
-			}
-			s.failRestore(restore, started, "The backup file was not found on the server.", err.Error())
-			return
+		sourceName := run.FileName
+		if sourceName == "" && run.RemotePath != "" {
+			sourceName = filepath.Base(run.RemotePath)
 		}
-		s.emitProgress(Progress{
-			RestoreID: restore.ID, RunID: run.ID, JobID: run.JobID, ServerID: run.ServerID,
-			Phase: "prepare", BytesTotal: size, Message: "Reading the source backup",
-		})
-		err = s.transport.DownloadBackupFile(ctx, run.ServerID, run.RemotePath, localSource,
-			func(done, total int64) {
-				s.emitProgress(Progress{
-					RestoreID: restore.ID, RunID: run.ID, JobID: run.JobID, ServerID: run.ServerID,
-					Phase: "prepare", BytesDone: done, BytesTotal: total,
-				})
-			})
-		if err != nil {
-			if ctx.Err() != nil {
-				s.cancelRestore(restore, started)
+		if sourceName == "" {
+			sourceName = "backup-" + run.ID
+		}
+		localSource = filepath.Join(tmpDir, sanitizeFileName(sourceName))
+		if run.RemotePath != "" && run.ServerID != "" && s.transport != nil {
+			size, err := s.transport.StatBackupFile(ctx, run.ServerID, run.RemotePath)
+			if err != nil {
+				if ctx.Err() != nil {
+					s.cancelRestore(restore, started)
+					return
+				}
+				s.failRestore(restore, started, "The backup file was not found on the server.", err.Error())
 				return
 			}
-			s.failRestore(restore, started, "Could not read the source backup from the server.", err.Error())
+			s.emitProgress(Progress{
+				RestoreID: restore.ID, RunID: run.ID, JobID: run.JobID, ServerID: run.ServerID,
+				Phase: "prepare", BytesTotal: size, Message: "Reading the source backup",
+			})
+			err = s.transport.DownloadBackupFile(ctx, run.ServerID, run.RemotePath, localSource,
+				func(done, total int64) {
+					s.emitProgress(Progress{
+						RestoreID: restore.ID, RunID: run.ID, JobID: run.JobID, ServerID: run.ServerID,
+						Phase: "prepare", BytesDone: done, BytesTotal: total,
+					})
+				})
+			if err != nil {
+				if ctx.Err() != nil {
+					s.cancelRestore(restore, started)
+					return
+				}
+				s.failRestore(restore, started, "Could not read the source backup from the server.", err.Error())
+				return
+			}
+		} else if run.DestinationDetail != "" {
+			s.emitProgress(Progress{
+				RestoreID: restore.ID, RunID: run.ID, JobID: run.JobID, ServerID: run.ServerID,
+				Phase: "prepare", Message: "Reading the source backup from " + destinationLabel(run.Destination),
+			})
+			if _, err := s.downloadRunCloudToFile(ctx, run, localSource); err != nil {
+				if ctx.Err() != nil {
+					s.cancelRestore(restore, started)
+					return
+				}
+				s.failRestore(restore, started, "Could not read the source backup from "+destinationLabel(run.Destination)+".", err.Error())
+				return
+			}
+		} else {
+			s.failRestore(restore, started, "The backup file was not found.", "")
 			return
 		}
 		hash, err := localSHA256(localSource)

@@ -356,3 +356,120 @@ func TestBackupJobsListOverdueSummaryAndDeletedServer(t *testing.T) {
 		t.Errorf("manual job on remaining server should stay: %v", err)
 	}
 }
+
+type testSecretStore struct {
+	values map[string]string
+}
+
+func (t *testSecretStore) Set(service, account, secret string) error {
+	if t.values == nil {
+		t.values = map[string]string{}
+	}
+	t.values[service+"|"+account] = secret
+	return nil
+}
+func (t *testSecretStore) Get(service, account string) (string, error) {
+	value, ok := t.values[service+"|"+account]
+	if !ok {
+		return "", errors.New("not found")
+	}
+	return value, nil
+}
+func (t *testSecretStore) Delete(service, account string) error {
+	delete(t.values, service+"|"+account)
+	return nil
+}
+
+func TestBackupDestinationsStoreSecretsOnlyInKeychain(t *testing.T) {
+	ctx := context.Background()
+	svc, st, closeStore := newService(t, time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC))
+	defer closeStore()
+	seedServer(t, st, "srv-1", "Prod")
+	secrets := &testSecretStore{}
+	svc.SetSecretStore(secrets)
+
+	files := backups.JobInput{
+		Name: "S3 files", Type: "files", ServerID: "srv-1", SourcePath: "/data",
+		Destination: backups.DestinationS3, S3Endpoint: "https://s3.example.com",
+		S3Region: "us-east-1", S3Bucket: "bucket", S3Prefix: "decora",
+	}
+	if _, err := svc.SaveJob(ctx, files); codeOf(err) != "backup_credentials_required" {
+		t.Fatalf("missing S3 credentials code = %q (err %v)", codeOf(err), err)
+	}
+	files.S3AccessKeyID = "AKIA-SECRET-ID"
+	files.S3SecretAccessKey = "super-secret-key-value"
+	saved, err := svc.SaveJob(ctx, files)
+	if err != nil {
+		t.Fatalf("save S3 job: %v", err)
+	}
+	if !saved.S3CredentialsStored {
+		t.Error("saved S3 job should report stored credentials")
+	}
+	if saved.S3Bucket != "bucket" || saved.S3Prefix != "decora" || saved.Destination != backups.DestinationS3 {
+		t.Errorf("saved S3 config = %+v", saved)
+	}
+	if !strings.Contains(secrets.values[backups.DestinationKeychainService+"|job:"+saved.ID+":s3_secret_access_key"], "super-secret-key-value") {
+		t.Error("S3 secret was not stored in the keychain store")
+	}
+
+	// No secret value or credential column may appear in backup tables.
+	for _, table := range []string{"backup_jobs", "backup_runs", "backup_restores"} {
+		rows, err := st.DB.Query(`PRAGMA table_info(` + table + `)`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var cid, notNull, pk int
+			var name, typeName, defaultVal any
+			if err := rows.Scan(&cid, &name, &typeName, &notNull, &defaultVal, &pk); err != nil {
+				rows.Close()
+				t.Fatal(err)
+			}
+			col := strings.ToLower(name.(string))
+			if strings.Contains(col, "password") || strings.Contains(col, "secret") || strings.Contains(col, "credential") {
+				t.Errorf("credential-like column %s.%s", table, col)
+			}
+		}
+		rows.Close()
+	}
+	var leak int
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM backup_jobs
+		WHERE s3_endpoint LIKE '%super-secret-key-value%' OR s3_bucket LIKE '%super-secret-key-value%'
+		OR s3_prefix LIKE '%super-secret-key-value%' OR s3_region LIKE '%super-secret-key-value%'`).Scan(&leak); err != nil {
+		t.Fatal(err)
+	}
+	if leak != 0 {
+		t.Fatal("S3 secret value leaked into backup_jobs")
+	}
+
+	// Editing without new credentials keeps the stored keychain credentials.
+	files.ID = saved.ID
+	files.S3AccessKeyID = ""
+	files.S3SecretAccessKey = ""
+	again, err := svc.SaveJob(ctx, files)
+	if err != nil {
+		t.Fatalf("edit S3 job without new credentials: %v", err)
+	}
+	if !again.S3CredentialsStored {
+		t.Error("edit lost S3 credentials flag")
+	}
+
+	// Google Drive requires a valid service account JSON and folder ID.
+	drive := backups.JobInput{
+		Name: "Drive files", Type: "files", ServerID: "srv-1", SourcePath: "/data",
+		Destination: backups.DestinationGoogleDrive, GDriveFolderID: "folder-123",
+		GDriveServiceAccountJSON: `{"client_email":"x@example.com","private_key":"not-a-key"}`,
+	}
+	if _, err := svc.SaveJob(ctx, drive); codeOf(err) != "backup_credentials_invalid" {
+		t.Errorf("invalid Google JSON code = %q (err %v)", codeOf(err), err)
+	}
+	drive.GDriveFolderID = ""
+	drive.GDriveServiceAccountJSON = ""
+	if _, err := svc.SaveJob(ctx, drive); codeOf(err) != "backup_gdrive_folder_required" {
+		t.Errorf("missing Drive folder code = %q (err %v)", codeOf(err), err)
+	}
+	drive.GDriveFolderID = "folder-123"
+	if _, err := svc.SaveJob(ctx, drive); codeOf(err) != "backup_credentials_required" {
+		t.Errorf("missing Drive credentials code = %q (err %v)", codeOf(err), err)
+	}
+}

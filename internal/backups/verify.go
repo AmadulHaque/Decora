@@ -228,6 +228,19 @@ func (s *Service) openRunForTest(ctx context.Context, job Job, run Run) ([]strin
 	if run.RemotePath != "" && s.transport != nil {
 		return remoteFileTestOpen(ctx, s.transport, job, run.RemotePath)
 	}
+	if run.DestinationDetail != "" {
+		file, err := os.CreateTemp("", "decora-backup-test-*")
+		if err != nil {
+			return nil, "", err
+		}
+		path := file.Name()
+		_ = file.Close()
+		defer func() { _ = os.Remove(path) }()
+		if _, err := s.downloadRunCloudToFile(ctx, run, path); err != nil {
+			return nil, "", err
+		}
+		return localFileTestOpen(job, path)
+	}
 	return nil, "", errors.New("no backup file was found on this computer or the server")
 }
 

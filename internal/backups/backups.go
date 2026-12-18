@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -38,75 +39,94 @@ type DatabaseRef struct {
 }
 
 type Job struct {
-	ID              string       `json:"id"`
-	Name            string       `json:"name"`
-	Type            string       `json:"type"`
-	ServerID        string       `json:"serverId"`
-	ServerName      string       `json:"serverName,omitempty"`
-	DatabaseRef     *DatabaseRef `json:"databaseRef,omitempty"`
-	SourcePath      string       `json:"sourcePath,omitempty"`
-	ExcludePatterns []string     `json:"excludePatterns,omitempty"`
-	ScheduleKind    string       `json:"scheduleKind"`
-	ScheduleTime    string       `json:"scheduleTime"`
-	ScheduleWeekday int          `json:"scheduleWeekday"`
-	TargetLocalDir  string       `json:"targetLocalDir,omitempty"`
-	TargetRemoteDir string       `json:"targetRemoteDir,omitempty"`
-	KeepLastN       int          `json:"keepLastN"`
-	KeepDays        int          `json:"keepDays"`
-	Compression     bool         `json:"compression"`
-	Enabled         bool         `json:"enabled"`
-	LastRun         *Run         `json:"lastRun,omitempty"`
-	NextDue         string       `json:"nextDue,omitempty"`
-	Overdue         bool         `json:"overdue"`
-	OverdueReason   string       `json:"overdueReason,omitempty"`
-	LastFailed      bool         `json:"lastFailed"`
-	CreatedAt       string       `json:"createdAt"`
-	UpdatedAt       string       `json:"updatedAt"`
+	ID                      string       `json:"id"`
+	Name                    string       `json:"name"`
+	Type                    string       `json:"type"`
+	ServerID                string       `json:"serverId"`
+	ServerName              string       `json:"serverName,omitempty"`
+	DatabaseRef             *DatabaseRef `json:"databaseRef,omitempty"`
+	SourcePath              string       `json:"sourcePath,omitempty"`
+	ExcludePatterns         []string     `json:"excludePatterns,omitempty"`
+	ScheduleKind            string       `json:"scheduleKind"`
+	ScheduleTime            string       `json:"scheduleTime"`
+	ScheduleWeekday         int          `json:"scheduleWeekday"`
+	TargetLocalDir          string       `json:"targetLocalDir,omitempty"`
+	TargetRemoteDir         string       `json:"targetRemoteDir,omitempty"`
+	Destination             string       `json:"destination"`
+	S3Endpoint              string       `json:"s3Endpoint,omitempty"`
+	S3Region                string       `json:"s3Region,omitempty"`
+	S3Bucket                string       `json:"s3Bucket,omitempty"`
+	S3Prefix                string       `json:"s3Prefix,omitempty"`
+	GDriveFolderID          string       `json:"gdriveFolderId,omitempty"`
+	S3CredentialsStored     bool         `json:"s3CredentialsStored"`
+	GDriveCredentialsStored bool         `json:"gdriveCredentialsStored"`
+	KeepLastN               int          `json:"keepLastN"`
+	KeepDays                int          `json:"keepDays"`
+	Compression             bool         `json:"compression"`
+	Enabled                 bool         `json:"enabled"`
+	LastRun                 *Run         `json:"lastRun,omitempty"`
+	NextDue                 string       `json:"nextDue,omitempty"`
+	Overdue                 bool         `json:"overdue"`
+	OverdueReason           string       `json:"overdueReason,omitempty"`
+	LastFailed              bool         `json:"lastFailed"`
+	CreatedAt               string       `json:"createdAt"`
+	UpdatedAt               string       `json:"updatedAt"`
 }
 
 type JobInput struct {
-	ID              string       `json:"id,omitempty"`
-	Name            string       `json:"name"`
-	Type            string       `json:"type"`
-	ServerID        string       `json:"serverId"`
-	DatabaseRef     *DatabaseRef `json:"databaseRef,omitempty"`
-	SourcePath      string       `json:"sourcePath,omitempty"`
-	ExcludePatterns []string     `json:"excludePatterns,omitempty"`
-	ScheduleKind    string       `json:"scheduleKind,omitempty"`
-	ScheduleTime    string       `json:"scheduleTime,omitempty"`
-	ScheduleWeekday int          `json:"scheduleWeekday,omitempty"`
-	TargetLocalDir  string       `json:"targetLocalDir,omitempty"`
-	TargetRemoteDir string       `json:"targetRemoteDir,omitempty"`
-	KeepLastN       int          `json:"keepLastN,omitempty"`
-	KeepDays        int          `json:"keepDays,omitempty"`
-	Compression     *bool        `json:"compression,omitempty"`
-	Enabled         *bool        `json:"enabled,omitempty"`
+	ID                       string       `json:"id,omitempty"`
+	Name                     string       `json:"name"`
+	Type                     string       `json:"type"`
+	ServerID                 string       `json:"serverId"`
+	DatabaseRef              *DatabaseRef `json:"databaseRef,omitempty"`
+	SourcePath               string       `json:"sourcePath,omitempty"`
+	ExcludePatterns          []string     `json:"excludePatterns,omitempty"`
+	ScheduleKind             string       `json:"scheduleKind,omitempty"`
+	ScheduleTime             string       `json:"scheduleTime,omitempty"`
+	ScheduleWeekday          int          `json:"scheduleWeekday,omitempty"`
+	TargetLocalDir           string       `json:"targetLocalDir,omitempty"`
+	TargetRemoteDir          string       `json:"targetRemoteDir,omitempty"`
+	Destination              string       `json:"destination,omitempty"`
+	S3Endpoint               string       `json:"s3Endpoint,omitempty"`
+	S3Region                 string       `json:"s3Region,omitempty"`
+	S3Bucket                 string       `json:"s3Bucket,omitempty"`
+	S3Prefix                 string       `json:"s3Prefix,omitempty"`
+	GDriveFolderID           string       `json:"gdriveFolderId,omitempty"`
+	S3AccessKeyID            string       `json:"s3AccessKeyId,omitempty"`
+	S3SecretAccessKey        string       `json:"s3SecretAccessKey,omitempty"`
+	GDriveServiceAccountJSON string       `json:"gdriveServiceAccountJson,omitempty"`
+	KeepLastN                int          `json:"keepLastN,omitempty"`
+	KeepDays                 int          `json:"keepDays,omitempty"`
+	Compression              *bool        `json:"compression,omitempty"`
+	Enabled                  *bool        `json:"enabled,omitempty"`
 }
 
 type Run struct {
-	ID             string `json:"id"`
-	JobID          string `json:"jobId,omitempty"`
-	JobName        string `json:"jobName,omitempty"`
-	ServerID       string `json:"serverId,omitempty"`
-	ServerName     string `json:"serverName,omitempty"`
-	Trigger        string `json:"trigger"`
-	Status         string `json:"status"`
-	ScheduledFor   string `json:"scheduledFor,omitempty"`
-	StartedAt      string `json:"startedAt"`
-	FinishedAt     string `json:"finishedAt,omitempty"`
-	DurationMS     int64  `json:"durationMs"`
-	SizeBytes      int64  `json:"sizeBytes"`
-	ChecksumSHA256 string `json:"checksumSha256,omitempty"`
-	LocalPath      string `json:"localPath,omitempty"`
-	RemotePath     string `json:"remotePath,omitempty"`
-	FileName       string `json:"fileName,omitempty"`
-	ErrorMessage   string `json:"errorMessage,omitempty"`
-	ErrorDetail    string `json:"errorDetail,omitempty"`
-	Verified       bool   `json:"verified"`
-	CreatedByApp   bool   `json:"createdByApp"`
-	PrunedAt       string `json:"prunedAt,omitempty"`
-	PruneError     string `json:"pruneError,omitempty"`
-	DeletedAt      string `json:"deletedAt,omitempty"`
+	ID                string `json:"id"`
+	JobID             string `json:"jobId,omitempty"`
+	JobName           string `json:"jobName,omitempty"`
+	ServerID          string `json:"serverId,omitempty"`
+	ServerName        string `json:"serverName,omitempty"`
+	Trigger           string `json:"trigger"`
+	Status            string `json:"status"`
+	ScheduledFor      string `json:"scheduledFor,omitempty"`
+	StartedAt         string `json:"startedAt"`
+	FinishedAt        string `json:"finishedAt,omitempty"`
+	DurationMS        int64  `json:"durationMs"`
+	SizeBytes         int64  `json:"sizeBytes"`
+	ChecksumSHA256    string `json:"checksumSha256,omitempty"`
+	LocalPath         string `json:"localPath,omitempty"`
+	RemotePath        string `json:"remotePath,omitempty"`
+	Destination       string `json:"destination,omitempty"`
+	DestinationDetail string `json:"destinationDetail,omitempty"`
+	FileName          string `json:"fileName,omitempty"`
+	ErrorMessage      string `json:"errorMessage,omitempty"`
+	ErrorDetail       string `json:"errorDetail,omitempty"`
+	Verified          bool   `json:"verified"`
+	CreatedByApp      bool   `json:"createdByApp"`
+	PrunedAt          string `json:"prunedAt,omitempty"`
+	PruneError        string `json:"pruneError,omitempty"`
+	DeletedAt         string `json:"deletedAt,omitempty"`
 }
 
 type HistoryFilter struct {
@@ -137,8 +157,16 @@ type BackupsSummary struct {
 }
 
 type Config struct {
-	DefaultLocalDir string
+	DefaultLocalDir    string
+	HTTPClient         *http.Client
+	GoogleTokenURL     string
+	GoogleDriveBaseURL string
 }
+
+const (
+	DefaultGoogleTokenURL     = "https://oauth2.googleapis.com/token"
+	DefaultGoogleDriveBaseURL = "https://www.googleapis.com"
+)
 
 type DatabaseCredentials interface {
 	Credentials(ctx context.Context, id string) (databases.Credentials, error)
@@ -152,6 +180,7 @@ type Service struct {
 	now      func() time.Time
 
 	transport Transport
+	secrets   SecretStore
 	notifier  Notifier
 	eventSink func(event string, payload any)
 
@@ -167,12 +196,22 @@ type Service struct {
 }
 
 func New(db *sql.DB, dbCreds DatabaseCredentials, st *settings.Service, cfg Config) *Service {
+	if cfg.HTTPClient == nil {
+		cfg.HTTPClient = &http.Client{Timeout: 2 * time.Minute}
+	}
+	if cfg.GoogleTokenURL == "" {
+		cfg.GoogleTokenURL = DefaultGoogleTokenURL
+	}
+	if cfg.GoogleDriveBaseURL == "" {
+		cfg.GoogleDriveBaseURL = DefaultGoogleDriveBaseURL
+	}
 	return &Service{
 		db:              db,
 		dbCreds:         dbCreds,
 		settings:        st,
 		cfg:             cfg,
 		now:             time.Now,
+		secrets:         keyringStore{},
 		notifier:        defaultNotifier{},
 		runCancels:      map[string]context.CancelFunc{},
 		restoreCancels:  map[string]context.CancelFunc{},
@@ -184,6 +223,12 @@ func New(db *sql.DB, dbCreds DatabaseCredentials, st *settings.Service, cfg Conf
 
 func (s *Service) SetTransport(transport Transport) {
 	s.transport = transport
+}
+
+func (s *Service) SetSecretStore(store SecretStore) {
+	if store != nil {
+		s.secrets = store
+	}
 }
 
 func (s *Service) SetNotifier(notifier Notifier) {
@@ -206,24 +251,29 @@ const jobColumns = `j.id, j.name, j.type, j.server_id, COALESCE(srv.name,''),
 	COALESCE(j.database_ref,''), COALESCE(j.source_path,''), COALESCE(j.exclude_patterns,'[]'),
 	j.schedule_kind, j.schedule_time, j.schedule_weekday,
 	j.target_local_dir, j.target_remote_dir, j.keep_last_n, j.keep_days,
-	j.compression, j.enabled, j.created_at, j.updated_at`
+	j.compression, j.enabled, j.created_at, j.updated_at,
+	j.destination, j.s3_endpoint, j.s3_region, j.s3_bucket, j.s3_prefix, j.gdrive_folder_id,
+	j.s3_access_configured, j.gdrive_access_configured`
 
 const runColumns = `r.id, COALESCE(r.job_id,''), COALESCE(j.name,''),
 	COALESCE(r.server_id, j.server_id, ''), COALESCE(srv.name,''),
 	r.trigger_kind, r.status, COALESCE(r.scheduled_for,''),
 	r.started_at, r.finished_at, r.duration_ms, r.size_bytes, r.checksum_sha256,
 	r.local_path, r.remote_path, r.error_message, r.error_detail,
-	r.verified, r.created_by_app, r.pruned_at, r.prune_error, r.deleted_at`
+	r.verified, r.created_by_app, r.pruned_at, r.prune_error, r.deleted_at,
+	r.destination, r.destination_detail, r.file_name`
 
 func (s *Service) scanJob(row interface{ Scan(...any) error }) (Job, error) {
 	var j Job
 	var dbRef, excludes string
-	var compression, enabled int
+	var compression, enabled, s3Stored, gdriveStored int
 	var err error
 	err = row.Scan(&j.ID, &j.Name, &j.Type, &j.ServerID, &j.ServerName,
 		&dbRef, &j.SourcePath, &excludes, &j.ScheduleKind, &j.ScheduleTime,
 		&j.ScheduleWeekday, &j.TargetLocalDir, &j.TargetRemoteDir, &j.KeepLastN,
-		&j.KeepDays, &compression, &enabled, &j.CreatedAt, &j.UpdatedAt)
+		&j.KeepDays, &compression, &enabled, &j.CreatedAt, &j.UpdatedAt,
+		&j.Destination, &j.S3Endpoint, &j.S3Region, &j.S3Bucket, &j.S3Prefix,
+		&j.GDriveFolderID, &s3Stored, &gdriveStored)
 	if err != nil {
 		return j, err
 	}
@@ -241,6 +291,8 @@ func (s *Service) scanJob(row interface{ Scan(...any) error }) (Job, error) {
 	}
 	j.Compression = compression == 1
 	j.Enabled = enabled == 1
+	j.S3CredentialsStored = s3Stored == 1
+	j.GDriveCredentialsStored = gdriveStored == 1
 	return j, nil
 }
 
@@ -250,7 +302,8 @@ func (s *Service) scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	err := row.Scan(&r.ID, &r.JobID, &r.JobName, &r.ServerID, &r.ServerName,
 		&r.Trigger, &r.Status, &r.ScheduledFor, &r.StartedAt, &r.FinishedAt, &r.DurationMS,
 		&r.SizeBytes, &r.ChecksumSHA256, &r.LocalPath, &r.RemotePath, &r.ErrorMessage,
-		&r.ErrorDetail, &verified, &createdByApp, &r.PrunedAt, &r.PruneError, &r.DeletedAt)
+		&r.ErrorDetail, &verified, &createdByApp, &r.PrunedAt, &r.PruneError, &r.DeletedAt,
+		&r.Destination, &r.DestinationDetail, &r.FileName)
 	if err != nil {
 		return r, err
 	}
@@ -259,7 +312,9 @@ func (s *Service) scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	}
 	r.Verified = verified == 1
 	r.CreatedByApp = createdByApp == 1
-	r.FileName = runFileName(r)
+	if r.FileName == "" {
+		r.FileName = runFileName(r)
+	}
 	return r, nil
 }
 
@@ -476,6 +531,48 @@ func (s *Service) SaveJob(ctx context.Context, in JobInput) (Job, error) {
 	if err := s.validateJob(ctx, &in); err != nil {
 		return Job{}, err
 	}
+	jobID := strings.TrimSpace(in.ID)
+	if jobID == "" {
+		jobID = uuid.NewString()
+		in.ID = jobID
+	}
+	s3Stored := 0
+	if existing.S3CredentialsStored {
+		s3Stored = 1
+	}
+	gdriveStored := 0
+	if existing.GDriveCredentialsStored {
+		gdriveStored = 1
+	}
+	if in.Destination == DestinationS3 {
+		access := strings.TrimSpace(in.S3AccessKeyID)
+		secret := strings.TrimSpace(in.S3SecretAccessKey)
+		if (access == "") != (secret == "") {
+			return Job{}, apperr.New("backup_credentials_required", "enter both the S3 access key ID and secret access key")
+		}
+		if access != "" {
+			if err := s.saveS3Credentials(jobID, access, secret); err != nil {
+				return Job{}, err
+			}
+			s3Stored = 1
+		} else if s3Stored == 0 {
+			return Job{}, apperr.New("backup_credentials_required", "enter the S3 access key ID and secret access key")
+		}
+	}
+	if in.Destination == DestinationGoogleDrive {
+		raw := strings.TrimSpace(in.GDriveServiceAccountJSON)
+		if raw != "" {
+			if err := validateGoogleServiceAccount(raw); err != nil {
+				return Job{}, apperr.New("backup_credentials_invalid", err.Error())
+			}
+			if err := s.saveGoogleCredentials(jobID, raw); err != nil {
+				return Job{}, err
+			}
+			gdriveStored = 1
+		} else if gdriveStored == 0 {
+			return Job{}, apperr.New("backup_credentials_required", "enter the Google service account JSON")
+		}
+	}
 	refJSON := ""
 	if in.Type == TypeDatabase && in.DatabaseRef != nil {
 		raw, _ := json.Marshal(in.DatabaseRef)
@@ -491,31 +588,40 @@ func (s *Service) SaveJob(ctx context.Context, in JobInput) (Job, error) {
 		enabled = 1
 	}
 	now := s.now().UTC().Format(time.RFC3339)
-	if strings.TrimSpace(in.ID) == "" {
-		id := uuid.NewString()
+	if strings.TrimSpace(existing.ID) == "" {
 		_, err := s.db.ExecContext(ctx, `INSERT INTO backup_jobs
 			(id, name, type, server_id, database_ref, source_path, exclude_patterns,
 			 schedule_kind, schedule_time, schedule_weekday, target_local_dir, target_remote_dir,
-			 keep_last_n, keep_days, compression, enabled, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, in.Name, in.Type, in.ServerID, nullIfEmpty(refJSON), nullIfEmpty(in.SourcePath),
+			 keep_last_n, keep_days, compression, enabled, created_at, updated_at,
+			 destination, s3_endpoint, s3_region, s3_bucket, s3_prefix, gdrive_folder_id,
+			 s3_access_configured, gdrive_access_configured)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+			 ?, ?, ?, ?, ?, ?, ?, ?)`,
+			jobID, in.Name, in.Type, in.ServerID, nullIfEmpty(refJSON), nullIfEmpty(in.SourcePath),
 			string(excludesJSON), in.ScheduleKind, in.ScheduleTime, in.ScheduleWeekday,
 			in.TargetLocalDir, in.TargetRemoteDir, in.KeepLastN, in.KeepDays,
-			compression, enabled, now, now)
+			compression, enabled, now, now,
+			in.Destination, in.S3Endpoint, in.S3Region, in.S3Bucket, in.S3Prefix,
+			in.GDriveFolderID, s3Stored, gdriveStored)
 		if err != nil {
 			return Job{}, err
 		}
-		return s.GetJob(ctx, id)
+		return s.GetJob(ctx, jobID)
 	}
 	_, err := s.db.ExecContext(ctx, `UPDATE backup_jobs SET
 		name = ?, type = ?, server_id = ?, database_ref = ?, source_path = ?,
 		exclude_patterns = ?, schedule_kind = ?, schedule_time = ?, schedule_weekday = ?,
 		target_local_dir = ?, target_remote_dir = ?, keep_last_n = ?, keep_days = ?,
-		compression = ?, enabled = ?, updated_at = ? WHERE id = ?`,
+		compression = ?, enabled = ?, updated_at = ?,
+		destination = ?, s3_endpoint = ?, s3_region = ?, s3_bucket = ?, s3_prefix = ?,
+		gdrive_folder_id = ?, s3_access_configured = ?, gdrive_access_configured = ?
+		WHERE id = ?`,
 		in.Name, in.Type, in.ServerID, nullIfEmpty(refJSON), nullIfEmpty(in.SourcePath),
 		string(excludesJSON), in.ScheduleKind, in.ScheduleTime, in.ScheduleWeekday,
 		in.TargetLocalDir, in.TargetRemoteDir, in.KeepLastN, in.KeepDays,
-		compression, enabled, now, in.ID)
+		compression, enabled, now,
+		in.Destination, in.S3Endpoint, in.S3Region, in.S3Bucket, in.S3Prefix,
+		in.GDriveFolderID, s3Stored, gdriveStored, in.ID)
 	if err != nil {
 		return Job{}, err
 	}
@@ -601,6 +707,31 @@ func normaliseJobInput(in JobInput, existing Job) JobInput {
 	}
 	in.TargetLocalDir = strings.TrimSpace(in.TargetLocalDir)
 	in.TargetRemoteDir = strings.TrimRight(strings.TrimSpace(in.TargetRemoteDir), "/")
+	in.Destination = strings.ToLower(strings.TrimSpace(in.Destination))
+	in.S3Endpoint = strings.TrimRight(strings.TrimSpace(in.S3Endpoint), "/")
+	in.S3Region = strings.ToLower(strings.TrimSpace(in.S3Region))
+	in.S3Bucket = strings.TrimSpace(in.S3Bucket)
+	in.S3Prefix = strings.Trim(strings.TrimSpace(in.S3Prefix), "/")
+	in.GDriveFolderID = strings.TrimSpace(in.GDriveFolderID)
+	if in.Destination == "" {
+		switch {
+		case in.TargetLocalDir != "" && in.TargetRemoteDir != "":
+			in.Destination = DestinationBoth
+		case in.TargetRemoteDir != "":
+			in.Destination = DestinationServer
+		case in.TargetLocalDir != "":
+			in.Destination = DestinationLocal
+		}
+	}
+	switch in.Destination {
+	case DestinationServer:
+		in.TargetLocalDir = ""
+	case DestinationLocal:
+		in.TargetRemoteDir = ""
+	case DestinationS3, DestinationGoogleDrive:
+		in.TargetLocalDir = ""
+		in.TargetRemoteDir = ""
+	}
 	in.ExcludePatterns = cleanPatterns(in.ExcludePatterns)
 	if in.Type == TypeFiles {
 		in.DatabaseRef = nil
@@ -670,15 +801,64 @@ func (s *Service) validateJob(ctx context.Context, in *JobInput) error {
 	default:
 		return apperr.New("backup_schedule_invalid", "schedule must be manual, daily or weekly")
 	}
-	if in.TargetLocalDir == "" && in.TargetRemoteDir == "" {
-		return apperr.New("backup_target_required", "choose a local folder, an on-server folder, or both")
+	switch in.Destination {
+	case "":
+		return apperr.New("backup_target_required", "choose a destination")
+	case DestinationServer:
+		if in.TargetRemoteDir == "" {
+			return apperr.New("backup_target_required", "choose the on-server backup folder")
+		}
+	case DestinationLocal:
+		if in.TargetLocalDir == "" {
+			return apperr.New("backup_target_required", "choose the local download folder")
+		}
+	case DestinationBoth:
+		if in.TargetLocalDir == "" || in.TargetRemoteDir == "" {
+			return apperr.New("backup_target_required", "choose both a local folder and an on-server folder")
+		}
+	case DestinationS3:
+		if in.S3Endpoint == "" {
+			return apperr.New("backup_s3_endpoint_required", "enter the S3 endpoint URL")
+		}
+		lower := strings.ToLower(in.S3Endpoint)
+		if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+			return apperr.New("backup_s3_endpoint_invalid", "the S3 endpoint must start with http:// or https://")
+		}
+		if in.S3Bucket == "" {
+			return apperr.New("backup_s3_bucket_required", "enter the S3 bucket name")
+		}
+		if strings.ContainsAny(in.S3Bucket, "/\\ \t\r\n") {
+			return apperr.New("backup_s3_bucket_invalid", "enter a valid S3 bucket name")
+		}
+	case DestinationGoogleDrive:
+		if in.GDriveFolderID == "" {
+			return apperr.New("backup_gdrive_folder_required", "enter the Google Drive folder ID")
+		}
+		if strings.ContainsAny(in.GDriveFolderID, " \t\r\n") {
+			return apperr.New("backup_gdrive_folder_invalid", "enter a valid Google Drive folder ID")
+		}
+	default:
+		return apperr.New("backup_destination_invalid", "destination must be server, local, s3 or google_drive")
 	}
-	if in.TargetLocalDir != "" && !isLocalPath(in.TargetLocalDir) {
-		return apperr.New("backup_local_dir_invalid", "local folder must be an absolute path")
-	}
-	if in.TargetRemoteDir != "" {
-		if err := validateRemoteDir(in.TargetRemoteDir); err != nil {
-			return err
+	switch in.Destination {
+	case DestinationLocal:
+		if in.TargetLocalDir != "" && !isLocalPath(in.TargetLocalDir) {
+			return apperr.New("backup_local_dir_invalid", "local folder must be an absolute path")
+		}
+	case DestinationServer:
+		if in.TargetRemoteDir != "" {
+			if err := validateRemoteDir(in.TargetRemoteDir); err != nil {
+				return err
+			}
+		}
+	case DestinationBoth:
+		if in.TargetLocalDir != "" && !isLocalPath(in.TargetLocalDir) {
+			return apperr.New("backup_local_dir_invalid", "local folder must be an absolute path")
+		}
+		if in.TargetRemoteDir != "" {
+			if err := validateRemoteDir(in.TargetRemoteDir); err != nil {
+				return err
+			}
 		}
 	}
 	if in.Type == TypeFiles {

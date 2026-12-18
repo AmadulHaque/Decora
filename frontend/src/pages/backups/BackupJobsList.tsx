@@ -249,8 +249,25 @@ function JobCard(props: {
     : "Never run";
   const hasRetention = job.keepLastN > 0 || job.keepDays > 0;
   const targets = [
-    job.targetLocalDir ? `This computer: ${job.targetLocalDir}` : "",
-    job.targetRemoteDir ? `Server: ${job.targetRemoteDir}` : "",
+    job.destination === "s3" ? `${job.s3Endpoint || ""} · ${job.s3Bucket || ""}` : "",
+    job.destination === "google_drive" ? `Folder: ${job.gdriveFolderId || ""}` : "",
+    job.destination === "server" || job.destination === "both"
+      ? job.targetRemoteDir
+        ? `Server: ${job.targetRemoteDir}`
+        : ""
+      : "",
+    job.destination === "local" || job.destination === "both"
+      ? job.targetLocalDir
+        ? `This computer: ${job.targetLocalDir}`
+        : ""
+      : !job.destination
+        ? [
+            job.targetLocalDir ? `This computer: ${job.targetLocalDir}` : "",
+            job.targetRemoteDir ? `Server: ${job.targetRemoteDir}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : "",
   ]
     .filter(Boolean)
     .join(" · ");

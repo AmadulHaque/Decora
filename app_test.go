@@ -301,7 +301,7 @@ func TestSettingsMigrationPreservesCustomBrandAndUsedServices(t *testing.T) {
 	if settings["brand_name"] != "Test" {
 		t.Errorf("custom brand was reset: %q", settings["brand_name"])
 	}
-	want := `["finance","servers","domains","backups","notes"]`
+	want := `["finance","servers","notes"]`
 	if settings["enabled_services"] != want {
 		t.Errorf("enabled services = %q, want %q", settings["enabled_services"], want)
 	}
@@ -389,7 +389,7 @@ func TestFreshSettingsUseDecoraAndFinance(t *testing.T) {
 	if settings["google_sheet_name"] != "Decora Finance" {
 		t.Errorf("fresh sheet name = %q", settings["google_sheet_name"])
 	}
-	if settings["enabled_services"] != `["finance","domains","backups"]` {
+	if settings["enabled_services"] != `["finance","servers","databases","notes"]` {
 		t.Errorf("fresh services = %q", settings["enabled_services"])
 	}
 }
@@ -494,7 +494,7 @@ func TestPublicEditionExcludesFinance(t *testing.T) {
 	if settings["brand_name"] != "Decora" {
 		t.Errorf("public brand = %q", settings["brand_name"])
 	}
-	if settings["enabled_services"] != `["servers","databases","domains","backups","notes"]` {
+	if settings["enabled_services"] != `["servers","databases","notes"]` {
 		t.Errorf("public enabled services = %q", settings["enabled_services"])
 	}
 	if _, err := app.GetAccounts(false); err == nil || !strings.Contains(err.Error(), "public Decora") {
@@ -524,8 +524,8 @@ func TestPublicEditionExcludesFinance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if settings["enabled_services"] != `["servers","domains","backups"]` {
-		t.Errorf("normalized public services = %q, want [\"servers\",\"domains\",\"backups\"]", settings["enabled_services"])
+	if settings["enabled_services"] != `["servers"]` {
+		t.Errorf("normalized public services = %q, want [\"servers\"]", settings["enabled_services"])
 	}
 }
 

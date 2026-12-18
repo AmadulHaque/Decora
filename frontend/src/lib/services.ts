@@ -1,7 +1,7 @@
 import type { ShellTab, TabKind } from "./types";
 import { APP_EDITION, type Edition } from "./edition";
 
-export type ServiceId = "finance" | "servers" | "databases" | "domains" | "backups" | "notes";
+export type ServiceId = "finance" | "servers" | "databases" | "notes";
 
 export interface ServiceMeta {
   id: ServiceId;
@@ -14,8 +14,6 @@ const ALL_SERVICE_IDS: ServiceId[] = [
   "finance",
   "servers",
   "databases",
-  "domains",
-  "backups",
   "notes",
 ];
 
@@ -45,18 +43,6 @@ const ALL_SERVICE_META: ServiceMeta[] = [
     label: "Databases",
     icon: "database",
     description: "PostgreSQL, MySQL and SQLite workspaces.",
-  },
-  {
-    id: "domains",
-    label: "Domains",
-    icon: "globe",
-    description: "Domain, SSL and DNS expiry tracking.",
-  },
-  {
-    id: "backups",
-    label: "Backups",
-    icon: "shield",
-    description: "Server and database backup jobs, history and restore.",
   },
   {
     id: "notes",
@@ -100,10 +86,6 @@ export function serviceForTab(kind: TabKind): ServiceId | null {
       return "servers";
     case "database":
       return "databases";
-    case "domains":
-      return "domains";
-    case "backups":
-      return "backups";
     case "notes":
       return "notes";
     default:

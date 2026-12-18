@@ -30,11 +30,14 @@ func problem(plain, detail string) error {
 }
 
 type backupResult struct {
-	size       int64
-	checksum   string
-	localPath  string
-	remotePath string
-	verified   bool
+	size              int64
+	checksum          string
+	localPath         string
+	remotePath        string
+	fileName          string
+	destination       string
+	destinationDetail string
+	verified          bool
 }
 
 func (s *Service) emitProgress(p Progress) {
@@ -68,9 +71,9 @@ func (s *Service) startRun(job Job, trigger, scheduledFor string) (Run, error) {
 		slot = scheduledFor
 	}
 	_, err := s.db.ExecContext(context.Background(), `INSERT INTO backup_runs
-		(id, job_id, server_id, trigger_kind, status, scheduled_for, started_at, created_by_app)
-		VALUES (?, ?, ?, ?, 'running', ?, ?, 1)`,
-		id, job.ID, job.ServerID, trigger, slot, now)
+		(id, job_id, server_id, trigger_kind, status, scheduled_for, started_at, created_by_app, destination)
+		VALUES (?, ?, ?, ?, 'running', ?, ?, 1, ?)`,
+		id, job.ID, job.ServerID, trigger, slot, now, job.Destination)
 	if err != nil {
 		if isUniqueConstraint(err) {
 			return Run{}, apperr.New("backup_slot_exists", "this scheduled backup slot already ran")
@@ -189,7 +192,21 @@ func (s *Service) performBackup(ctx context.Context, run Run, job Job) (backupRe
 
 	localFinal := ""
 	localTemp := ""
-	if job.TargetLocalDir != "" {
+	destination := job.Destination
+	if destination == "" {
+		switch {
+		case job.TargetLocalDir != "" && job.TargetRemoteDir != "":
+			destination = DestinationBoth
+		case job.TargetRemoteDir != "":
+			destination = DestinationServer
+		case job.TargetLocalDir != "":
+			destination = DestinationLocal
+		}
+	}
+	wantLocal := job.TargetLocalDir != "" && (destination == DestinationLocal || destination == DestinationBoth)
+	wantRemote := job.TargetRemoteDir != "" && (destination == DestinationServer || destination == DestinationBoth)
+	cloud := destination == DestinationS3 || destination == DestinationGoogleDrive
+	if wantLocal {
 		localDir, err := expandLocalPath(job.TargetLocalDir)
 		if err != nil {
 			return backupResult{}, problem("The local backup folder is not usable.", err.Error())
@@ -203,6 +220,14 @@ func (s *Service) performBackup(ctx context.Context, run Run, job Job) (backupRe
 		if _, err := os.Stat(localFinal); err == nil {
 			return backupResult{}, problem("A backup file with this name already exists on this computer: "+fileName, "")
 		}
+	}
+	if cloud {
+		tempDir := filepath.Join(os.TempDir(), "decora-backup-"+run.ID)
+		if err := os.MkdirAll(tempDir, 0o700); err != nil {
+			return backupResult{}, problem("Could not create a temporary folder for the backup.", err.Error())
+		}
+		defer func() { _ = os.RemoveAll(tempDir) }()
+		localTemp = filepath.Join(tempDir, fileName)
 	}
 
 	plan, err := planBackupCommand(job, src, remoteTempDir, remoteTempFile)
@@ -309,7 +334,7 @@ func (s *Service) performBackup(ctx context.Context, run Run, job Job) (backupRe
 	}
 
 	remoteFinal := ""
-	if job.TargetRemoteDir != "" {
+	if wantRemote && job.TargetRemoteDir != "" {
 		remoteFinal = path.Join(job.TargetRemoteDir, fileName)
 		s.emitProgress(Progress{
 			RunID: run.ID, JobID: job.ID, ServerID: job.ServerID,
@@ -330,7 +355,33 @@ func (s *Service) performBackup(ctx context.Context, run Run, job Job) (backupRe
 		}
 	}
 
-	if localTemp != "" {
+	destinationDetail := ""
+	if cloud && localTemp != "" {
+		s.emitProgress(Progress{
+			RunID: run.ID, JobID: job.ID, ServerID: job.ServerID,
+			Phase: "upload", Message: "Uploading to " + destinationLabel(destination),
+		})
+		var detail string
+		var err error
+		if destination == DestinationS3 {
+			detail, err = s.uploadS3(ctx, job, localTemp, fileName)
+		} else {
+			detail, err = s.uploadGoogleDrive(ctx, job, localTemp, fileName)
+		}
+		if err != nil {
+			var target *apperr.Error
+			if errors.As(err, &target) {
+				return backupResult{}, problem(target.Message, err.Error())
+			}
+			if ctx.Err() != nil {
+				return backupResult{}, ctx.Err()
+			}
+			return backupResult{}, problem("Could not upload the backup to "+destinationLabel(destination)+".", err.Error())
+		}
+		destinationDetail = detail
+	}
+
+	if localTemp != "" && localFinal != "" {
 		if _, err := os.Stat(localFinal); err == nil {
 			if remoteFinal != "" {
 				cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -350,12 +401,32 @@ func (s *Service) performBackup(ctx context.Context, run Run, job Job) (backupRe
 	}
 
 	return backupResult{
-		size:       size,
-		checksum:   remoteHash,
-		localPath:  localFinal,
-		remotePath: remoteFinal,
-		verified:   true,
+		size:              size,
+		checksum:          remoteHash,
+		localPath:         localFinal,
+		remotePath:        remoteFinal,
+		fileName:          fileName,
+		destination:       destination,
+		destinationDetail: destinationDetail,
+		verified:          true,
 	}, nil
+}
+
+func destinationLabel(destination string) string {
+	switch destination {
+	case DestinationS3:
+		return "S3"
+	case DestinationGoogleDrive:
+		return "Google Drive"
+	case DestinationLocal:
+		return "this computer"
+	case DestinationBoth:
+		return "this computer and the server"
+	case DestinationServer:
+		return "the server"
+	default:
+		return "the destination"
+	}
 }
 
 func (s *Service) resolveEngineSource(ctx context.Context, job Job) (engineSource, error) {
@@ -413,10 +484,11 @@ func (s *Service) completeRun(run Run, started time.Time, result backupResult) R
 	}
 	_, _ = s.db.ExecContext(context.Background(), `UPDATE backup_runs SET
 		status = 'success', finished_at = ?, duration_ms = ?, size_bytes = ?,
-		checksum_sha256 = ?, local_path = ?, remote_path = ?, verified = 1,
+		checksum_sha256 = ?, local_path = ?, remote_path = ?, destination = ?,
+		destination_detail = ?, file_name = ?, verified = 1,
 		error_message = '', error_detail = '' WHERE id = ?`,
 		finished, duration, result.size, result.checksum, result.localPath,
-		result.remotePath, run.ID)
+		result.remotePath, result.destination, result.destinationDetail, result.fileName, run.ID)
 	updated, err := s.GetRun(context.Background(), run.ID)
 	if err != nil {
 		updated = run

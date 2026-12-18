@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
-import type { ServerProbe, ServerRecord } from "../lib/types";
+import type { DatabaseRecord, ServerProbe, ServerRecord, SettingsMap } from "../lib/types";
 import { Icon, Spinner } from "../components/ui";
 import ServerOverviewPanel from "./server/ServerOverviewPanel";
 import ServerTerminal from "./server/ServerTerminal";
@@ -9,6 +9,7 @@ import ServerSectionPanel from "./server/ServerSectionPanel";
 import ServerQuickActions from "./server/ServerQuickActions";
 import ServerWebServer from "./server/ServerWebServer";
 import ServerDeploy from "./server/ServerDeploy";
+import BackupsTab from "./BackupsTab";
 import ServerDatabases from "./server/ServerDatabases";
 import ServerRuntimes from "./server/ServerRuntimes";
 import ServerPm2 from "./server/ServerPm2";
@@ -27,6 +28,7 @@ type Section =
   | "docker"
   | "web"
   | "deploy"
+  | "backups"
   | "databases"
   | "runtimes"
   | "pm2"
@@ -52,6 +54,7 @@ const NAV: NavItem[] = [
   { id: "docker", label: "Docker", icon: "docker", serverOnly: true },
   { id: "web", label: "Web server", icon: "globe", serverOnly: true },
   { id: "deploy", label: "Deploy", icon: "upload", serverOnly: true },
+  { id: "backups", label: "Backups", icon: "shield", serverOnly: true },
   { id: "databases", label: "Databases", icon: "database", serverOnly: true },
   { id: "runtimes", label: "Runtimes", icon: "code", serverOnly: true },
   { id: "pm2", label: "PM2", icon: "bolt", serverOnly: true },
@@ -70,6 +73,9 @@ const SECTION_META: Record<string, { title: string }> = {
   },
   deploy: {
     title: "Deploy",
+  },
+  backups: {
+    title: "Backups",
   },
   databases: {
     title: "Databases",
@@ -94,7 +100,14 @@ const SECTION_META: Record<string, { title: string }> = {
   },
 };
 
-export default function ServerTab(props: { server?: ServerRecord; sidebarCollapsed?: boolean }) {
+export default function ServerTab(props: {
+  server?: ServerRecord;
+  sidebarCollapsed?: boolean;
+  servers: ServerRecord[];
+  databases: DatabaseRecord[];
+  settings: SettingsMap;
+  onDataChanged: () => void;
+}) {
   const server = props.server;
   const [section, setSection] = useState<Section>("overview");
   const [terminalMounted, setTerminalMounted] = useState(false);
@@ -306,6 +319,18 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
             {section === "deploy" && server && (
               <ServerDeploy key={server.id} server={server} reloadKey={sectionReload} />
             )}
+            {section === "backups" && server && (
+              <BackupsTab
+                key={server.id}
+                embedded
+                serverId={server.id}
+                refreshKey={sectionReload}
+                settings={props.settings}
+                servers={props.servers}
+                databases={props.databases}
+                onDataChanged={props.onDataChanged}
+              />
+            )}
             {section === "databases" && server && (
               <ServerDatabases key={server.id} serverId={server.id} reloadKey={sectionReload} />
             )}
@@ -338,6 +363,7 @@ export default function ServerTab(props: { server?: ServerRecord; sidebarCollaps
               section !== "files" &&
               section !== "web" &&
               section !== "deploy" &&
+              section !== "backups" &&
               section !== "databases" &&
               section !== "runtimes" &&
               section !== "pm2" &&

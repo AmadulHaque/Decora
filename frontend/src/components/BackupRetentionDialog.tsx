@@ -149,6 +149,7 @@ export default function BackupRetentionDialog(props: {
                         <div className="bkp-retention-paths mono">
                           {item.localPath && <span>Local: {item.localPath}</span>}
                           {item.remotePath && <span>Server: {item.remotePath}</span>}
+                          {item.destinationDetail && <span>Destination: {item.destinationDetail}</span>}
                         </div>
                       </div>
                     </div>

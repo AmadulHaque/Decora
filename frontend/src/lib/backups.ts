@@ -56,11 +56,26 @@ export function storageModeFor(job: BackupJob): "local" | "remote" | "both" {
   return "local";
 }
 
+export function destinationFor(job: BackupJob): string {
+  if (job.destination) return job.destination;
+  const local = Boolean(job.targetLocalDir);
+  const remote = Boolean(job.targetRemoteDir);
+  if (local && remote) return "both";
+  if (remote) return "server";
+  return "local";
+}
+
 export function storageTargetLabel(job: BackupJob): string {
-  const mode = storageModeFor(job);
-  if (mode === "both") return "This computer + server";
-  if (mode === "remote") return "On the server";
-  return "This computer";
+  const destination = destinationFor(job);
+  if (destination === "s3") {
+    const bucket = job.s3Bucket || "bucket";
+    const prefix = (job.s3Prefix || "").replace(/^\/+|\/+$/g, "");
+    return `S3 · ${bucket}${prefix ? `/${prefix}` : ""}`;
+  }
+  if (destination === "google_drive") return "Google Drive";
+  if (destination === "server") return "Same server folder";
+  if (destination === "both") return "This computer + server";
+  return "Local download";
 }
 
 export function jobSourceLabel(job: BackupJob): string {

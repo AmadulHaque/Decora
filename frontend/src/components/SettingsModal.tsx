@@ -15,7 +15,6 @@ export type SettingsSection =
   | "general"
   | "connection"
   | "services"
-  | "backups"
   | "security"
   | "updates"
   | "backup";
@@ -24,7 +23,6 @@ const SECTIONS: { id: SettingsSection; label: string; icon: string }[] = [
   { id: "general", label: "General", icon: "gear" },
   { id: "connection", label: "Connection", icon: "link" },
   { id: "services", label: "Services", icon: "layers" },
-  { id: "backups", label: "Backups", icon: "shield" },
   { id: "security", label: "Security", icon: "shield" },
   { id: "updates", label: "Updates", icon: "download" },
   { id: "backup", label: "Backup", icon: "save" },
@@ -86,9 +84,6 @@ export default function SettingsModal(props: {
             enabled={props.enabledServices}
             onChange={props.onServicesChange}
           />
-        )}
-        {section === "backups" && (
-          <BackupsSettings settings={props.settings} onChange={props.onChange} />
         )}
         {section === "security" && <Security />}
         {section === "updates" && <Updates i18n={props.i18n} version={props.version} />}
@@ -1158,85 +1153,6 @@ function Updates(props: { i18n: I18n; version: string }) {
       <p className="text-faint text-small" style={{ marginTop: 12 }}>
         {t("settings.dataNote")}
       </p>
-    </>
-  );
-}
-
-function BackupsSettings(props: {
-  settings: SettingsMap;
-  onChange: (key: string, value: string) => Promise<void>;
-}) {
-  const [picking, setPicking] = useState(false);
-  const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
-  const folder = props.settings.backups_local_dir || "";
-  const notifyOn = props.settings.backups_notify !== "false";
-
-  async function pickFolder() {
-    setPicking(true);
-    setError("");
-    setMessage("");
-    try {
-      const chosen = await api.pickBackupFolder();
-      if (chosen) {
-        await props.onChange("backups_local_dir", chosen);
-        setMessage("Saved");
-      }
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setPicking(false);
-    }
-  }
-
-  return (
-    <>
-      <h3 className="settings-section-title">Backups</h3>
-      <label className="field">
-        <span>Default local backup folder</span>
-        <input readOnly value={folder} placeholder="Choose a folder" />
-      </label>
-      <div className="bkp-settings-actions">
-        <button
-          type="button"
-          className="btn secondary"
-          onClick={() => void pickFolder()}
-          disabled={picking}
-        >
-          {picking ? <Spinner size={13} /> : <Icon name="folder" size={13} />}
-          Choose folder
-        </button>
-        {message && <span className="text-faint text-small">{message}</span>}
-      </div>
-      {error && <div className="form-error">{error}</div>}
-
-      <div className="divider" />
-
-      <div className="setting-row">
-        <div>
-          <div className="setting-label">Notify on backup failures and overdue backups</div>
-        </div>
-        <label className="switch">
-          <input
-            type="checkbox"
-            checked={notifyOn}
-            aria-label="Notify on backup failures and overdue backups"
-            onChange={(e) =>
-              props.onChange("backups_notify", e.target.checked ? "true" : "false")
-            }
-          />
-          <span />
-        </label>
-      </div>
-
-      <div className="setting-row">
-        <div>
-          <div className="setting-label">Missed schedules</div>
-        </div>
-        <span className="bkp-badge">
-          <Icon name="clock" size={12} /> Ask first
-        </span>
-      </div>
     </>
   );
 }

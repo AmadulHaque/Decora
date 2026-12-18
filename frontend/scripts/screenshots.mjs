@@ -24,7 +24,6 @@ const PROCESSES_SHOTS = process.env.PROCESSES_SHOTS === "1";
 const USERS_SHOTS = process.env.USERS_SHOTS === "1";
 const FIREWALL_SHOTS = process.env.FIREWALL_SHOTS === "1";
 const DESIGN_SHOTS = process.env.DESIGN_SHOTS === "1";
-const DOMAINS_SHOTS = process.env.DOMAINS_SHOTS === "1";
 const BACKUPS_SHOTS = process.env.BACKUPS_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
 const OUT = join(OUT_ROOT, PHASE);
@@ -78,8 +77,8 @@ function mockBackend({ theme, brandName, edition }) {
     language: "en",
     enabled_services: JSON.stringify(
       edition === "public"
-        ? ["servers", "databases", "domains", "backups", "notes"]
-        : ["finance", "servers", "databases", "domains", "backups", "notes"],
+        ? ["servers", "databases", "notes"]
+        : ["finance", "servers", "databases", "notes"],
     ),
     services_initialized: "true",
     finance_storage: "local",
@@ -1283,37 +1282,38 @@ function mockBackend({ theme, brandName, edition }) {
   const checksumOf = (char) => char.repeat(64);
   const backupJobDefs = [
     {
-      id: "bj-pg", name: "PostgreSQL nightly", type: "database", serverId: "srv-1",
+      id: "bj-pg", name: "PostgreSQL nightly", type: "database", serverId: "srv-1", destination: "server",
       databaseRef: { databaseId: "db-1", engine: "postgresql", database: "decora", host: "127.0.0.1", port: 5432, username: "app" },
       scheduleKind: "daily", scheduleTime: "02:00", scheduleWeekday: 0,
-      targetLocalDir: backupLocalDir, targetRemoteDir: backupRemoteDir,
+      targetLocalDir: "", targetRemoteDir: backupRemoteDir,
       keepLastN: 7, keepDays: 30, compression: true, enabled: true,
       overdue: false, nextDue: "2026-12-18T02:00:00Z",
       createdAt: "2026-12-01T09:00:00Z", updatedAt: backupNowIso,
     },
     {
-      id: "bj-mysql", name: "MySQL analytics", type: "database", serverId: "srv-2",
+      id: "bj-mysql", name: "MySQL analytics", type: "database", serverId: "srv-1", destination: "local",
       databaseRef: { databaseId: "db-3", engine: "mysql", database: "analytics", host: "10.0.0.24", port: 3306, username: "root" },
       scheduleKind: "daily", scheduleTime: "03:30", scheduleWeekday: 0,
-      targetLocalDir: backupLocalDir, targetRemoteDir: backupRemoteDir,
+      targetLocalDir: backupLocalDir, targetRemoteDir: "",
       keepLastN: 3, keepDays: 14, compression: true, enabled: true,
       overdue: true, overdueReason: "No successful backup in 48 hours", nextDue: "2026-12-18T03:30:00Z",
       createdAt: "2026-12-01T09:00:00Z", updatedAt: backupNowIso,
     },
     {
-      id: "bj-files", name: "Shop storage files", type: "files", serverId: "srv-1",
+      id: "bj-files", name: "Shop storage files", type: "files", serverId: "srv-1", destination: "s3", s3Endpoint: "https://s3.example.com", s3Region: "us-east-1", s3Bucket: "decora-backups", s3Prefix: "production", s3CredentialsStored: true,
       sourcePath: "/var/www/rongomonch/current/storage", excludePatterns: ["*.log", "cache"],
       scheduleKind: "daily", scheduleTime: "04:00", scheduleWeekday: 0,
-      targetLocalDir: backupLocalDir, targetRemoteDir: backupRemoteDir,
+      targetLocalDir: "", targetRemoteDir: "",
       keepLastN: 2, keepDays: 0, compression: true, enabled: true,
       overdue: false, nextDue: "2026-12-18T04:00:00Z",
       createdAt: "2026-12-02T09:00:00Z", updatedAt: backupNowIso,
     },
     {
-      id: "bj-manual", name: "Manual database dump", type: "database", serverId: "srv-1",
+      id: "bj-manual", name: "Manual database dump", type: "database", serverId: "srv-1", destination: "google_drive",
+      gdriveFolderId: "1AbCdEfGhIjKlMnOpQrStUvWxYz", gdriveCredentialsStored: true,
       databaseRef: { databaseId: "db-1", engine: "postgresql", database: "decora", host: "127.0.0.1", port: 5432, username: "app" },
       scheduleKind: "manual", scheduleTime: "02:00", scheduleWeekday: 0,
-      targetLocalDir: backupLocalDir, targetRemoteDir: "",
+      targetLocalDir: "", targetRemoteDir: "",
       keepLastN: 0, keepDays: 0, compression: true, enabled: false,
       overdue: false, nextDue: "",
       createdAt: "2026-12-10T09:00:00Z", updatedAt: backupNowIso,
@@ -1341,7 +1341,7 @@ function mockBackend({ theme, brandName, edition }) {
       errorMessage: "", errorDetail: "", verified: true, createdByApp: true,
     },
     {
-      id: "run-mysql-2", jobId: "bj-mysql", jobName: "MySQL analytics", serverId: "srv-2", serverName: "Staging",
+      id: "run-mysql-2", jobId: "bj-mysql", jobName: "MySQL analytics", serverId: "srv-1", serverName: "Production VPS",
       trigger: "manual", status: "failed", scheduledFor: "",
       startedAt: "2026-12-17T08:15:02Z", finishedAt: "2026-12-17T08:15:04Z", durationMs: 2100,
       sizeBytes: 0, checksumSha256: "", localPath: "", remotePath: "", fileName: "",
@@ -1350,7 +1350,7 @@ function mockBackend({ theme, brandName, edition }) {
       verified: false, createdByApp: true,
     },
     {
-      id: "run-mysql-1", jobId: "bj-mysql", jobName: "MySQL analytics", serverId: "srv-2", serverName: "Staging",
+      id: "run-mysql-1", jobId: "bj-mysql", jobName: "MySQL analytics", serverId: "srv-1", serverName: "Production VPS",
       trigger: "scheduled", status: "success", scheduledFor: "2026-12-14T03:30:00Z",
       startedAt: "2026-12-14T03:30:04Z", finishedAt: "2026-12-14T03:31:02Z", durationMs: 58000,
       sizeBytes: 134217728, checksumSha256: checksumOf("c"),
@@ -1393,7 +1393,7 @@ function mockBackend({ theme, brandName, edition }) {
   let backupRestores = [];
   let backupMissed = [
     {
-      jobId: "bj-mysql", jobName: "MySQL analytics", serverId: "srv-2", serverName: "Staging",
+      jobId: "bj-mysql", jobName: "MySQL analytics", serverId: "srv-1", serverName: "Production VPS",
       scheduledFor: "2026-12-17T03:30:00Z", scheduleKind: "daily", scheduleTime: "03:30", scheduleWeekday: 0,
     },
   ];
@@ -3610,6 +3610,14 @@ function mockBackend({ theme, brandName, edition }) {
           scheduleWeekday: input.scheduleWeekday || 0,
           targetLocalDir: input.targetLocalDir || "",
           targetRemoteDir: input.targetRemoteDir || "",
+          destination: input.destination || existing.destination || "server",
+          s3Endpoint: input.s3Endpoint || "",
+          s3Region: input.s3Region || "",
+          s3Bucket: input.s3Bucket || "",
+          s3Prefix: input.s3Prefix || "",
+          gdriveFolderId: input.gdriveFolderId || "",
+          s3CredentialsStored: Boolean(input.s3AccessKeyId && input.s3SecretAccessKey) || Boolean(existing.s3CredentialsStored),
+          gdriveCredentialsStored: Boolean(input.gdriveServiceAccountJson) || Boolean(existing.gdriveCredentialsStored),
           keepLastN: input.keepLastN || 0,
           keepDays: input.keepDays || 0,
           compression: input.compression !== false,
@@ -3633,6 +3641,14 @@ function mockBackend({ theme, brandName, edition }) {
         scheduleWeekday: input.scheduleWeekday || 0,
         targetLocalDir: input.targetLocalDir || "",
         targetRemoteDir: input.targetRemoteDir || "",
+        destination: input.destination || "server",
+        s3Endpoint: input.s3Endpoint || "",
+        s3Region: input.s3Region || "",
+        s3Bucket: input.s3Bucket || "",
+        s3Prefix: input.s3Prefix || "",
+        gdriveFolderId: input.gdriveFolderId || "",
+        s3CredentialsStored: Boolean(input.s3AccessKeyId && input.s3SecretAccessKey),
+        gdriveCredentialsStored: Boolean(input.gdriveServiceAccountJson),
         keepLastN: input.keepLastN || 0,
         keepDays: input.keepDays || 0,
         compression: input.compression !== false,
@@ -4341,15 +4357,7 @@ async function captureDesign(page, theme) {
   await openServerPage("Firewall", ".fw-table tbody tr");
   await capture("firewall");
 
-  await home();
-  await page.locator(".service-hub-card").filter({ hasText: "Domains" }).click();
-  await page.waitForSelector(".dom-hero", { timeout: 5000 });
-  await page.waitForSelector(".dom-row", { timeout: 5000 });
-  await capture("domains");
-
-  await home();
-  await page.locator(".service-hub-card").filter({ hasText: "Backups" }).click();
-  await page.waitForSelector(".bkp-job-list", { timeout: 5000 });
+  await openServerPage("Backups", ".server-backups-embedded .bkp-job-list");
   await capture("backups");
 
   await home();
@@ -5698,176 +5706,6 @@ async function captureDocker(page, theme) {
   }
 }
 
-async function captureDomains(page, theme) {
-  const clearToasts = async () => {
-    try {
-      await page.evaluate(() => {
-        document.querySelectorAll(".toast-close").forEach((button) => button.click());
-      });
-    } catch {}
-    await page.waitForTimeout(120);
-  };
-  const assertNoOverflow = async (label) => {
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth + 1,
-    );
-    if (overflow) throw new Error(`${label} has horizontal overflow`);
-  };
-
-  const card = page.locator(".service-hub-card").filter({ hasText: "Domains" });
-  await card.waitFor();
-  const homeText = await card.innerText();
-  if (!homeText.includes("expiring soon")) {
-    throw new Error(`Domains home card missing expiring warning: ${homeText}`);
-  }
-  await shot(page, `home-domains-${theme}`);
-
-  await card.click();
-  await page.waitForSelector(".dom-hero", { timeout: 5000 });
-  await page.waitForSelector(".dom-row");
-  await page.waitForTimeout(350);
-  if ((await page.locator(".dom-row").count()) !== 5) {
-    throw new Error("Domains list did not render all 5 rows");
-  }
-  if ((await page.locator(".dom-alert-banner .dom-alert-row").count()) !== 2) {
-    throw new Error("Domains alert banner did not show the 2 active alerts");
-  }
-  await assertNoOverflow("Domains list");
-  const tableOverflow = await page
-    .locator(".dom-table-wrap")
-    .evaluate((el) => el.scrollWidth > el.clientWidth + 1);
-  if (tableOverflow) throw new Error("Domains table overflows horizontally");
-  for (const selector of [".dom-toolbar", ".dom-list-head"]) {
-    const clipped = await page
-      .locator(selector)
-      .evaluate((el) => el.scrollWidth > el.clientWidth + 1);
-    if (clipped) throw new Error(`${selector} overflows horizontally`);
-  }
-  await shot(page, `domains-list-${theme}`);
-
-  // Domains appears in Settings → Services and can be toggled.
-  await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("button", { name: "Services", exact: true }).click();
-  await page.waitForTimeout(250);
-  const domainsToggle = page.locator(".service-settings-row").filter({ hasText: "Domains" });
-  if ((await domainsToggle.count()) !== 1) {
-    throw new Error("Domains service toggle missing from Settings → Services");
-  }
-  await shot(page, `settings-services-domains-${theme}`);
-  await page.keyboard.press("Escape");
-  await page.waitForTimeout(250);
-
-  // Detail: healthy domain with SSL, DNS, registration lookup and alert history.
-  await page.locator(".dom-row").filter({ hasText: "rongomonch.com" }).click();
-  await page.waitForSelector(".dom-detail", { timeout: 5000 });
-  await page.waitForSelector(".dom-detail-grid");
-  await page.waitForTimeout(350);
-  const detailText = await page.locator(".dom-detail").innerText();
-  for (const required of [
-    "rongomonch.com",
-    "SSL certificate",
-    "DNS records",
-    "Registration lookup",
-    "Alert history",
-    "Use this expiry date",
-  ]) {
-    if (!detailText.includes(required)) {
-      throw new Error(`Domains detail missing "${required}"`);
-    }
-  }
-  if ((await page.locator(".dom-dns-group").count()) < 4) {
-    throw new Error("Domains detail did not group DNS records");
-  }
-  await assertNoOverflow("Domains detail");
-  await shot(page, `domains-detail-${theme}`);
-
-  await page.locator(".dom-detail-head").getByRole("button", { name: "Domains" }).click();
-  await page.waitForSelector(".dom-hero");
-  await page.waitForTimeout(250);
-
-  // Problem certificate / expired domain detail.
-  await page.locator(".dom-row").filter({ hasText: "decora.app" }).click();
-  await page.waitForSelector(".dom-detail");
-  await page.waitForTimeout(300);
-  const problemText = await page.locator(".dom-detail").innerText();
-  if (!problemText.includes("Certificate problem")) {
-    throw new Error("Problem certificate was not marked as a problem");
-  }
-  await shot(page, `domains-detail-problem-${theme}`);
-  await page.locator(".dom-detail-head").getByRole("button", { name: "Domains" }).click();
-  await page.waitForSelector(".dom-hero");
-  await page.waitForTimeout(250);
-
-  // Add form + duplicate warning.
-  await page.getByRole("button", { name: "Add domain", exact: true }).click();
-  await page.waitForSelector('[role="dialog"][aria-label="Add domain"]');
-  await page.waitForTimeout(250);
-  await shot(page, `domains-add-form-${theme}`);
-  await page.locator('[role="dialog"]').getByLabel("Domain name").fill("rongomonch.com");
-  await page.waitForSelector(".dom-dup-warning", { timeout: 4000 });
-  const duplicateText = await page.locator(".dom-dup-warning").innerText();
-  if (!duplicateText.includes("Already tracked")) {
-    throw new Error(`Duplicate warning missing: ${duplicateText}`);
-  }
-  await shot(page, `domains-add-duplicate-${theme}`);
-  await page.locator(".modal-footer").getByRole("button", { name: "Cancel" }).click();
-  await page.waitForTimeout(250);
-
-  // Import dialog: preview, run, result.
-  await page.getByRole("button", { name: "Import", exact: true }).click();
-  await page.waitForSelector('[role="dialog"][aria-label="Import domains"]');
-  const sample = [
-    "import.example.com,Cloudflare,2027-03-01,on",
-    "import.example.com,Cloudflare,2027-03-01,on",
-    "not a domain,Cloudflare,2027-03-01,on",
-    "second.example.org,Namecheap,2027-04-15,off",
-  ].join("\n");
-  await page.locator(".dom-import-text").fill(sample);
-  await page.waitForSelector(".dom-import-summary", { timeout: 4000 });
-  await page.waitForTimeout(300);
-  if ((await page.locator(".dom-invalid-row").count()) !== 1) {
-    throw new Error("Import preview did not list the invalid row");
-  }
-  await shot(page, `domains-import-${theme}`);
-  await page.locator(".modal-footer").getByRole("button", { name: /Import 2 domains/ }).click();
-  await page.waitForSelector(".dom-import-result.done", { timeout: 6000 });
-  await page.waitForTimeout(250);
-  const resultText = await page.locator(".dom-import-result").innerText();
-  if (!resultText.includes("added") || !resultText.includes("skipped")) {
-    throw new Error(`Import result summary missing: ${resultText}`);
-  }
-  await shot(page, `domains-import-result-${theme}`);
-  await page.locator(".modal-footer").getByRole("button", { name: "Close" }).click();
-  await page.waitForTimeout(500);
-  if ((await page.locator(".dom-row").filter({ hasText: "import.example.com" }).count()) !== 1) {
-    throw new Error("Imported domain did not appear in the list");
-  }
-  await clearToasts();
-
-  // Empty state.
-  await page.evaluate(() => {
-    try {
-      localStorage.setItem("__domainsEmpty", "1");
-    } catch {}
-  });
-  await page.reload({ waitUntil: "networkidle" });
-  await page.waitForSelector(".topbar", { timeout: 6000 });
-  await page.waitForTimeout(300);
-  await page.locator(".service-hub-card").filter({ hasText: "Domains" }).click();
-  await page.waitForSelector(".dom-empty-card", { timeout: 5000 });
-  await page.waitForTimeout(250);
-  const emptyText = await page.locator(".dom-empty-card").innerText();
-  if (!emptyText.includes("Add your first domain")) {
-    throw new Error(`Empty state missing first-domain action: ${emptyText}`);
-  }
-  await shot(page, `domains-empty-${theme}`);
-  await page.evaluate(() => {
-    try {
-      localStorage.removeItem("__domainsEmpty");
-    } catch {}
-  });
-}
-
 async function captureBackups(page, theme) {
   const clearToasts = async () => {
     try {
@@ -5883,20 +5721,69 @@ async function captureBackups(page, theme) {
     );
     if (overflow) throw new Error(`${label} has horizontal overflow`);
   };
+  const openServerBackups = async (ready = ".server-backups-embedded .bkp-job-list") => {
+    await page
+      .locator(".service-row")
+      .filter({ hasText: "root@168.144.65.12" })
+      .getByRole("button", { name: "Connect" })
+      .click();
+    await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
+    await page.locator(".service-sidebar").getByRole("button", { name: "Backups", exact: true }).click();
+    await page.waitForSelector(ready, { timeout: 5000 });
+    if (ready.includes("bkp-job-list")) {
+      await page.waitForSelector(".bkp-job-card", { timeout: 5000 });
+    }
+    await page.waitForTimeout(350);
+  };
 
-  const card = page.locator(".service-hub-card").filter({ hasText: "Backups" });
-  await card.waitFor();
-  const homeText = await card.innerText();
-  if (!/(missed|overdue|failed)/.test(homeText)) {
-    throw new Error(`Backups home card missing a warning: ${homeText}`);
+  // Domains and standalone Backups must be gone from the service hub and Settings.
+  if ((await page.locator(".service-hub-card").filter({ hasText: "Domains" }).count()) !== 0) {
+    throw new Error("Domains service card is still visible on Home");
   }
-  await shot(page, `home-backups-${theme}`);
-  await card.click();
-  await page.waitForSelector(".bkp-hero", { timeout: 5000 });
-  await page.waitForSelector(".bkp-job-card");
-  await page.waitForTimeout(350);
+  if ((await page.locator(".service-hub-card").filter({ hasText: "Backups" }).count()) !== 0) {
+    throw new Error("Standalone Backups service card is still visible on Home");
+  }
+  await shot(page, `home-no-domains-backups-${theme}`);
+
+  await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();
+  const settingsNav = page.locator(".settings-nav");
+  await settingsNav.waitFor({ timeout: 4000 });
+  if ((await settingsNav.getByRole("button", { name: "Backups", exact: true }).count()) !== 0) {
+    throw new Error("Duplicate Backups entry is still present in Settings");
+  }
+  if ((await settingsNav.getByRole("button", { name: "Backup", exact: true }).count()) !== 1) {
+    throw new Error("Local Backup section missing from Settings");
+  }
+  await settingsNav.getByRole("button", { name: "Services", exact: true }).click();
+  await page.waitForTimeout(250);
+  if ((await page.locator(".service-settings-row").filter({ hasText: "Domains" }).count()) !== 0) {
+    throw new Error("Domains toggle is still present in Settings → Services");
+  }
+  if ((await page.locator(".service-settings-row").filter({ hasText: "Backups" }).count()) !== 0) {
+    throw new Error("Backups service toggle is still present in Settings → Services");
+  }
+  await shot(page, `settings-services-no-domains-backups-${theme}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(250);
+
+  // Backups lives inside the connected server.
+  await openServerBackups();
+  if (await page.locator(".server-backups-embedded .bkp-hero").isVisible().catch(() => false)) {
+    throw new Error("Embedded Backups still renders the standalone hero");
+  }
   if ((await page.locator(".bkp-job-card").count()) !== 4) {
-    throw new Error("Backups jobs list did not render all 4 jobs");
+    throw new Error("Server Backups did not render all 4 jobs");
+  }
+  const jobsText = await page.locator(".bkp-job-list").innerText();
+  for (const expected of [
+    "Same server folder",
+    "Local download",
+    "S3 · decora-backups/production",
+    "Google Drive",
+  ]) {
+    if (!jobsText.includes(expected)) {
+      throw new Error(`Server Backups list missing destination "${expected}": ${jobsText}`);
+    }
   }
   if ((await page.locator(".bkp-alert-banner.missed").count()) !== 1) {
     throw new Error("Missed-backup banner did not render");
@@ -5904,7 +5791,7 @@ async function captureBackups(page, theme) {
   if ((await page.locator(".bkp-alert-banner.danger").count()) !== 1) {
     throw new Error("Overdue/failed banner did not render");
   }
-  await assertNoOverflow("Backups jobs");
+  await assertNoOverflow("Server Backups jobs");
   for (const selector of [".bkp-list-head", ".bkp-job-card"]) {
     const clipped = await page
       .locator(selector)
@@ -5923,10 +5810,14 @@ async function captureBackups(page, theme) {
   await page.waitForTimeout(350);
   await clearToasts();
 
-  // New job form + check source.
+  // New job form with destination choices and keychain-only credential fields.
   await page.locator(".bkp-list-head").getByRole("button", { name: "New backup job" }).click();
   const formDialog = page.locator('[role="dialog"][aria-label="New backup job"]');
   await formDialog.waitFor({ timeout: 4000 });
+  const lockedServer = await formDialog.getByLabel("Server", { exact: true }).inputValue();
+  if (!lockedServer.includes("Production VPS")) {
+    throw new Error(`New backup job should be locked to the server, got "${lockedServer}"`);
+  }
   await formDialog.getByLabel("Job name").fill("Database nightly");
   await formDialog.getByLabel("Saved database connection").selectOption("db-1");
   await formDialog.locator(".bkp-schedule-toggle").getByRole("button", { name: "Daily" }).click();
@@ -5935,6 +5826,24 @@ async function captureBackups(page, theme) {
   });
   await page.waitForTimeout(250);
   await shot(page, `backups-job-form-${theme}`);
+  for (const label of ["Same server folder", "Local download", "S3", "Google Drive"]) {
+    if ((await formDialog.locator(".bkp-storage-toggle").getByRole("button", { name: label }).count()) !== 1) {
+      throw new Error(`Destination choice missing: ${label}`);
+    }
+  }
+  await formDialog.locator(".bkp-storage-toggle").getByRole("button", { name: "S3", exact: true }).click();
+  await formDialog.getByLabel("S3 endpoint URL").waitFor({ timeout: 3000 });
+  await formDialog.getByLabel("S3 access key ID").fill("AKIA-TEST");
+  await formDialog.getByLabel("S3 secret access key").fill("super-secret");
+  await formDialog.locator(".bkp-form-section").last().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(150);
+  await shot(page, `backups-job-form-s3-${theme}`);
+  await formDialog.locator(".bkp-storage-toggle").getByRole("button", { name: "Google Drive", exact: true }).click();
+  await formDialog.getByLabel("Google Drive folder ID").waitFor({ timeout: 3000 });
+  await formDialog.locator(".bkp-form-section").last().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(150);
+  await shot(page, `backups-job-form-drive-${theme}`);
+  await formDialog.locator(".bkp-storage-toggle").getByRole("button", { name: "Local download", exact: true }).click();
   await formDialog.getByRole("button", { name: "Check source" }).click();
   await formDialog.locator(".bkp-source-result.ok").waitFor({ timeout: 3000 });
   await formDialog.locator(".bkp-source-result").scrollIntoViewIfNeeded();
@@ -5945,8 +5854,7 @@ async function captureBackups(page, theme) {
 
   // History list, failed row and expanded success row.
   await page.locator(".bkp-list-head").getByRole("button", { name: "History", exact: true }).click();
-  await page.waitForSelector(".bkp-history-head", { timeout: 5000 });
-  await page.waitForSelector(".bkp-table");
+  await page.waitForSelector(".server-backups-embedded .bkp-table", { timeout: 5000 });
   await page.waitForTimeout(350);
   if ((await page.locator(".bkp-row").count()) < 7) {
     throw new Error("Backup history did not render seeded runs");
@@ -6000,15 +5908,15 @@ async function captureBackups(page, theme) {
   await page.waitForTimeout(500);
   await clearToasts();
 
-  // Restores tab.
+  // Restores tab, then back to jobs via the embedded subbar.
   await page.getByRole("tab", { name: /Restores/ }).click();
   await page.waitForTimeout(300);
   if ((await page.locator(".bkp-row").count()) !== 1) {
     throw new Error("Restore history row missing after restore");
   }
   await shot(page, `backups-restores-${theme}`);
-  await page.locator(".bkp-history-head").getByRole("button", { name: "Backups" }).click();
-  await page.waitForSelector(".bkp-hero");
+  await page.locator(".server-backups-bar").getByRole("button", { name: "Jobs", exact: true }).click();
+  await page.waitForSelector(".server-backups-embedded .bkp-job-list", { timeout: 5000 });
   await page.waitForTimeout(250);
 
   // Retention clean dialog preview.
@@ -6025,19 +5933,7 @@ async function captureBackups(page, theme) {
   await retentionDialog.locator(".modal-footer").getByRole("button", { name: "Cancel" }).click();
   await page.waitForTimeout(200);
 
-  // Settings → Backups.
-  await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();
-  await page.locator(".settings-nav").getByRole("button", { name: "Backups", exact: true }).click();
-  await page.waitForTimeout(250);
-  const settingsText = await page.locator(".settings-content").innerText();
-  if (!settingsText.includes("Default local backup folder")) {
-    throw new Error("Settings Backups section missing folder setting");
-  }
-  await shot(page, `settings-backups-${theme}`);
-  await page.keyboard.press("Escape");
-  await page.waitForTimeout(250);
-
-  // Empty state.
+  // Empty state inside the server.
   await page.evaluate(() => {
     try {
       localStorage.setItem("__backupsEmpty", "1");
@@ -6046,10 +5942,9 @@ async function captureBackups(page, theme) {
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForSelector(".topbar", { timeout: 6000 });
   await page.waitForTimeout(300);
-  await page.locator(".service-hub-card").filter({ hasText: "Backups" }).click();
-  await page.waitForSelector(".bkp-empty-card", { timeout: 5000 });
+  await openServerBackups(".server-backups-embedded .bkp-empty-card");
   await page.waitForTimeout(200);
-  const emptyText = await page.locator(".bkp-empty-card").innerText();
+  const emptyText = await page.locator(".server-backups-embedded .bkp-empty-card").innerText();
   if (!emptyText.includes("Add your first backup job")) {
     throw new Error(`Backups empty state missing action: ${emptyText}`);
   }
@@ -6147,15 +6042,6 @@ async function run(theme) {
 
   if (DESIGN_SHOTS) {
     await captureDesign(page, theme);
-    if (errors.length) {
-      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
-    }
-    await context.close();
-    return;
-  }
-
-  if (DOMAINS_SHOTS) {
-    await captureDomains(page, theme);
     if (errors.length) {
       console.log(`[${theme}] console errors:`, errors.slice(0, 8));
     }
@@ -6312,7 +6198,7 @@ async function run(theme) {
   await page.getByRole("button", { name: "Services", exact: true }).click();
   await page.waitForTimeout(300);
   await shot(page, `settings-services-${theme}`);
-  for (const label of ["Servers", "Databases", "Domains", "Backups", "Notes"]) {
+  for (const label of ["Servers", "Databases", "Notes"]) {
     await page
       .locator(".service-settings-row")
       .filter({ hasText: label })
@@ -6333,7 +6219,7 @@ async function run(theme) {
   }
   await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Services", exact: true }).click();
-  for (const label of ["Servers", "Databases", "Domains", "Backups", "Notes"]) {
+  for (const label of ["Servers", "Databases", "Notes"]) {
     await page
       .locator(".service-settings-row")
       .filter({ hasText: label })

@@ -465,6 +465,21 @@ function RunRows(props: {
                   )}
                 </div>
               </div>
+              {run.destinationDetail && (
+                <div className="bkp-detail-kv bkp-detail-wide">
+                  <span>Destination</span>
+                  <div className="bkp-path-row">
+                    <span className="mono bkp-path">{run.destinationDetail}</span>
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={() => props.onCopy(run.destinationDetail || "")}
+                    >
+                      <Icon name="copy" size={12} /> Copy
+                    </button>
+                  </div>
+                </div>
+              )}
               {run.prunedAt && (
                 <div className="bkp-detail-kv">
                   <span>Retention</span>
@@ -491,7 +506,7 @@ function RunRows(props: {
               )}
             </div>
             <div className="bkp-detail-actions">
-              {run.remotePath && (
+              {(run.remotePath || run.destinationDetail) && (
                 <button
                   type="button"
                   className="btn secondary small"

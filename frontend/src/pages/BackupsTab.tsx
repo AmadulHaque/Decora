@@ -31,6 +31,8 @@ export default function BackupsTab(props: {
   servers: ServerRecord[];
   databases: DatabaseRecord[];
   onDataChanged: () => void;
+  embedded?: boolean;
+  serverId?: string;
 }) {
   const [view, setView] = useState<"jobs" | "history">("jobs");
   const [tick, setTick] = useState(0);
@@ -79,14 +81,15 @@ export default function BackupsTab(props: {
     refreshKey,
   );
   const historyEnabled = view === "history";
-  const filterKey = `${search}|${historyJobId}|${historyServerId}|${historyStatus}|${historyFrom}|${historyTo}|${offset}`;
+  const effectiveServerId = props.serverId || "";
+  const filterKey = `${search}|${historyJobId}|${effectiveServerId || historyServerId}|${historyStatus}|${historyFrom}|${historyTo}|${offset}`;
   const historyQuery = useCachedQuery<BackupHistoryResult>(
-    `backups:history:${filterKey}`,
+    `backups:history:${props.serverId ? `server:${props.serverId}:` : ""}${filterKey}`,
     () =>
       api.getBackupHistory({
         search: search || undefined,
         jobId: historyJobId || undefined,
-        serverId: historyServerId || undefined,
+        serverId: effectiveServerId || historyServerId || undefined,
         status: historyStatus || undefined,
         from: historyFrom || undefined,
         to: historyTo || undefined,
@@ -205,7 +208,13 @@ export default function BackupsTab(props: {
   async function runAllDue() {
     setActionError("");
     try {
-      const runs = await api.runAllDueBackups();
+      const runs = props.serverId
+        ? await Promise.all(
+            (missedQuery.data ?? [])
+              .filter((item) => item.serverId === props.serverId)
+              .map((item) => api.runBackupJob(item.jobId)),
+          )
+        : await api.runAllDueBackups();
       if (runs.length === 0) {
         toast("No backups are due.", { tone: "info" });
       } else {
@@ -279,7 +288,29 @@ export default function BackupsTab(props: {
     bump();
   }
 
-  const jobs = jobsQuery.data ?? [];
+  const jobs = (jobsQuery.data ?? []).filter(
+    (job) => !props.serverId || job.serverId === props.serverId,
+  );
+  const missed = (missedQuery.data ?? []).filter(
+    (item) => !props.serverId || item.serverId === props.serverId,
+  );
+  const restores = (restoresQuery.data ?? []).filter(
+    (restore) => !props.serverId || restore.targetServerId === props.serverId,
+  );
+  const summary: BackupsSummary | undefined = props.serverId
+    ? {
+        totalJobs: jobs.length,
+        runningJobs: jobs.filter((job) => job.lastRun?.status === "running").length,
+        failedLastJobs: jobs.filter((job) => job.lastFailed).length,
+        overdueJobs: jobs.filter((job) => job.overdue).length,
+        missedDue: missed.length,
+        lastSuccessAt: jobs
+          .map((job) => job.lastRun)
+          .filter((run): run is BackupRun => Boolean(run && run.status === "success"))
+          .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0]?.startedAt,
+        lastSuccessJob: "",
+      }
+    : summaryQuery.data;
   const error = actionError || (view === "jobs" ? jobsQuery.error : historyQuery.error);
   const toHistoryJob = (value: string) => {
     setHistoryJobId(value);
@@ -304,62 +335,88 @@ export default function BackupsTab(props: {
 
   return (
     <>
-      {view === "jobs" ? (
-        <BackupJobsList
-          jobs={jobs}
-          summary={summaryQuery.data}
-          missed={missedQuery.data ?? []}
-          loading={jobsQuery.loading}
-          error={error}
-          progressByRun={progressByRun}
-          onNew={() => {
-            setEditingJob(undefined);
-            setJobFormOpen(true);
-          }}
-          onOpenHistory={openHistory}
-          onRun={(job) => void startRun(job)}
-          onCancelRun={(runId) => void cancelRun(runId)}
-          onEdit={(job) => {
-            setEditingJob(job);
-            setJobFormOpen(true);
-          }}
-          onToggle={(job, enabled) => void toggleJob(job, enabled)}
-          onRetention={(job) => setRetentionJob(job)}
-          onRunAllDue={() => void runAllDue()}
-        />
-      ) : (
-        <BackupHistory
-          jobs={jobs}
-          servers={props.servers}
-          history={historyQuery.data}
-          restores={restoresQuery.data ?? []}
-          loading={historyQuery.loading}
-          error={error}
-          search={searchInput}
-          jobId={historyJobId}
-          serverId={historyServerId}
-          status={historyStatus}
-          from={historyFrom}
-          to={historyTo}
-          offset={offset}
-          limit={HISTORY_LIMIT}
-          progressByRun={progressByRun}
-          downloadingId={downloadingId}
-          onSearch={setSearchInput}
-          onJob={toHistoryJob}
-          onServer={toHistoryServer}
-          onStatus={toHistoryStatus}
-          onFrom={toHistoryFrom}
-          onTo={toHistoryTo}
-          onReset={resetFilters}
-          onOffset={setOffset}
-          onBack={() => setView("jobs")}
-          onDownload={(run) => void download(run)}
-          onReveal={(run) => void reveal(run)}
-          onRestore={(run) => setRestoreRun(run)}
-          onDelete={(run) => setPendingDelete(run)}
-        />
-      )}
+      <div className={props.embedded ? "server-backups-embedded svc-page" : undefined}>
+        {props.embedded && (
+          <div className="svc-subbar server-backups-bar">
+            <div className="segmented">
+              <button
+                type="button"
+                className={view === "jobs" ? "active" : ""}
+                onClick={() => setView("jobs")}
+              >
+                Jobs
+              </button>
+              <button
+                type="button"
+                className={view === "history" ? "active" : ""}
+                onClick={() => openHistory(historyJobId || undefined)}
+              >
+                History
+              </button>
+            </div>
+            <div className="ws-grow" />
+            <span className="proc-summary">
+              {jobs.length} {jobs.length === 1 ? "job" : "jobs"}
+            </span>
+          </div>
+        )}
+        {view === "jobs" ? (
+          <BackupJobsList
+            jobs={jobs}
+            summary={summary}
+            missed={missed}
+            loading={jobsQuery.loading}
+            error={error}
+            progressByRun={progressByRun}
+            onNew={() => {
+              setEditingJob(undefined);
+              setJobFormOpen(true);
+            }}
+            onOpenHistory={openHistory}
+            onRun={(job) => void startRun(job)}
+            onCancelRun={(runId) => void cancelRun(runId)}
+            onEdit={(job) => {
+              setEditingJob(job);
+              setJobFormOpen(true);
+            }}
+            onToggle={(job, enabled) => void toggleJob(job, enabled)}
+            onRetention={(job) => setRetentionJob(job)}
+            onRunAllDue={() => void runAllDue()}
+          />
+        ) : (
+          <BackupHistory
+            jobs={jobs}
+            servers={props.serverId ? props.servers.filter((s) => s.id === props.serverId) : props.servers}
+            history={historyQuery.data}
+            restores={restores}
+            loading={historyQuery.loading}
+            error={error}
+            search={searchInput}
+            jobId={historyJobId}
+            serverId={props.serverId || historyServerId}
+            status={historyStatus}
+            from={historyFrom}
+            to={historyTo}
+            offset={offset}
+            limit={HISTORY_LIMIT}
+            progressByRun={progressByRun}
+            downloadingId={downloadingId}
+            onSearch={setSearchInput}
+            onJob={toHistoryJob}
+            onServer={toHistoryServer}
+            onStatus={toHistoryStatus}
+            onFrom={toHistoryFrom}
+            onTo={toHistoryTo}
+            onReset={resetFilters}
+            onOffset={setOffset}
+            onBack={() => setView("jobs")}
+            onDownload={(run) => void download(run)}
+            onReveal={(run) => void reveal(run)}
+            onRestore={(run) => setRestoreRun(run)}
+            onDelete={(run) => setPendingDelete(run)}
+          />
+        )}
+      </div>
 
       {jobFormOpen && (
         <BackupJobForm
@@ -367,6 +424,7 @@ export default function BackupsTab(props: {
           servers={props.servers}
           databases={props.databases}
           defaultLocalDir={props.settings.backups_local_dir || ""}
+          lockedServerId={props.serverId}
           onClose={() => {
             setJobFormOpen(false);
             setEditingJob(undefined);
@@ -405,7 +463,8 @@ export default function BackupsTab(props: {
           message={
             <p>
               Delete backup <strong className="mono">{runFileName(pendingDelete)}</strong>? This
-              removes the file from this computer and the server and removes it from history.
+              removes the backup from this computer, the server and its cloud destination, and
+              removes it from history.
               {pendingDelete.jobName ? ` Job: ${pendingDelete.jobName}.` : ""}
             </p>
           }

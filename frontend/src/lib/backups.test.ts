@@ -63,10 +63,15 @@ describe("backups helpers", () => {
     ).toBe("Production VPS → /var/www/app/storage");
   });
 
-  it("derives storage and retention summaries", () => {
+  it("derives destination and retention summaries", () => {
     expect(storageTargetLabel(baseJob)).toBe("This computer + server");
-    expect(storageTargetLabel({ ...baseJob, targetRemoteDir: "" })).toBe("This computer");
-    expect(storageTargetLabel({ ...baseJob, targetLocalDir: "" })).toBe("On the server");
+    expect(storageTargetLabel({ ...baseJob, targetRemoteDir: "" })).toBe("Local download");
+    expect(storageTargetLabel({ ...baseJob, targetLocalDir: "" })).toBe("Same server folder");
+    expect(storageTargetLabel({ ...baseJob, destination: "s3", s3Bucket: "bkt", s3Prefix: "decora" })).toBe(
+      "S3 · bkt/decora",
+    );
+    expect(storageTargetLabel({ ...baseJob, destination: "google_drive" })).toBe("Google Drive");
+    expect(storageTargetLabel({ ...baseJob, destination: "local" })).toBe("Local download");
     expect(retentionLabel(baseJob)).toBe("keep last 7 · keep 30 days");
     expect(retentionLabel({ ...baseJob, keepLastN: 0, keepDays: 0 })).toBe("Keep all");
     expect(retentionLabel({ ...baseJob, keepDays: 0 })).toBe("keep last 7");

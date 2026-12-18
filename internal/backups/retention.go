@@ -12,15 +12,17 @@ import (
 )
 
 type RetentionItem struct {
-	RunID      string `json:"runId"`
-	JobID      string `json:"jobId"`
-	JobName    string `json:"jobName"`
-	FileName   string `json:"fileName"`
-	LocalPath  string `json:"localPath,omitempty"`
-	RemotePath string `json:"remotePath,omitempty"`
-	SizeBytes  int64  `json:"sizeBytes"`
-	StartedAt  string `json:"startedAt"`
-	Checksum   string `json:"checksumSha256,omitempty"`
+	RunID             string `json:"runId"`
+	JobID             string `json:"jobId"`
+	JobName           string `json:"jobName"`
+	FileName          string `json:"fileName"`
+	LocalPath         string `json:"localPath,omitempty"`
+	RemotePath        string `json:"remotePath,omitempty"`
+	Destination       string `json:"destination,omitempty"`
+	DestinationDetail string `json:"destinationDetail,omitempty"`
+	SizeBytes         int64  `json:"sizeBytes"`
+	StartedAt         string `json:"startedAt"`
+	Checksum          string `json:"checksumSha256,omitempty"`
 }
 
 type RetentionFailure struct {
@@ -47,7 +49,7 @@ func (s *Service) computeSurplus(ctx context.Context, job Job, offset int) ([]Re
 		LEFT JOIN servers srv ON srv.id = COALESCE(r.server_id, j.server_id)
 		WHERE r.job_id = ? AND r.status = 'success' AND r.deleted_at = ''
 			AND r.created_by_app = 1 AND r.pruned_at = ''
-			AND (r.local_path <> '' OR r.remote_path <> '')
+			AND (r.local_path <> '' OR r.remote_path <> '' OR r.destination_detail <> '')
 		ORDER BY r.started_at DESC, r.id DESC`, job.ID)
 	if err != nil {
 		return nil, err
@@ -87,7 +89,8 @@ func (s *Service) computeSurplus(ctx context.Context, job Job, offset int) ([]Re
 		surplus = append(surplus, RetentionItem{
 			RunID: run.ID, JobID: job.ID, JobName: run.JobName,
 			FileName: run.FileName, LocalPath: run.LocalPath,
-			RemotePath: run.RemotePath, SizeBytes: run.SizeBytes,
+			RemotePath: run.RemotePath, Destination: run.Destination,
+			DestinationDetail: run.DestinationDetail, SizeBytes: run.SizeBytes,
 			StartedAt: run.StartedAt, Checksum: run.ChecksumSHA256,
 		})
 	}
@@ -158,6 +161,11 @@ func (s *Service) deleteRetentionItems(ctx context.Context, job Job, items []Ret
 				failures = append(failures, "server file: the SSH connection layer is not available")
 			} else if err := s.transport.RemoveBackupFile(ctx, job.ServerID, item.RemotePath); err != nil && !isRemoteNotExist(err) {
 				failures = append(failures, "server file: "+err.Error())
+			}
+		}
+		if item.DestinationDetail != "" {
+			if err := s.deleteDestinationObject(ctx, job, item.Destination, item.DestinationDetail); err != nil {
+				failures = append(failures, destinationLabel(item.Destination)+" file: "+err.Error())
 			}
 		}
 		if len(failures) > 0 {

@@ -158,6 +158,9 @@ func (s *Service) DownloadRun(ctx context.Context, runID string) (Run, error) {
 		}
 	}
 	if run.RemotePath == "" {
+		if run.DestinationDetail != "" {
+			return s.downloadCloudRun(ctx, run)
+		}
 		return Run{}, apperr.New("backup_no_remote_copy", "this backup has no on-server copy to download")
 	}
 	if s.transport == nil {
@@ -273,6 +276,15 @@ func (s *Service) DeleteRun(ctx context.Context, runID string, confirm bool) err
 	if run.LocalPath != "" {
 		if err := os.Remove(run.LocalPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("could not delete the local backup file: %w", err)
+		}
+	}
+	if run.DestinationDetail != "" {
+		var job Job
+		if run.JobID != "" {
+			job, _ = s.GetJob(ctx, run.JobID)
+		}
+		if err := s.deleteDestinationObject(ctx, job, run.Destination, run.DestinationDetail); err != nil {
+			return fmt.Errorf("could not delete the backup from %s: %w", destinationLabel(run.Destination), err)
 		}
 	}
 	now := s.now().UTC().Format(time.RFC3339)

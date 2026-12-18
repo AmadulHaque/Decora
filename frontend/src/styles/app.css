@@ -18411,3 +18411,56 @@ textarea.svc-raw-input {
     max-width: 220px;
   }
 }
+
+/* ---------- Server Backups (embedded) ---------- */
+
+.server-backups-embedded {
+  gap: 0;
+}
+
+.server-backups-embedded .server-backups-bar {
+  margin-bottom: 12px;
+}
+
+.server-backups-embedded .scroll-page {
+  display: block;
+  flex: none;
+  height: auto;
+  overflow: visible;
+}
+
+.server-backups-embedded .page-pad {
+  padding: 0;
+}
+
+.server-backups-embedded .page-narrow {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+}
+
+.server-backups-embedded .bkp-page {
+  gap: 12px;
+  padding-bottom: 8px;
+}
+
+.server-backups-embedded .bkp-hero,
+.server-backups-embedded .bkp-history-head {
+  display: none;
+}
+
+.server-backups-embedded .bkp-alert-banner {
+  margin-top: 0;
+}
+
+.server-backups-embedded .bkp-job-meta-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.server-backups-embedded .bkp-tabs {
+  margin-top: 0;
+}
+
+.bkp-storage-toggle {
+  flex-wrap: wrap;
+}

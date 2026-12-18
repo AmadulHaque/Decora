@@ -375,7 +375,7 @@ export type SettingsMap = Record<string, string>;
 
 /* ---------------- Shell tabs ---------------- */
 
-export type TabKind = "home" | "finance" | "server" | "database" | "notes" | "domains" | "backups";
+export type TabKind = "home" | "finance" | "server" | "database" | "notes";
 
 export interface ShellTab {
   id: string;
@@ -1737,6 +1737,14 @@ export interface BackupJob {
   scheduleWeekday: number;
   targetLocalDir?: string;
   targetRemoteDir?: string;
+  destination?: string;
+  s3Endpoint?: string;
+  s3Region?: string;
+  s3Bucket?: string;
+  s3Prefix?: string;
+  gdriveFolderId?: string;
+  s3CredentialsStored?: boolean;
+  gdriveCredentialsStored?: boolean;
   keepLastN: number;
   keepDays: number;
   compression: boolean;
@@ -1763,6 +1771,15 @@ export interface BackupJobInput {
   scheduleWeekday?: number;
   targetLocalDir?: string;
   targetRemoteDir?: string;
+  destination?: string;
+  s3Endpoint?: string;
+  s3Region?: string;
+  s3Bucket?: string;
+  s3Prefix?: string;
+  gdriveFolderId?: string;
+  s3AccessKeyId?: string;
+  s3SecretAccessKey?: string;
+  gdriveServiceAccountJson?: string;
   keepLastN?: number;
   keepDays?: number;
   compression?: boolean;
@@ -1785,6 +1802,8 @@ export interface BackupRun {
   checksumSha256?: string;
   localPath?: string;
   remotePath?: string;
+  destination?: string;
+  destinationDetail?: string;
   fileName?: string;
   errorMessage?: string;
   errorDetail?: string;
@@ -1854,6 +1873,8 @@ export interface BackupRetentionItem {
   fileName: string;
   localPath?: string;
   remotePath?: string;
+  destination?: string;
+  destinationDetail?: string;
   sizeBytes: number;
   startedAt: string;
   checksumSha256?: string;
