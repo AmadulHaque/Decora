@@ -16,6 +16,44 @@ const PRESETS: { label: string; schedule: string }[] = [
   { label: "Custom", schedule: "" },
 ];
 
+type SystemCronRow =
+  | { kind: "comment"; text: string }
+  | { kind: "variable"; text: string }
+  | { kind: "job"; schedule: string; user: string; command: string }
+  | { kind: "other"; text: string };
+
+function parseSystemCron(content: string): SystemCronRow[] {
+  const rows: SystemCronRow[] = [];
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith("#")) {
+      rows.push({ kind: "comment", text: line });
+      continue;
+    }
+    if (/^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(line)) {
+      rows.push({ kind: "variable", text: line.replace(/\s*=\s*/, "=") });
+      continue;
+    }
+    const fields = line.split(/\s+/);
+    let schedule = "";
+    let rest: string[] = [];
+    if (fields[0].startsWith("@") && fields.length >= 3) {
+      schedule = fields[0];
+      rest = fields.slice(1);
+    } else if (fields.length >= 7) {
+      schedule = fields.slice(0, 5).join(" ");
+      rest = fields.slice(5);
+    }
+    if (schedule && rest.length >= 2 && /^[A-Za-z_][A-Za-z0-9_.-]*$/.test(rest[0])) {
+      rows.push({ kind: "job", schedule, user: rest[0], command: rest.slice(1).join(" ") });
+    } else {
+      rows.push({ kind: "other", text: line });
+    }
+  }
+  return rows;
+}
+
 export default function ServerCron(props: { serverId: string; reloadKey?: number }) {
   const [tab, setTab] = useState<"user" | "system">("user");
   const [user, setUser] = useState("root");
@@ -60,6 +98,25 @@ export default function ServerCron(props: { serverId: string; reloadKey?: number
       <div className="svc-page">
         <div className="ws-loading">
           <Spinner size={18} /> Reading cron…
+        </div>
+      </div>
+    );
+  }
+
+  if (error && !status) {
+    return (
+      <div className="svc-page">
+        <div className="svc-card svc-empty-large">
+          <EmptyState
+            title="Could not read cron jobs"
+            hint={error}
+            mark={<Icon name="clock" size={22} />}
+            action={
+              <button type="button" className="btn secondary" onClick={() => void load()}>
+                Try again
+              </button>
+            }
+          />
         </div>
       </div>
     );
@@ -158,28 +215,35 @@ export default function ServerCron(props: { serverId: string; reloadKey?: number
               />
             </div>
           ) : (
-            <div className="svc-list">
-              {jobs.map((job) => (
-                <div className="svc-row" key={job.line}>
-                  <div className="svc-row-main">
-                    <div className="svc-row-title mono">{job.schedule}</div>
-                    <div className="svc-row-meta mono">{job.command}</div>
-                    {job.comment && <div className="svc-row-meta">{job.comment}</div>}
+            <section className="svc-card">
+              <div className="svc-card-head">
+                <Icon name="clock" size={14} />
+                <span className="svc-card-title">Scheduled jobs</span>
+                <span className="ws-count">{jobs.length}</span>
+              </div>
+              <div className="svc-list">
+                {jobs.map((job) => (
+                  <div className="svc-row" key={job.line}>
+                    <div className="svc-row-main">
+                      <div className="svc-row-title mono">{job.schedule}</div>
+                      <div className="svc-row-meta mono">{job.command}</div>
+                      {job.comment && <div className="svc-row-meta">{job.comment}</div>}
+                    </div>
+                    <div className="svc-row-actions">
+                      <button
+                        type="button"
+                        className="icon-button small danger"
+                        title="Delete job"
+                        disabled={busy === `delete:${job.line}`}
+                        onClick={() => setRemoveJob(job)}
+                      >
+                        <Icon name="trash" size={14} />
+                      </button>
+                    </div>
                   </div>
-                  <div className="svc-row-actions">
-                    <button
-                      type="button"
-                      className="icon-button small danger"
-                      title="Delete job"
-                      disabled={busy === `delete:${job.line}`}
-                      onClick={() => setRemoveJob(job)}
-                    >
-                      <Icon name="trash" size={14} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            </section>
           )}
         </>
         )
@@ -190,14 +254,52 @@ export default function ServerCron(props: { serverId: string; reloadKey?: number
               <EmptyState title="No system cron files found" mark={<Icon name="clock" size={22} />} />
             </div>
           ) : (
-            systemFiles.map((file) => (
-              <section className="ws-section" key={file.path}>
-                <div className="ws-section-head">
-                  <h3 className="mono">{file.path}</h3>
-                </div>
-                <pre className="code-block ws-log">{file.content || "(empty)"}</pre>
-              </section>
-            ))
+            systemFiles.map((file) => {
+              const rows = parseSystemCron(file.content);
+              const jobCount = rows.filter((row) => row.kind === "job").length;
+              return (
+                <section className="svc-card" key={file.path}>
+                  <div className="svc-card-head">
+                    <Icon name="file" size={14} />
+                    <span className="svc-card-title mono cron-file-path" title={file.path}>
+                      {file.path}
+                    </span>
+                    <span className="ws-count">
+                      {jobCount} {jobCount === 1 ? "job" : "jobs"}
+                    </span>
+                  </div>
+                  {rows.length === 0 ? (
+                    <div className="svc-empty">Empty file</div>
+                  ) : (
+                    <div className="svc-list">
+                      {rows.map((row, index) =>
+                        row.kind === "job" ? (
+                          <div className="svc-row" key={index}>
+                            <div className="svc-row-main">
+                              <div className="svc-row-title mono">{row.schedule}</div>
+                              <div className="svc-row-meta mono">{row.command}</div>
+                            </div>
+                            <span className="ws-chip">{row.user}</span>
+                          </div>
+                        ) : row.kind === "variable" ? (
+                          <div className="svc-row" key={index}>
+                            <div className="svc-row-main">
+                              <div className="svc-row-title mono">{row.text}</div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="svc-row cron-comment-row" key={index}>
+                            <div className="svc-row-main">
+                              <div className="svc-row-meta mono">{row.text}</div>
+                            </div>
+                          </div>
+                        ),
+                      )}
+                    </div>
+                  )}
+                </section>
+              );
+            })
           )}
         </>
       )}
