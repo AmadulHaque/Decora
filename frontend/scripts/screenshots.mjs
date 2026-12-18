@@ -20,6 +20,7 @@ const DEPLOY_SHOTS = process.env.DEPLOY_SHOTS === "1";
 const DOCKER_SHOTS = process.env.DOCKER_SHOTS === "1";
 const RUNTIMES_SHOTS = process.env.RUNTIMES_SHOTS === "1";
 const CRON_SHOTS = process.env.CRON_SHOTS === "1";
+const PROCESSES_SHOTS = process.env.PROCESSES_SHOTS === "1";
 const DOMAINS_SHOTS = process.env.DOMAINS_SHOTS === "1";
 const BACKUPS_SHOTS = process.env.BACKUPS_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
@@ -3069,7 +3070,9 @@ function mockBackend({ theme, brandName, edition }) {
     },
     CronLogs: async () => "Dec 12 09:00:01 my-server CRON[1204]: (root) CMD (cd / && run-parts --report /etc/cron.hourly)\nDec 12 09:00:01 my-server CRON[1205]: (root) MAIL (mailed 41 bytes of output)",
 
-    ProcessesStatus: async () => ({
+    ProcessesStatus: async () => {
+      if (window.__processesFail) throw new Error("Could not read processes");
+      return {
       total: 200,
       load: "0.18 0.13 0.09",
       processes: [
@@ -3083,10 +3086,16 @@ function mockBackend({ theme, brandName, edition }) {
         { pid: 108474, user: "deploy", cpu: 0.1, mem: 0.8, rss: "69.5 MB", uptime: "2h 13m", name: "php", command: "php /usr/bin/php /var/www/rongomonch/current/artisan horizon", kernel: false },
         { pid: 5, user: "root", cpu: 0.0, mem: 0.0, rss: "0 KB", uptime: "3d 4h", name: "[kthreadd]", command: "[kthreadd]", kernel: true },
       ],
-    }),
-    ProcessAction: async (serverId, pid, action) => ({ output: "", message: `${action} sent to ${pid}`, exitCode: 0 }),
+    };
+    },
+    ProcessAction: async (serverId, pid, action) => {
+      window.__lastProcessAction = { kind: "process", pid, action };
+      return { output: "", message: `${action} sent to ${pid}`, exitCode: 0 };
+    },
     ProcessDetails: async (serverId, pid) => `PID ${pid}\nPPID 1\nUSER deploy\nSTAT Ssl\nCPU 1.2\nMEM 0.8\nRSS 70964\nVSZ 412344\nELAPSED 02:13:44\nCOMMAND php artisan octane:start`,
-    ServicesStatus: async () => ({
+    ServicesStatus: async () => {
+      if (window.__processesFail) throw new Error("Could not read processes");
+      return {
       failed: 1,
       services: [
         { name: "apparmor", unit: "apparmor.service", state: "exited", active: false, failed: false, boot: "enabled", description: "Load AppArmor profiles" },
@@ -3101,9 +3110,18 @@ function mockBackend({ theme, brandName, edition }) {
         { name: "nginx", unit: "nginx.service", state: "running", active: true, failed: false, boot: "enabled", description: "A high performance web server and a reverse proxy server" },
         { name: "postgresql", unit: "postgresql.service", state: "running", active: true, failed: false, boot: "enabled", description: "PostgreSQL RDBMS" },
       ],
-    }),
-    ServiceAction: async (serverId, name, action) => ({ output: `service ${name}: ${action}`, message: `${name}: ${action} ok`, exitCode: 0 }),
-    ListeningPorts: async () => [
+    };
+    },
+    ServiceAction: async (serverId, name, action) => {
+      window.__lastProcessAction = { kind: "service", name, action };
+      if (action === "status") return { output: `● ${name}\n   Loaded: loaded\n   Active: active (running)\n   Main PID: 904 (nginx)`, message: `${name}: status ok`, exitCode: 0 };
+      if (action === "logs") return { output: `${name}: Dec 12 20:01:02 started\n${name}: ready for connections`, message: `${name}: logs ok`, exitCode: 0 };
+      if (action === "unit") return { output: `[Unit]\nDescription=${name} service\nAfter=network.target\n\n[Service]\nExecStart=/usr/sbin/${name}`, message: `${name}: unit ok`, exitCode: 0 };
+      return { output: `service ${name}: ${action}`, message: `${name}: ${action} ok`, exitCode: 0 };
+    },
+    ListeningPorts: async () => {
+      if (window.__processesFail) throw new Error("Could not read processes");
+      return [
       { proto: "tcp", port: 22, address: "0.0.0.0", process: "sshd", pid: 886 },
       { proto: "tcp", port: 22, address: "[::]", process: "sshd", pid: 886 },
       { proto: "tcp", port: 53, address: "127.0.0.53", process: "systemd-resolve", pid: 766 },
@@ -3117,7 +3135,8 @@ function mockBackend({ theme, brandName, edition }) {
       { proto: "tcp", port: 5432, address: "127.0.0.1", process: "postgres", pid: 942 },
       { proto: "tcp", port: 6379, address: "127.0.0.1", process: "redis-server", pid: 845 },
       { proto: "tcp", port: 8010, address: "127.0.0.1", process: "rr", pid: 108450 },
-    ],
+      ];
+    },
 
     UsersStatus: async () => {
       const groupSpec = [
@@ -4119,6 +4138,260 @@ async function captureDeploy(page, theme) {
       localStorage.removeItem("__deployEmpty");
     } catch {}
   });
+}
+
+async function captureProcesses(page, theme) {
+  const clearToasts = async () => {
+    try {
+      await page.evaluate(() => {
+        document.querySelectorAll(".toast-close").forEach((button) => button.click());
+      });
+    } catch {}
+    await page.waitForTimeout(150);
+  };
+  const expectAction = async (label, expected) => {
+    const action = await page.evaluate(() => window.__lastProcessAction || null);
+    for (const [key, value] of Object.entries(expected)) {
+      if (!action || action[key] !== value) {
+        throw new Error(`${label}: expected ${key}=${value}, got ${JSON.stringify(action)}`);
+      }
+    }
+  };
+  const clickSidebar = async (name) => {
+    await page.locator(".service-sidebar").getByRole("button", { name, exact: true }).click();
+    await page.waitForTimeout(300);
+  };
+  const openFromHub = async () => {
+    await page
+      .locator(".service-row")
+      .filter({ hasText: "root@168.144.65.12" })
+      .getByRole("button", { name: "Connect" })
+      .click();
+    await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
+    await clickSidebar("Processes");
+    await page.waitForSelector(".svc-page", { timeout: 5000 });
+    await page.waitForTimeout(350);
+  };
+
+  await openFromHub();
+  await page.waitForSelector(".processes-table tbody tr");
+  if ((await page.locator(".processes-table tbody tr").count()) !== 8) {
+    throw new Error("Processes did not hide the kernel thread by default");
+  }
+  if (!(await page.locator(".proc-summary").innerText()).includes("200 processes")) {
+    throw new Error("Processes summary missing total/load");
+  }
+  await shot(page, `processes-list-${theme}`);
+
+  const procFilter = page.locator(".proc-filter input");
+  await procFilter.fill("php");
+  await page.waitForTimeout(180);
+  if ((await page.locator(".processes-table tbody tr").count()) !== 4) {
+    throw new Error("Processes filter did not narrow to the 4 php processes");
+  }
+  await shot(page, `processes-filter-${theme}`);
+  await procFilter.fill("zzz-nothing");
+  await page.waitForTimeout(180);
+  if (!(await page.locator(".processes-table .table-empty").innerText()).includes("No matching processes")) {
+    throw new Error("Processes no-match empty state missing");
+  }
+  await shot(page, `processes-no-match-${theme}`);
+  await procFilter.fill("");
+
+  const kernelToggle = page.getByLabel("Hide kernel threads");
+  await kernelToggle.uncheck();
+  await page.waitForTimeout(150);
+  if ((await page.locator(".processes-table tbody tr").count()) !== 9) {
+    throw new Error("Unchecking Hide kernel threads did not show kernel threads");
+  }
+  if (!(await page.locator(".processes-table").innerText()).includes("[kthreadd]")) {
+    throw new Error("Kernel thread row missing");
+  }
+  await shot(page, `processes-kernel-${theme}`);
+  await kernelToggle.check();
+  await page.waitForTimeout(150);
+
+  const phpRow = () => page.locator(".processes-table tbody tr").filter({ hasText: "108434" });
+  await phpRow().locator('button[title="Process details"]').click();
+  await page.waitForSelector('[role="dialog"] .proc-detail-grid');
+  await page.waitForTimeout(180);
+  if ((await page.locator(".proc-detail-row").count()) < 9) {
+    throw new Error("Process details did not render structured key/value rows");
+  }
+  if ((await page.locator('[role="dialog"] pre').count()) !== 0) {
+    throw new Error("Process details should not use raw <pre>");
+  }
+  const detailText = await page.locator('[role="dialog"]').innerText();
+  if (!detailText.includes("PID") || !detailText.includes("108434") || !detailText.includes("COMMAND")) {
+    throw new Error(`Process details missing values: ${detailText}`);
+  }
+  await shot(page, `processes-details-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  await phpRow().locator('button[title="Suspend process"]').click();
+  await page.waitForSelector('[role="dialog"]');
+  const suspendText = await page.locator('[role="dialog"]').innerText();
+  for (const required of ["Suspend process", "SIGSTOP", "php (PID 108434)", "pauses until you resume it"]) {
+    if (!suspendText.includes(required)) {
+      throw new Error(`Suspend confirm missing "${required}": ${suspendText}`);
+    }
+  }
+  await shot(page, `processes-suspend-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Suspend process", exact: true }).click();
+  await page.waitForTimeout(350);
+  await expectAction("Suspend process", { kind: "process", pid: 108434, action: "stop" });
+  await clearToasts();
+  await phpRow().locator('button[title="Resume process"]').waitFor({ state: "visible" });
+  await shot(page, `processes-suspended-${theme}`);
+  await phpRow().locator('button[title="Resume process"]').click();
+  await page.waitForSelector('[role="dialog"]');
+  const resumeText = await page.locator('[role="dialog"]').innerText();
+  if (!resumeText.includes("SIGCONT") || !resumeText.includes("continues where it paused")) {
+    throw new Error(`Resume confirm missing details: ${resumeText}`);
+  }
+  await page.locator(".modal-footer").getByRole("button", { name: "Resume process", exact: true }).click();
+  await page.waitForTimeout(350);
+  await expectAction("Resume process", { kind: "process", pid: 108434, action: "cont" });
+  await clearToasts();
+  await phpRow().locator('button[title="Suspend process"]').waitFor({ state: "visible" });
+
+  await phpRow().locator('button[title="Stop process (SIGTERM)"]').click();
+  await page.waitForSelector('[role="dialog"]');
+  const termText = await page.locator('[role="dialog"]').innerText();
+  if (!termText.includes("SIGTERM") || !termText.includes("php (PID 108434)") || !termText.includes("clean up")) {
+    throw new Error(`Stop process confirm missing details: ${termText}`);
+  }
+  await shot(page, `processes-stop-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  await phpRow().locator('button[title="Kill process (SIGKILL)"]').click();
+  await page.waitForSelector('[role="dialog"]');
+  const killText = await page.locator('[role="dialog"]').innerText();
+  if (!killText.includes("SIGKILL") || !killText.includes("cannot clean up")) {
+    throw new Error(`Kill process confirm missing details: ${killText}`);
+  }
+  await shot(page, `processes-kill-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  // Services tab.
+  await page.locator(".svc-subbar .segmented").getByRole("button", { name: /Services/ }).click();
+  await page.waitForSelector(".services-table tbody tr");
+  if ((await page.locator(".services-table tbody tr").count()) !== 11) {
+    throw new Error("Services table did not render all 11 services");
+  }
+  if (!(await page.locator(".svc-subbar").innerText()).includes("1 failed")) {
+    throw new Error("Services failed badge missing");
+  }
+  await shot(page, `processes-services-${theme}`);
+  await page.locator(".proc-filter input").fill("nginx");
+  await page.waitForTimeout(180);
+  if ((await page.locator(".services-table tbody tr").count()) !== 1) {
+    throw new Error("Services filter did not narrow to nginx");
+  }
+  await page.locator(".proc-filter input").fill("");
+  await page.locator(".proc-state-select").selectOption("failed");
+  await page.waitForTimeout(180);
+  if ((await page.locator(".services-table tbody tr").count()) !== 1) {
+    throw new Error("Services Failed filter did not narrow to caddy");
+  }
+  await shot(page, `processes-services-failed-${theme}`);
+  await page.locator(".proc-state-select").selectOption("all");
+  await page.waitForTimeout(150);
+
+  const serviceRow = (name) => page.locator(".services-table tbody tr").filter({ hasText: name }).first();
+  await serviceRow("apparmor").locator('button[title="Start service"]').click();
+  await page.waitForTimeout(320);
+  await expectAction("Start service", { kind: "service", name: "apparmor.service", action: "start" });
+  await clearToasts();
+
+  await serviceRow("nginx").getByRole("button", { name: "Disable", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  const disableText = await page.locator('[role="dialog"]').innerText();
+  if (
+    !disableText.includes("Disable nginx at boot") ||
+    !disableText.includes("nginx.service") ||
+    !disableText.includes("will not start automatically after a reboot")
+  ) {
+    throw new Error(`Disable service confirm missing details: ${disableText}`);
+  }
+  await shot(page, `processes-disable-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  await serviceRow("postgresql").locator('button[title="Stop service"]').click();
+  await page.waitForSelector('[role="dialog"]');
+  const stopServiceText = await page.locator('[role="dialog"]').innerText();
+  if (
+    !stopServiceText.includes("Stop postgresql") ||
+    !stopServiceText.includes("postgresql.service") ||
+    !stopServiceText.includes("stays stopped until it is started again")
+  ) {
+    throw new Error(`Stop service confirm missing details: ${stopServiceText}`);
+  }
+  await shot(page, `processes-service-stop-confirm-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  await serviceRow("nginx").getByRole("button", { name: "Status", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.waitForTimeout(180);
+  if (!(await page.locator('[role="dialog"]').innerText()).includes("Active: active (running)")) {
+    throw new Error("Service status output missing");
+  }
+  await shot(page, `processes-service-status-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(160);
+  await serviceRow("nginx").getByRole("button", { name: "Logs", exact: true }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await page.waitForTimeout(180);
+  if (!(await page.locator('[role="dialog"]').innerText()).includes("ready for connections")) {
+    throw new Error("Service log output missing");
+  }
+  await shot(page, `processes-service-logs-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(160);
+
+  // Listening ports tab.
+  await page.locator(".svc-subbar .segmented").getByRole("button", { name: /Listening ports/ }).click();
+  await page.waitForSelector(".ports-table tbody tr");
+  if ((await page.locator(".ports-table tbody tr").count()) !== 13) {
+    throw new Error("Listening ports did not render all 13 entries");
+  }
+  await shot(page, `processes-ports-${theme}`);
+  await page.locator(".proc-filter input").fill("nginx");
+  await page.waitForTimeout(180);
+  if ((await page.locator(".ports-table tbody tr").count()) !== 4) {
+    throw new Error("Ports filter did not narrow to the 4 nginx entries");
+  }
+  await shot(page, `processes-ports-filter-${theme}`);
+  await page.locator(".proc-filter input").fill("zzz-nothing");
+  await page.waitForTimeout(180);
+  if (!(await page.locator(".ports-table .table-empty").innerText()).includes("No matching listening ports")) {
+    throw new Error("Ports no-match empty state missing");
+  }
+  await page.locator(".proc-filter input").fill("");
+
+  // Initial error state + Try again recovery.
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForSelector(".topbar", { timeout: 8000 });
+  await page.evaluate(() => {
+    window.__processesFail = true;
+  });
+  await openFromHub();
+  await page.getByRole("button", { name: "Try again", exact: true }).waitFor({ state: "visible", timeout: 5000 });
+  if (!(await page.locator(".svc-page").innerText()).includes("Could not read processes")) {
+    throw new Error("Processes error state missing backend message");
+  }
+  await shot(page, `processes-error-${theme}`);
+  await page.evaluate(() => {
+    window.__processesFail = false;
+  });
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await page.waitForSelector(".processes-table tbody tr", { timeout: 4000 });
+  await page.waitForTimeout(200);
 }
 
 async function captureCron(page, theme) {
@@ -5148,6 +5421,15 @@ async function run(theme) {
 
   if (CRON_SHOTS) {
     await captureCron(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
+  }
+
+  if (PROCESSES_SHOTS) {
+    await captureProcesses(page, theme);
     if (errors.length) {
       console.log(`[${theme}] console errors:`, errors.slice(0, 8));
     }
