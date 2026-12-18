@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { I18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { formatDate } from "../lib/money";
-import type { BackupInfo, FinanceSyncStatus, SettingsMap } from "../lib/types";
+import type { BackupInfo, FinanceSyncStatus, NotesSyncStatus, SettingsMap } from "../lib/types";
 import type { ThemeMode } from "../lib/theme";
 import { ALL_SERVICES, SERVICE_META, type ServiceId } from "../lib/services";
 import { HAS_FINANCE } from "../lib/edition";
@@ -22,9 +22,7 @@ export type SettingsSection =
 
 const SECTIONS: { id: SettingsSection; label: string; icon: string }[] = [
   { id: "general", label: "General", icon: "gear" },
-  ...(HAS_FINANCE
-    ? [{ id: "connection" as const, label: "Connection", icon: "link" }]
-    : []),
+  { id: "connection", label: "Connection", icon: "link" },
   { id: "services", label: "Services", icon: "layers" },
   { id: "backups", label: "Backups", icon: "shield" },
   { id: "security", label: "Security", icon: "shield" },
@@ -491,6 +489,16 @@ function openExternal(url: string) {
 }
 
 function Connection() {
+  return (
+    <>
+      <h3 className="settings-section-title">Connection</h3>
+      {HAS_FINANCE && <FinanceConnection />}
+      <NotesConnection />
+    </>
+  );
+}
+
+function FinanceConnection() {
   const [status, setStatus] = useState<FinanceSyncStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -657,8 +665,6 @@ function Connection() {
 
   return (
     <>
-      <h3 className="settings-section-title">Connection</h3>
-
       {error && <div className="form-error" style={{ marginBottom: 12 }}>{error}</div>}
       {message && <p className="text-small amount-positive" style={{ marginBottom: 12 }}>{message}</p>}
 
@@ -828,6 +834,298 @@ function Connection() {
         />
       )}
     </>
+  );
+}
+
+function notesSyncLabel(status: NotesSyncStatus): string {
+  switch (status.state) {
+    case "connected":
+      return "Connected";
+    case "synced":
+      return "Synced";
+    case "error":
+      return "Sync stopped — check the error";
+    case "disconnected":
+      return "Not connected";
+    default:
+      return "Needs config";
+  }
+}
+
+function notesSyncTone(status: NotesSyncStatus): "ok" | "warn" | "error" | "off" {
+  if (status.state === "synced" || status.state === "connected") return "ok";
+  if (status.state === "error") return "error";
+  return "off";
+}
+
+function NotesConnection() {
+  const [status, setStatus] = useState<NotesSyncStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [folderName, setFolderName] = useState("Decora Notes");
+  const [busy, setBusy] = useState("");
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const initialized = useRef(false);
+
+  const load = useCallback(async () => {
+    try {
+      const next = await api.notesSyncStatus();
+      setStatus(next);
+      if (!initialized.current) {
+        initialized.current = true;
+        setClientId(next.clientId || "");
+        setFolderName(next.folderName || "Decora Notes");
+      }
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function saveConfig(): Promise<boolean> {
+    setError("");
+    setMessage("");
+    if (!clientId.trim()) {
+      setError("Enter the Notes Google Client ID.");
+      return false;
+    }
+    if (!clientSecret && !status?.secretStored) {
+      setError("Enter the Notes Google Client secret.");
+      return false;
+    }
+    if (!folderName.trim()) {
+      setError("Enter the Drive folder name.");
+      return false;
+    }
+    setBusy("save");
+    try {
+      const next = await api.notesSyncConfigure(clientId.trim(), clientSecret, folderName.trim());
+      setStatus(next);
+      setClientSecret("");
+      setMessage("Notes Google config saved.");
+      return true;
+    } catch (e) {
+      setError(errorMessage(e));
+      return false;
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function connect() {
+    setError("");
+    setMessage("");
+    if (!clientId.trim()) {
+      setError("Enter the Notes Google Client ID and secret, then save.");
+      return;
+    }
+    if (!clientSecret && !status?.secretStored) {
+      setError("Enter the Notes Google Client secret, then save.");
+      return;
+    }
+    setBusy("connect");
+    setMessage("Waiting for Google sign-in in your browser…");
+    try {
+      if (
+        clientId.trim() !== status?.clientId ||
+        clientSecret ||
+        folderName.trim() !== (status?.folderName || "Decora Notes")
+      ) {
+        await api.notesSyncConfigure(clientId.trim(), clientSecret, folderName.trim());
+      }
+      const next = await api.notesSyncConnect();
+      setStatus(next);
+      setClientSecret("");
+      setMessage("Connected Google Drive for Notes.");
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function testConnection() {
+    setBusy("test");
+    setError("");
+    setMessage("");
+    try {
+      setMessage(await api.notesSyncTestConnection());
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function syncNow() {
+    setBusy("sync");
+    setError("");
+    setMessage("");
+    try {
+      const next = await api.notesSyncNow();
+      setStatus(next);
+      setMessage("Notes synced with Google Drive.");
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function disconnect() {
+    setBusy("disconnect");
+    setError("");
+    setMessage("");
+    try {
+      const next = await api.notesSyncDisconnect();
+      setStatus(next);
+      setMessage("Disconnected. Notes stay local on this device.");
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy("");
+      setConfirmDisconnect(false);
+    }
+  }
+
+  const tone = status ? notesSyncTone(status) : "off";
+
+  return (
+    <div style={{ marginTop: HAS_FINANCE ? 24 : 0 }}>
+      <div className="panel-title">Notes Google Drive sync</div>
+      <p className="text-muted text-small conn-help">
+        Optional. Notes stay in local SQLite first. Decora never contacts Google until you save
+        this config and click Connect notes.
+      </p>
+      {error && <div className="form-error" style={{ marginBottom: 12 }}>{error}</div>}
+      {message && <p className="text-small amount-positive" style={{ marginBottom: 12 }}>{message}</p>}
+
+      <div className="card conn-card">
+        <div className="conn-status-row">
+          <span className={`conn-state ${tone}`}>
+            <span className={`status-dot ${tone === "ok" ? "" : tone === "off" ? "off" : tone}`} />
+            {status ? notesSyncLabel(status) : "Loading…"}
+          </span>
+          <div className="ws-grow" />
+          {loading && <Spinner size={14} />}
+        </div>
+        {status?.connected && (
+          <dl className="kv-list conn-details">
+            <dt>Account</dt>
+            <dd>{status.email || "Google account"}</dd>
+            <dt>Drive folder</dt>
+            <dd>{status.folderName}</dd>
+            <dt>Last sync</dt>
+            <dd>{formatSyncTime(status.lastSyncedAt)}</dd>
+          </dl>
+        )}
+        {status?.error && <div className="form-error">{status.error}</div>}
+      </div>
+
+      <div className="card conn-card">
+        <div className="panel-title">Notes Google OAuth client</div>
+        <p className="text-muted text-small conn-help">
+          Use a Google Cloud <strong>Desktop app</strong> OAuth client with the{" "}
+          <span className="mono">https://www.googleapis.com/auth/drive.file</span> scope. The
+          client secret and refresh token are stored only in the OS keychain, never in SQLite.
+        </p>
+        <label className="field">
+          <span>Notes Google Client ID</span>
+          <input
+            className="text-input"
+            value={clientId}
+            placeholder="1234-abc.apps.googleusercontent.com"
+            autoComplete="off"
+            onChange={(event) => setClientId(event.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>Notes Google Client secret</span>
+          <input
+            className="text-input"
+            type="password"
+            value={clientSecret}
+            placeholder={status?.secretStored ? "Saved in the OS keychain" : "Paste the Client secret"}
+            autoComplete="new-password"
+            onChange={(event) => setClientSecret(event.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>Drive folder name</span>
+          <input
+            className="text-input"
+            value={folderName}
+            placeholder="Decora Notes"
+            onChange={(event) => setFolderName(event.target.value)}
+          />
+        </label>
+        <div className="conn-actions">
+          <button type="button" className="btn secondary" onClick={() => void saveConfig()} disabled={busy !== ""}>
+            {busy === "save" && <Spinner size={13} />} Save notes config
+          </button>
+          <button type="button" className="btn primary" onClick={() => void connect()} disabled={busy !== ""}>
+            {busy === "connect" && <Spinner size={13} />} {status?.connected ? "Reconnect notes" : "Connect notes"}
+          </button>
+          <button type="button" className="btn secondary" onClick={() => void testConnection()} disabled={busy !== ""}>
+            {busy === "test" && <Spinner size={13} />} Test notes connection
+          </button>
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={() => void syncNow()}
+            disabled={!status?.connected || busy !== ""}
+          >
+            {busy === "sync" ? <Spinner size={13} /> : <Icon name="refresh" size={13} />} Sync notes now
+          </button>
+          <div className="ws-grow" />
+          <button
+            type="button"
+            className="btn danger"
+            onClick={() => setConfirmDisconnect(true)}
+            disabled={!status?.connected || busy !== ""}
+          >
+            <Icon name="close" size={13} /> Disconnect notes
+          </button>
+        </div>
+        {busy === "connect" && (
+          <div className="conn-waiting">
+            <Spinner size={14} /> Waiting for Google sign-in in your browser…
+          </div>
+        )}
+      </div>
+
+      <div className="conn-privacy">
+        <Icon name="info" size={14} />
+        <span>
+          Notes sync is manual and owner-configured. Disconnecting stops sync and leaves your
+          files in Google Drive untouched.
+        </span>
+      </div>
+
+      {confirmDisconnect && (
+        <ConfirmDialog
+          title="Disconnect Notes Google sync"
+          message={
+            <p>
+              Decora will stop syncing Notes. The files in Google Drive are left untouched, and
+              all notes stay on this device.
+            </p>
+          }
+          confirmLabel="Disconnect notes"
+          danger
+          onConfirm={disconnect}
+          onClose={() => setConfirmDisconnect(false)}
+        />
+      )}
+    </div>
   );
 }
 

@@ -16,7 +16,7 @@ const TERMINAL_THEME = {
   foreground: "#d8dde4",
   cursor: "#e6e8ec",
   cursorAccent: "#0b0d10",
-  selectionBackground: "#2c4a6b",
+  selectionBackground: "#24405f",
   black: "#1c2026",
   red: "#e06c75",
   green: "#98c379",
@@ -51,6 +51,8 @@ export interface TerminalMeta {
 
 export interface TerminalPaneHandle {
   focus: () => void;
+  selectAll: () => void;
+  clearSelection: () => void;
   copyOutput: () => Promise<boolean>;
   insert: (text: string) => void;
   runCommand: (command: string) => void;
@@ -61,6 +63,7 @@ interface TerminalPaneProps {
   active: boolean;
   onTitle: (label: string, meta: TerminalMeta) => void;
   onStatus: (status: TerminalStatus, message?: string) => void;
+  onSelectionChange?: (selected: boolean) => void;
   onReconnect: () => void;
 }
 
@@ -113,6 +116,7 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(
     const callbacks = useRef({
       onTitle: props.onTitle,
       onStatus: props.onStatus,
+      onSelectionChange: props.onSelectionChange,
     });
     const [status, setStatus] = useState<TerminalStatus>("connecting");
     const [error, setError] = useState("");
@@ -121,6 +125,7 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(
       callbacks.current = {
         onTitle: props.onTitle,
         onStatus: props.onStatus,
+        onSelectionChange: props.onSelectionChange,
       };
     });
 
@@ -128,6 +133,15 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(
       ref,
       () => ({
         focus: () => termRef.current?.focus(),
+        selectAll: () => {
+          const term = termRef.current;
+          if (!term) return;
+          term.selectAll();
+          term.focus();
+        },
+        clearSelection: () => {
+          termRef.current?.clearSelection();
+        },
         copyOutput: async () => {
           const term = termRef.current;
           if (!term) return false;
@@ -151,6 +165,7 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(
           }
           if (!text.trim()) return false;
           await writeClipboard(text);
+          term.clearSelection();
           return true;
         },
         insert: (text: string) => {
@@ -230,6 +245,9 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(
 
       const offData = EventsOn("terminal:data", handleData);
       const offExit = EventsOn("terminal:exit", handleExit);
+      const offSelection = term.onSelectionChange(() => {
+        callbacks.current.onSelectionChange?.(term.hasSelection());
+      });
 
       const input = term.onData((data) => {
         void api.terminalWrite(sessionId, data).catch(() => {});
@@ -296,6 +314,7 @@ const TerminalPane = forwardRef<TerminalPaneHandle, TerminalPaneProps>(
         resize.disconnect();
         offData();
         offExit();
+        offSelection.dispose();
         input.dispose();
         void api.terminalClose(sessionId).catch(() => {});
         term.dispose();

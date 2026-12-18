@@ -33,6 +33,7 @@ import type {
   NoteFolder,
   NoteMeta,
   NoteSearchResult,
+  NotesSyncStatus,
   Person,
   Pm2ActionInput,
   Pm2Status,
@@ -525,6 +526,13 @@ export const api = {
   financeSyncNow: () => call<FinanceSyncStatus>("FinanceSyncNow"),
   financeSetStorage: (mode: string) => call<FinanceSyncStatus>("FinanceSetStorage", mode),
   financeSyncLog: () => call<FinanceSyncLogEntry[]>("FinanceSyncLog"),
+  notesSyncStatus: () => call<NotesSyncStatus>("NotesSyncStatus"),
+  notesSyncConfigure: (clientId: string, clientSecret: string, folderName: string) =>
+    call<NotesSyncStatus>("NotesSyncConfigure", clientId, clientSecret, folderName),
+  notesSyncConnect: () => call<NotesSyncStatus>("NotesSyncConnect"),
+  notesSyncDisconnect: () => call<NotesSyncStatus>("NotesSyncDisconnect"),
+  notesSyncTestConnection: () => call<string>("NotesSyncTestConnection"),
+  notesSyncNow: () => call<NotesSyncStatus>("NotesSyncNow"),
   openTerminal: (sessionId: string, serverId: string, cols: number, rows: number) =>
     call<void>("OpenTerminal", sessionId, serverId, cols, rows),
   terminalWrite: (sessionId: string, data: string) =>
