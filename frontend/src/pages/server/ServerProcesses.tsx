@@ -8,7 +8,7 @@ import type {
   ServicesStatus,
   SystemService,
 } from "../../lib/types";
-import { Icon, Modal, Spinner } from "../../components/ui";
+import { EmptyState, Icon, Modal, Spinner } from "../../components/ui";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import { useCachedQuery } from "../../lib/cache";
 
@@ -30,6 +30,18 @@ function processArgs(process: ProcessInfo): string {
   return process.command === process.name ? "" : process.command;
 }
 
+function processDetailRows(text: string): { label: string; value: string }[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const match = line.match(/^([^\s]+)\s+(.*)$/);
+      if (!match) return { label: "Info", value: line };
+      return { label: match[1].replace(/_/g, " "), value: match[2] };
+    });
+}
+
 export default function ServerProcesses(props: { serverId: string; reloadKey?: number }) {
   const [tab, setTab] = useState<Tab>("processes");
   const [busy, setBusy] = useState("");
@@ -40,14 +52,21 @@ export default function ServerProcesses(props: { serverId: string; reloadKey?: n
   const [hideKernel, setHideKernel] = useState(true);
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [suspended, setSuspended] = useState<Set<number>>(() => new Set());
-  const [viewer, setViewer] = useState<{ title: string; text: string } | null>(null);
+  const [viewer, setViewer] = useState<{
+    title: string;
+    text?: string;
+    rows?: { label: string; value: string }[];
+  } | null>(null);
   const [confirmProcess, setConfirmProcess] = useState<{
     process: ProcessInfo;
-    action: "term" | "kill";
+    action: "stop" | "cont" | "term" | "kill";
     label: string;
     message: string;
   } | null>(null);
-  const [confirmService, setConfirmService] = useState<SystemService | null>(null);
+  const [confirmService, setConfirmService] = useState<{
+    service: SystemService;
+    action: "stop" | "disable";
+  } | null>(null);
 
   const processesQuery = useCachedQuery<ProcessesStatus>(
     `server:${props.serverId}:processes`,
@@ -132,25 +151,6 @@ export default function ServerProcesses(props: { serverId: string; reloadKey?: n
     );
   }, [ports, portFilter]);
 
-  const processAct = useCallback(
-    async (process: ProcessInfo, action: string): Promise<boolean> => {
-      const key = `p:${process.pid}:${action}`;
-      setBusy(key);
-      try {
-        const result = await api.processAction(props.serverId, process.pid, action);
-        toast(result.message || "Done");
-        await loadProcesses();
-        return true;
-      } catch (e) {
-        toast(errorMessage(e), { tone: "error" });
-        return false;
-      } finally {
-        setBusy("");
-      }
-    },
-    [props.serverId, loadProcesses],
-  );
-
   const serviceAct = useCallback(
     async (service: SystemService, action: string) => {
       const key = `s:${service.unit}:${action}`;
@@ -189,24 +189,18 @@ export default function ServerProcesses(props: { serverId: string; reloadKey?: n
     const key = `d:${process.pid}`;
     setBusy(key);
     try {
-      setViewer({ title: `Process ${process.pid}`, text: await api.processDetails(props.serverId, process.pid) });
+      const text = await api.processDetails(props.serverId, process.pid);
+      const rows = processDetailRows(text);
+      setViewer(
+        rows.length
+          ? { title: `Process ${process.pid}`, rows }
+          : { title: `Process ${process.pid}`, text },
+      );
     } catch (e) {
       toast(errorMessage(e), { tone: "error" });
     } finally {
       setBusy("");
     }
-  }
-
-  async function toggleSuspend(process: ProcessInfo) {
-    const isSuspended = suspended.has(process.pid);
-    const ok = await processAct(process, isSuspended ? "cont" : "stop");
-    if (!ok) return;
-    setSuspended((previous) => {
-      const next = new Set(previous);
-      if (isSuspended) next.delete(process.pid);
-      else next.add(process.pid);
-      return next;
-    });
   }
 
   function refresh() {
@@ -219,6 +213,42 @@ export default function ServerProcesses(props: { serverId: string; reloadKey?: n
     tab === "processes" && processes
       ? `${processes.total} processes${processes.load ? `, load ${processes.load}` : ""}`
       : "";
+
+  const hasData = Boolean(processes || services || ports.length > 0);
+  function reloadAll() {
+    void loadProcesses();
+    void loadServices();
+    void loadPorts();
+  }
+
+  if (!hasData && loading) {
+    return (
+      <div className="svc-page">
+        <div className="ws-loading">
+          <Spinner size={18} /> Reading processes…
+        </div>
+      </div>
+    );
+  }
+
+  if (error && !hasData) {
+    return (
+      <div className="svc-page">
+        <div className="svc-card svc-empty-large">
+          <EmptyState
+            title="Could not read processes"
+            hint={error}
+            mark={<Icon name="activity" size={22} />}
+            action={
+              <button type="button" className="btn secondary" onClick={reloadAll}>
+                Try again
+              </button>
+            }
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="svc-page">
@@ -358,7 +388,19 @@ export default function ServerProcesses(props: { serverId: string; reloadKey?: n
                         className="icon-button small"
                         title={suspended.has(process.pid) ? "Resume process" : "Suspend process"}
                         disabled={busy.startsWith(`p:${process.pid}:`)}
-                        onClick={() => void toggleSuspend(process)}
+                        onClick={() => {
+                          const isSuspended = suspended.has(process.pid);
+                          const name = process.name || process.command.split(" ")[0] || "Process";
+                          const label = `${name} (PID ${process.pid})`;
+                          setConfirmProcess({
+                            process,
+                            action: isSuspended ? "cont" : "stop",
+                            label: isSuspended ? "Resume process" : "Suspend process",
+                            message: isSuspended
+                              ? `Send SIGCONT to ${label}? It continues where it paused.`
+                              : `Send SIGSTOP to ${label}? It pauses until you resume it.`,
+                          });
+                        }}
                       >
                         <Icon name={suspended.has(process.pid) ? "play" : "pause"} size={14} />
                       </button>
@@ -366,14 +408,15 @@ export default function ServerProcesses(props: { serverId: string; reloadKey?: n
                         type="button"
                         className="icon-button small danger"
                         title="Stop process (SIGTERM)"
-                        onClick={() =>
+                        onClick={() => {
+                          const name = process.name || process.command.split(" ")[0] || "Process";
                           setConfirmProcess({
                             process,
                             action: "term",
                             label: "Stop process",
-                            message: `Send SIGTERM to ${process.name || process.pid}? The process can clean up before exiting.`,
-                          })
-                        }
+                            message: `Send SIGTERM to ${name} (PID ${process.pid})? The process can clean up before exiting.`,
+                          });
+                        }}
                       >
                         <Icon name="stop" size={14} />
                       </button>
@@ -381,14 +424,15 @@ export default function ServerProcesses(props: { serverId: string; reloadKey?: n
                         type="button"
                         className="icon-button small danger"
                         title="Kill process (SIGKILL)"
-                        onClick={() =>
+                        onClick={() => {
+                          const name = process.name || process.command.split(" ")[0] || "Process";
                           setConfirmProcess({
                             process,
                             action: "kill",
                             label: "Kill process",
-                            message: `Send SIGKILL to ${process.name || process.pid}? The process cannot clean up.`,
-                          })
-                        }
+                            message: `Send SIGKILL to ${name} (PID ${process.pid})? The process cannot clean up.`,
+                          });
+                        }}
                       >
                         <Icon name="target" size={14} />
                       </button>
@@ -442,7 +486,7 @@ export default function ServerProcesses(props: { serverId: string; reloadKey?: n
                         title={service.active ? "Stop service" : "Start service"}
                         disabled={busy.startsWith(`s:${service.unit}:`)}
                         onClick={() => {
-                          if (service.active) setConfirmService(service);
+                          if (service.active) setConfirmService({ service, action: "stop" });
                           else void serviceAct(service, "start");
                         }}
                       >
@@ -453,7 +497,7 @@ export default function ServerProcesses(props: { serverId: string; reloadKey?: n
                           type="button"
                           className="btn ghost small"
                           disabled={busy.startsWith(`s:${service.unit}:`)}
-                          onClick={() => void serviceAct(service, "disable")}
+                          onClick={() => setConfirmService({ service, action: "disable" })}
                         >
                           Disable
                         </button>
@@ -482,7 +526,7 @@ export default function ServerProcesses(props: { serverId: string; reloadKey?: n
                         disabled={busy.startsWith(`v:${service.unit}:`)}
                         onClick={() => void openServiceViewer(service, "logs")}
                       >
-                        <Icon name="file" size={13} /> tail
+                        <Icon name="file" size={13} /> Logs
                       </button>
                       <button
                         type="button"
@@ -555,7 +599,18 @@ export default function ServerProcesses(props: { serverId: string; reloadKey?: n
             </button>
           }
         >
-          <pre className="code-block ws-log">{viewer.text}</pre>
+          {viewer.rows ? (
+            <div className="proc-detail-grid">
+              {viewer.rows.map((row, index) => (
+                <div className="proc-detail-row" key={`${row.label}-${index}`}>
+                  <span className="proc-detail-label">{row.label}</span>
+                  <span className="proc-detail-value mono">{row.value}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <pre className="code-block ws-log">{viewer.text}</pre>
+          )}
         </Modal>
       )}
 
@@ -564,10 +619,20 @@ export default function ServerProcesses(props: { serverId: string; reloadKey?: n
           title={confirmProcess.label}
           message={<p>{confirmProcess.message}</p>}
           confirmLabel={confirmProcess.label}
-          danger
+          danger={confirmProcess.action === "term" || confirmProcess.action === "kill"}
           onConfirm={async () => {
-            const result = await api.processAction(props.serverId, confirmProcess.process.pid, confirmProcess.action);
+            const process = confirmProcess.process;
+            const result = await api.processAction(props.serverId, process.pid, confirmProcess.action);
             toast(result.message || "Done");
+            if (confirmProcess.action === "stop") {
+              setSuspended((previous) => new Set(previous).add(process.pid));
+            } else if (confirmProcess.action === "cont") {
+              setSuspended((previous) => {
+                const next = new Set(previous);
+                next.delete(process.pid);
+                return next;
+              });
+            }
             await loadProcesses();
           }}
           onClose={() => setConfirmProcess(null)}
@@ -576,12 +641,32 @@ export default function ServerProcesses(props: { serverId: string; reloadKey?: n
 
       {confirmService && (
         <ConfirmDialog
-          title={`Stop ${confirmService.name}`}
-          message={<p>Stop this service? It stays stopped until it is started again.</p>}
-          confirmLabel="Stop service"
-          danger
+          title={
+            confirmService.action === "stop"
+              ? `Stop ${confirmService.service.name}`
+              : `Disable ${confirmService.service.name} at boot`
+          }
+          message={
+            confirmService.action === "stop" ? (
+              <p>
+                Stop <span className="mono">{confirmService.service.unit}</span> now? It stays
+                stopped until it is started again.
+              </p>
+            ) : (
+              <p>
+                Disable <span className="mono">{confirmService.service.unit}</span> at boot? It
+                will not start automatically after a reboot.
+              </p>
+            )
+          }
+          confirmLabel={confirmService.action === "stop" ? "Stop service" : "Disable at boot"}
+          danger={confirmService.action === "stop"}
           onConfirm={async () => {
-            const result = await api.serviceAction(props.serverId, confirmService.unit, "stop");
+            const result = await api.serviceAction(
+              props.serverId,
+              confirmService.service.unit,
+              confirmService.action,
+            );
             toast(result.message || "Done");
             await loadServices();
           }}

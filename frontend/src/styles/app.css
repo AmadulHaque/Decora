@@ -7778,6 +7778,43 @@ textarea.svc-raw-input {
   font-size: var(--fs-xs);
 }
 
+.proc-detail-grid {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.proc-detail-row {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-sm);
+}
+
+.proc-detail-row:first-child {
+  border-top: 0;
+}
+
+.proc-detail-label {
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.proc-detail-value {
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
 /* ---------- Users & groups ---------- */
 
 .user-filter {
