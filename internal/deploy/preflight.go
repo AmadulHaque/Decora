@@ -147,7 +147,7 @@ func BuildPermissionFixScript(user, targetPath, rootFolder string) string {
 	base := deployBasePath(targetPath, rootFolder)
 	return fmt.Sprintf(`# Run as root/admin for Decora Deploy (%s)
 mkdir -p %s %s
-chown -R %s:www-data %s
+chown -R %s %s
 chmod -R ug+rwX,o+rX %s
 chmod -R ug+rwX,o+rX %s
 # Optional: let %s reload nginx without a full sudo shell
@@ -155,7 +155,7 @@ cat > /etc/sudoers.d/decora-deploy-%s <<'SUDOERS'
 %s ALL=(root) NOPASSWD: /usr/bin/systemctl reload nginx, /usr/sbin/nginx -t
 SUDOERS
 chmod 440 /etc/sudoers.d/decora-deploy-%s
-`, user, shQuote(base+"/releases"), shQuote(base+"/shared/storage"), shQuote(user), shQuote(base), shQuote(base), shQuote(base+"/shared/storage"), user, slugify(user), user, slugify(user))
+`, user, shQuote(base+"/releases"), shQuote(base+"/shared/storage"), shQuote(user+":www-data"), shQuote(base), shQuote(base), shQuote(base+"/shared/storage"), user, slugify(user), user, slugify(user))
 }
 
 func (s *Service) Preflight(ctx context.Context, serverID string, project DeployProject) (DeployPreflight, error) {
