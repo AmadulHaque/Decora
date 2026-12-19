@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ClipboardSetText } from "../../../wailsjs/runtime/runtime";
+import type { MouseEvent as ReactMouseEvent } from "react";
+import { ClipboardSetText, EventsOn } from "../../../wailsjs/runtime/runtime";
 import { api, errorMessage } from "../../lib/api";
 import { actionResultMarkdown, prettyJSON } from "../../lib/agentMarkdown";
 import { renderMarkdown } from "../../lib/markdown";
@@ -17,6 +18,7 @@ import type {
   AgentRule,
   AgentServerSettingsInput,
   AgentState,
+  AgentStreamEvent,
 } from "../../lib/types";
 import { Icon, Modal, Spinner } from "../../components/ui";
 
@@ -56,6 +58,22 @@ const IMAGE_MIMES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const TEXT_FILE_RE = /\.(txt|md|json|csv|log|ya?ml|xml)$/i;
 const CONVERSATION_PAGE_SIZE = 10;
 const AUDIT_PAGE_SIZE = 10;
+
+const SLASH_COMMANDS = [
+  { id: "clear", label: "/clear", description: "Start a new chat" },
+  { id: "model", label: "/model", description: "Switch model and effort" },
+  { id: "permissions", label: "/permissions", description: "Open Decora AI Settings permissions" },
+  { id: "help", label: "/help", description: "Show slash commands" },
+] as const;
+
+interface ToolTag { name: string; status: string; message: string; }
+interface QueuedMessage { text: string; attachments: AgentAttachmentInput[]; }
+interface OptimisticUser { text: string; attachments: string[]; createdAt: string; }
+
+function formatElapsed(ms: number): string {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  return `${sec}s`;
+}
 
 function emptyPermission(): AgentPermission {
   return { read: false, write: false, deploy: false, delete: false };
@@ -217,6 +235,28 @@ export default function ServerAgent(props: { serverId: string }) {
   const [confirmTexts, setConfirmTexts] = useState<Record<string, string>>({});
   const [actionDetailId, setActionDetailId] = useState<string | null>(null);
   const [stream, setStream] = useState<StreamState | null>(null);
+  const [liveText, setLiveText] = useState("");
+  const liveTextRef = useRef("");
+  const [liveStage, setLiveStage] = useState<{ stage: string; message: string }>({ stage: "", message: "" });
+  const [toolTags, setToolTags] = useState<ToolTag[]>([]);
+  const [selectedTool, setSelectedTool] = useState<ToolTag | null>(null);
+  const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [optimisticUser, setOptimisticUser] = useState<OptimisticUser | null>(null);
+  const [queued, setQueued] = useState<QueuedMessage | null>(null);
+  const queuedRef = useRef<QueuedMessage | null>(null);
+  const [lastFailed, setLastFailed] = useState<QueuedMessage | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [showJumpBottom, setShowJumpBottom] = useState(false);
+  const autoScrollRef = useRef(true);
+  const conversationRef = useRef<HTMLDivElement | null>(null);
+  const runIdRef = useRef("");
+  const runSeqRef = useRef(0);
+  const stopPromiseRef = useRef<Promise<unknown> | null>(null);
+  const [conversationSearch, setConversationSearch] = useState("");
+  const [renamingId, setRenamingId] = useState("");
+  const [renameDraft, setRenameDraft] = useState("");
+  const [editingMessageId, setEditingMessageId] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const conversationEndRef = useRef<HTMLDivElement | null>(null);
@@ -349,17 +389,67 @@ export default function ServerAgent(props: { serverId: string }) {
   }, [draft]);
 
   useEffect(() => {
-    if (!settingsOpen && !modelPopoverOpen) {
-      conversationEndRef.current?.scrollIntoView({ block: "end" });
-    }
+    if (settingsOpen || modelPopoverOpen || !autoScrollRef.current) return;
+    const el = conversationRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [
     active?.messages.length,
     active?.actions.length,
     sending,
     stream?.shown.length,
+    liveText,
+    toolTags.length,
+    optimisticUser,
     settingsOpen,
     modelPopoverOpen,
   ]);
+
+  useEffect(() => {
+    if (!runStartedAt || !sending) return;
+    const timer = window.setInterval(() => setElapsedMs(Date.now() - runStartedAt), 200);
+    return () => window.clearInterval(timer);
+  }, [runStartedAt, sending]);
+
+  useEffect(() => {
+    const off = EventsOn("agent:stream", (payload: unknown) => {
+      const ev = payload as AgentStreamEvent;
+      if (!ev || ev.serverId !== props.serverId || ev.runId !== runIdRef.current) return;
+      if (ev.type === "status") {
+        setLiveStage({ stage: ev.stage || "thinking", message: ev.message || "Thinking…" });
+      } else if (ev.type === "delta") {
+        liveTextRef.current += ev.text || "";
+        setLiveText(liveTextRef.current);
+        setLiveStage({ stage: "writing", message: "Writing answer…" });
+      } else if (ev.type === "tool") {
+        const tag: ToolTag = {
+          name: ev.tool || "tool",
+          status: ev.toolStatus || "done",
+          message: ev.message || "",
+        };
+        setToolTags((prev) => {
+          const idx = prev.findIndex((item) => item.name === tag.name);
+          if (idx >= 0) {
+            const next = [...prev];
+            next[idx] = tag;
+            return next;
+          }
+          return [...prev, tag];
+        });
+        setSelectedTool(tag);
+        setLiveStage({ stage: "tool", message: ev.message || `Running ${tag.name}…` });
+      } else if (ev.type === "error") {
+        setError(ev.message || "Provider request failed");
+        setLiveStage({ stage: "error", message: ev.message || "Failed" });
+      } else if (ev.type === "done") {
+        setLiveStage({ stage: "done", message: "Done" });
+      } else if (ev.type === "stopped") {
+        setLiveStage({ stage: "stopped", message: "Stopped" });
+      }
+    });
+    return () => {
+      if (typeof off === "function") off();
+    };
+  }, [props.serverId]);
 
   useEffect(() => {
     if (!stream) return;
@@ -459,6 +549,25 @@ export default function ServerAgent(props: { serverId: string }) {
   useEffect(() => {
     if (settingsOpen && settingsTab === "audit") void loadAuditPage(auditPage);
   }, [settingsOpen, settingsTab, auditPage, loadAuditPage]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const q = conversationSearch.trim();
+      if (!q) {
+        void loadConversationPage(1);
+        return;
+      }
+      api
+        .agentSearchConversations(props.serverId, q, 1, CONVERSATION_PAGE_SIZE)
+        .then((result) => {
+          setConversationList(result.conversations);
+          setConversationTotal(result.total);
+          setConversationPage(1);
+        })
+        .catch(() => undefined);
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [conversationSearch, props.serverId]);
 
   const provider = useMemo(
     () => state?.providers.find((item) => item.id === providerId) ?? null,
@@ -731,6 +840,88 @@ export default function ServerAgent(props: { serverId: string }) {
     setAllowDraft((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   }
 
+  const sendMessageRef = useRef<(text?: string, attachments?: AgentAttachmentInput[]) => Promise<void>>(async () => {});
+
+  const scrollToBottom = useCallback((smooth = false) => {
+    const el = conversationRef.current;
+    if (!el) return;
+    autoScrollRef.current = true;
+    setShowJumpBottom(false);
+    if (smooth) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    else el.scrollTop = el.scrollHeight;
+  }, []);
+
+  const stopRun = useCallback(async () => {
+    if (!sending || !runIdRef.current) return;
+    const runId = runIdRef.current;
+    runSeqRef.current += 1;
+    setSending(false);
+    setStream(null);
+    setLiveStage({ stage: "stopped", message: "Stopped" });
+    setOptimisticUser(null);
+    let stopPromise: Promise<unknown>;
+    stopPromise = api
+      .agentStop(props.serverId, runId)
+      .then((result) => {
+        if (result.detail) {
+          setActive(result.detail);
+          setConversationId(result.detail.conversation.id);
+        }
+        liveTextRef.current = "";
+        setLiveText("");
+        setToolTags([]);
+        setSelectedTool(null);
+        setRunStartedAt(null);
+        setElapsedMs(0);
+        setLastFailed(null);
+        setError("");
+        const queuedMessage = queuedRef.current;
+        if (queuedMessage) {
+          queuedRef.current = null;
+          setQueued(null);
+          void sendMessageRef.current(queuedMessage.text, queuedMessage.attachments);
+        }
+      })
+      .catch((e) => {
+        toast(errorMessage(e), { tone: "error" });
+      })
+      .finally(() => {
+        if (stopPromiseRef.current === stopPromise) stopPromiseRef.current = null;
+      });
+    stopPromiseRef.current = stopPromise;
+    await stopPromise;
+  }, [sending, props.serverId]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && sending) {
+        event.preventDefault();
+        event.stopPropagation();
+        void stopRun();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [sending, stopRun]);
+
+  const slashOpen = draft.startsWith("/") && !draft.includes(" ") && !draft.includes("\n");
+  const slashFiltered = slashOpen
+    ? SLASH_COMMANDS.filter((command) => command.label.startsWith(draft.toLowerCase()))
+    : [];
+
+  function executeSlash(id: string) {
+    setDraft("");
+    setSlashIndex(0);
+    if (id === "clear") newChat();
+    else if (id === "model") setModelPopoverOpen(true);
+    else if (id === "permissions") {
+      setSettingsTab("permissions");
+      setSettingsOpen(true);
+    } else if (id === "help") {
+      toast("Slash commands: /clear, /model, /permissions, /help");
+    }
+  }
+
   function newChat() {
     setConversationId("");
     setActive(null);
@@ -739,6 +930,12 @@ export default function ServerAgent(props: { serverId: string }) {
     setAttachments([]);
     setStream(null);
     setActionDetailId(null);
+    setOptimisticUser(null);
+    setEditingMessageId("");
+    setError("");
+    setLastFailed(null);
+    autoScrollRef.current = true;
+    setShowJumpBottom(false);
   }
 
   async function selectConversation(id: string) {
@@ -814,35 +1011,156 @@ export default function ServerAgent(props: { serverId: string }) {
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
-  async function sendMessage() {
-    const text = draft.trim();
-    if ((!text && attachments.length === 0) || sending || !state) return;
-    const previousIds = messageIds(active?.messages);
-    setSending(true);
+  async function sendMessage(overrideText?: string, overrideAttachments?: AgentAttachmentInput[]) {
+    if (stopPromiseRef.current) {
+      try {
+        await stopPromiseRef.current;
+      } catch {
+        // ignore stop errors; the new run proceeds
+      }
+    }
+    const text = (overrideText ?? draft).trim();
+    const atts = overrideAttachments ?? attachments;
+    if ((!text && atts.length === 0) || sending || !state) return;
+    const runId =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `run-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    runIdRef.current = runId;
+    const seq = ++runSeqRef.current;
+    autoScrollRef.current = true;
+    setShowJumpBottom(false);
     setError("");
+    setLastFailed(null);
+    liveTextRef.current = "";
+    setLiveText("");
+    setToolTags([]);
+    setSelectedTool(null);
+    setLiveStage({ stage: "thinking", message: "Thinking…" });
+    setRunStartedAt(Date.now());
+    setElapsedMs(0);
+    setOptimisticUser({ text, attachments: atts.map((att) => att.name), createdAt: new Date().toISOString() });
+    setSending(true);
+    setDraft("");
+    setAttachments([]);
+    const previousIds = messageIds(active?.messages);
+    const editingId = editingMessageId;
+    let failed = false;
     try {
-      const detail = await api.agentSendMessage(
-        props.serverId,
-        conversationId,
-        text,
-        attachments,
-      );
-      setDraft("");
-      setAttachments([]);
-      applyConversationDetail(detail, previousIds, true);
-      await reloadState({
-        preserveActive: true,
-        preserveDrafts: true,
-        preserveHistory: true,
-      });
-      await loadConversationPage(1);
+      const detail =
+        editingId && conversationId
+          ? await api.agentEditAndResend(props.serverId, conversationId, editingId, text, atts, runId)
+          : await api.agentSendMessage(props.serverId, conversationId, text, atts, runId);
+      if (seq !== runSeqRef.current) return;
+      const hadLive = liveTextRef.current.length > 0;
+      setOptimisticUser(null);
+      setEditingMessageId("");
+      liveTextRef.current = "";
+      setLiveText("");
+      setToolTags([]);
+      setSelectedTool(null);
+      setLiveStage({ stage: "", message: "" });
+      applyConversationDetail(detail, previousIds, !hadLive);
+      await reloadState({ preserveActive: true, preserveDrafts: true, preserveHistory: true });
+      await loadConversationPage(conversationSearch.trim() ? conversationPage : 1);
     } catch (e) {
+      if (seq !== runSeqRef.current) return;
+      failed = true;
       const message = errorMessage(e);
       setError(message);
+      setLastFailed({ text, attachments: atts });
+      setOptimisticUser(null);
+      setLiveStage({ stage: "error", message });
       toast(message, { tone: "error" });
+      try {
+        const next = await api.agentState(props.serverId);
+        syncFromState(next, { preserveActive: true, preserveDrafts: true, preserveHistory: true });
+        await loadConversationPage(1);
+      } catch {
+        // best effort refresh
+      }
     } finally {
-      setSending(false);
+      if (seq === runSeqRef.current) {
+        setSending(false);
+        setRunStartedAt(null);
+        setElapsedMs(0);
+        setLiveStage({ stage: "", message: "" });
+      }
+      if (!failed && seq === runSeqRef.current) {
+        const q = queuedRef.current;
+        if (q) {
+          queuedRef.current = null;
+          setQueued(null);
+          window.setTimeout(() => void sendMessageRef.current(q.text, q.attachments), 40);
+        }
+      }
     }
+  }
+
+  sendMessageRef.current = sendMessage;
+
+  function queueCurrentMessage() {
+    const text = draft.trim();
+    if (!text && attachments.length === 0) return;
+    const next = { text, attachments: [...attachments] };
+    queuedRef.current = next;
+    setQueued(next);
+    setDraft("");
+    setAttachments([]);
+  }
+
+  function handleComposerSubmit() {
+    if (slashFiltered.length > 0) {
+      const chosen = slashFiltered[Math.min(slashIndex, slashFiltered.length - 1)];
+      if (chosen) executeSlash(chosen.id);
+      return;
+    }
+    if (sending) {
+      queueCurrentMessage();
+      return;
+    }
+    void sendMessage();
+  }
+
+  async function renameConversation(id: string) {
+    const title = renameDraft.trim();
+    if (!title) return;
+    try {
+      await api.agentRenameConversation(props.serverId, id, title);
+      setRenamingId("");
+      setRenameDraft("");
+      await loadConversationPage(conversationPage);
+      if (conversationId === id) {
+        setActive((prev) =>
+          prev ? { ...prev, conversation: { ...prev.conversation, title } } : prev,
+        );
+      }
+      toast("Chat renamed");
+    } catch (e) {
+      toast(errorMessage(e), { tone: "error" });
+    }
+  }
+
+  async function deleteConversation(id: string) {
+    try {
+      await api.agentDeleteConversation(props.serverId, id);
+      if (conversationId === id) {
+        setConversationId("");
+        setActive(null);
+      }
+      await loadConversationPage(1);
+      toast("Chat deleted");
+    } catch (e) {
+      toast(errorMessage(e), { tone: "error" });
+    }
+  }
+
+  function copyCodeFromEvent(event: ReactMouseEvent<HTMLElement>) {
+    const target = (event.target as HTMLElement).closest<HTMLElement>(".md-copy-code");
+    if (!target) return;
+    const block = target.closest(".md-code-block");
+    const code = block?.querySelector("pre code")?.textContent ?? "";
+    if (code) void copyText(code);
   }
 
   async function decideAction(action: AgentActionView, approve: boolean) {
@@ -956,26 +1274,97 @@ export default function ServerAgent(props: { serverId: string }) {
               </button>
             </div>
             <div className="agent-side-label">Chats</div>
+            <div className="agent-history-search">
+              <Icon name="search" size={12} />
+              <input
+                value={conversationSearch}
+                placeholder="Search chats"
+                aria-label="Search chats"
+                onChange={(event) => setConversationSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && conversationSearch.trim()) {
+                    api
+                      .agentSearchConversations(props.serverId, conversationSearch.trim(), 1, CONVERSATION_PAGE_SIZE)
+                      .then((result) => {
+                        setConversationList(result.conversations);
+                        setConversationTotal(result.total);
+                        setConversationPage(1);
+                      })
+                      .catch((e) => toast(errorMessage(e), { tone: "error" }));
+                  }
+                }}
+              />
+            </div>
             <div className="agent-history-list" aria-label="Chat history">
               {conversationList.length === 0 ? (
                 <div className="agent-history-empty">No chats yet</div>
               ) : (
-                conversationList.map((conv) => (
-                  <button
-                    key={conv.id}
-                    type="button"
-                    className={`agent-history-item ${conversationId === conv.id && !settingsOpen ? "active" : ""}`}
-                    onClick={() => void selectConversation(conv.id)}
-                  >
-                    <span className="agent-history-title">{conv.title}</span>
-                    <span className="agent-history-meta">
-                      {conv.pendingCount > 0 && (
-                        <span className="agent-tab-badge">{conv.pendingCount}</span>
+                conversationList.map((conv) => {
+                  const workingHere = sending && conversationId === conv.id;
+                  return (
+                    <div
+                      key={conv.id}
+                      className={`agent-history-row ${conversationId === conv.id && !settingsOpen ? "active" : ""}`}
+                    >
+                      {renamingId === conv.id ? (
+                        <div className="agent-history-rename">
+                          <input
+                            autoFocus
+                            value={renameDraft}
+                            aria-label="Rename chat"
+                            onChange={(event) => setRenameDraft(event.target.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter") void renameConversation(conv.id);
+                              if (event.key === "Escape") setRenamingId("");
+                            }}
+                          />
+                          <button type="button" aria-label="Save chat name" onClick={() => void renameConversation(conv.id)}>
+                            <Icon name="check" size={11} />
+                          </button>
+                          <button type="button" aria-label="Cancel rename" onClick={() => setRenamingId("")}>
+                            <Icon name="close" size={11} />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="agent-history-item"
+                            onClick={() => void selectConversation(conv.id)}
+                          >
+                            <span className="agent-history-title">{conv.title}</span>
+                            <span className="agent-history-meta">
+                              {workingHere && <span className="agent-working-dot" title="Working" />}
+                              {conv.pendingCount > 0 && <span className="agent-tab-badge">{conv.pendingCount}</span>}
+                              {formatDay(conv.updatedAt)}
+                            </span>
+                          </button>
+                          <div className="agent-history-actions">
+                            <button
+                              type="button"
+                              aria-label={`Rename chat ${conv.title}`}
+                              title="Rename chat"
+                              onClick={() => {
+                                setRenamingId(conv.id);
+                                setRenameDraft(conv.title);
+                              }}
+                            >
+                              <Icon name="edit" size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete chat ${conv.title}`}
+                              title="Delete chat"
+                              onClick={() => void deleteConversation(conv.id)}
+                            >
+                              <Icon name="trash" size={11} />
+                            </button>
+                          </div>
+                        </>
                       )}
-                      {formatDay(conv.updatedAt)}
-                    </span>
-                  </button>
-                ))
+                    </div>
+                  );
+                })
               )}
             </div>
             {(conversationTotal > CONVERSATION_PAGE_SIZE || conversationPages > 1) && (
@@ -1661,10 +2050,40 @@ export default function ServerAgent(props: { serverId: string }) {
                 {models?.warning && providerConfigured && (
                   <div className="agent-hint">{models.warning}</div>
                 )}
-                {error && <div className="form-error">{error}</div>}
+                {error && (
+                  <div className="agent-error-banner" role="alert">
+                    <span>{error}</span>
+                    <div className="ws-grow" />
+                    {lastFailed && (
+                      <button
+                        type="button"
+                        className="btn secondary small"
+                        onClick={() => {
+                          const failed = lastFailed;
+                          setError("");
+                          setLastFailed(null);
+                          void sendMessage(failed.text, failed.attachments);
+                        }}
+                      >
+                        <Icon name="refresh" size={12} /> Retry
+                      </button>
+                    )}
+                  </div>
+                )}
 
-                <div className="agent-conversation" aria-live="polite">
-                  {!active || active.messages.length === 0 ? (
+                <div
+                  className="agent-conversation"
+                  aria-live="polite"
+                  ref={conversationRef}
+                  onClick={copyCodeFromEvent}
+                  onScroll={(event) => {
+                    const el = event.currentTarget;
+                    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+                    autoScrollRef.current = atBottom;
+                    setShowJumpBottom(!atBottom);
+                  }}
+                >
+                  {(!active || active.messages.length === 0) && !optimisticUser && !sending && !liveText ? (
                     <div className="agent-empty-state">
                       <span className="agent-empty-mark large">
                         <Icon name="agent" size={26} />
@@ -1677,14 +2096,30 @@ export default function ServerAgent(props: { serverId: string }) {
                     </div>
                   ) : (
                     <div className="agent-thread">
-                      {active.messages.map((msg) => {
+                      {(active?.messages ?? []).map((msg) => {
                         const isStreaming = stream?.messageId === msg.id;
                         const content = isStreaming ? stream.shown : msg.content;
                         return msg.role === "user" ? (
                           <div key={msg.id} className="agent-msg-row user">
                             <div className="agent-user-bubble">
                               <div className="agent-user-text">{msg.content}</div>
-                              <div className="agent-msg-time">{formatTime(msg.createdAt)}</div>
+                              <div className="agent-user-foot">
+                                <span className="agent-msg-time">{formatTime(msg.createdAt)}</span>
+                                <button
+                                  type="button"
+                                  className="agent-edit-msg-btn"
+                                  title="Edit and resend"
+                                  aria-label="Edit and resend message"
+                                  onClick={() => {
+                                    setDraft(msg.content);
+                                    setEditingMessageId(msg.id);
+                                    setOptimisticUser(null);
+                                    composerRef.current?.focus();
+                                  }}
+                                >
+                                  <Icon name="edit" size={11} /> Edit
+                                </button>
+                              </div>
                             </div>
                           </div>
                         ) : (
@@ -1727,16 +2162,72 @@ export default function ServerAgent(props: { serverId: string }) {
                         );
                       })}
 
-                      {sending && (
-                        <div className="agent-msg-row assistant agent-typing-row">
+                      {optimisticUser && (
+                        <div className="agent-msg-row user agent-optimistic-row">
+                          <div className="agent-user-bubble">
+                            <div className="agent-user-text">{optimisticUser.text}</div>
+                            {optimisticUser.attachments.length > 0 && (
+                              <div className="agent-user-attachments">
+                                {optimisticUser.attachments.map((name) => (
+                                  <span key={name}>{name}</span>
+                                ))}
+                              </div>
+                            )}
+                            <div className="agent-user-foot">
+                              <span className="agent-msg-time">Sending…</span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {liveText && (
+                        <div className="agent-msg-row assistant agent-live-message">
                           <span className="agent-assistant-avatar">
                             <Icon name="agent" size={13} />
                           </span>
-                          <div className="agent-typing-bubble" aria-label="Decora Chat is typing">
-                            <span />
-                            <span />
-                            <span />
+                          <div className="agent-assistant-main">
+                            <div
+                              className="agent-markdown is-streaming"
+                              dangerouslySetInnerHTML={{
+                                __html: renderMarkdown(liveText, { agent: true }),
+                              }}
+                            />
+                            <span className="agent-stream-caret" aria-hidden="true" />
                           </div>
+                        </div>
+                      )}
+
+                      {sending && (
+                        <div className="agent-live-block">
+                          <div className="agent-live-status" role="status" aria-live="polite">
+                            <span className="agent-live-dot" />
+                            <strong>{liveStage.message || "Thinking…"}</strong>
+                            <span className="agent-live-elapsed">{formatElapsed(elapsedMs)}</span>
+                          </div>
+                          {toolTags.length > 0 && (
+                            <div className="agent-live-tools" aria-label="Tool steps">
+                              {toolTags.map((tag) => (
+                                <button
+                                  key={tag.name}
+                                  type="button"
+                                  className={`agent-tool-tag ${tag.status}`}
+                                  title={tag.message || tag.name}
+                                  aria-label={`Tool step ${tag.name} ${tag.status}`}
+                                  onClick={() => setSelectedTool(tag)}
+                                >
+                                  <span className="agent-tool-dot" />
+                                  {tag.name}
+                                  <span className="agent-tool-status">{tag.status}</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          {selectedTool && (
+                            <div className="agent-tool-detail">
+                              <strong>{selectedTool.name}</strong>
+                              <span>{selectedTool.message || selectedTool.status}</span>
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -1787,7 +2278,69 @@ export default function ServerAgent(props: { serverId: string }) {
                   )}
                 </div>
 
+                {showJumpBottom && (
+                  <button
+                    type="button"
+                    className="agent-jump-bottom"
+                    aria-label="Jump to latest"
+                    title="Jump to latest"
+                    onClick={() => scrollToBottom(true)}
+                  >
+                    <Icon name="arrowDown" size={13} /> Jump to latest
+                  </button>
+                )}
+
                 <div className="agent-composer-shell">
+                  {slashFiltered.length > 0 && (
+                    <div className="agent-slash-menu" role="menu" aria-label="Slash commands">
+                      {slashFiltered.map((command, index) => (
+                        <button
+                          key={command.id}
+                          type="button"
+                          role="menuitem"
+                          className={index === Math.min(slashIndex, slashFiltered.length - 1) ? "active" : ""}
+                          onMouseEnter={() => setSlashIndex(index)}
+                          onClick={() => executeSlash(command.id)}
+                        >
+                          <strong>{command.label}</strong>
+                          <span>{command.description}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {editingMessageId && (
+                    <div className="agent-editing-row">
+                      <Icon name="edit" size={11} />
+                      <span>Editing message — send to update this chat</span>
+                      <button
+                        type="button"
+                        aria-label="Cancel edit"
+                        onClick={() => {
+                          setEditingMessageId("");
+                          setDraft("");
+                        }}
+                      >
+                        <Icon name="close" size={10} />
+                      </button>
+                    </div>
+                  )}
+                  {queued && (
+                    <div className="agent-queued-row">
+                      <span>
+                        Queued: <strong>{queued.text || queued.attachments[0]?.name}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Remove queued message"
+                        onClick={() => {
+                          queuedRef.current = null;
+                          setQueued(null);
+                        }}
+                      >
+                        <Icon name="close" size={10} />
+                      </button>
+                    </div>
+                  )}
                   {attachments.length > 0 && (
                     <div className="agent-attachment-row">
                       {attachments.map((att, index) => (
@@ -1820,13 +2373,30 @@ export default function ServerAgent(props: { serverId: string }) {
                     aria-label="Message Decora Chat"
                     onChange={(event) => setDraft(event.target.value)}
                     onKeyDown={(event) => {
+                      if (slashFiltered.length > 0) {
+                        if (event.key === "ArrowDown") {
+                          event.preventDefault();
+                          setSlashIndex((index) => (index + 1) % slashFiltered.length);
+                          return;
+                        }
+                        if (event.key === "ArrowUp") {
+                          event.preventDefault();
+                          setSlashIndex((index) => (index - 1 + slashFiltered.length) % slashFiltered.length);
+                          return;
+                        }
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          setDraft("");
+                          return;
+                        }
+                      }
                       if (
                         event.key === "Enter" &&
                         !event.shiftKey &&
                         !event.nativeEvent.isComposing
                       ) {
                         event.preventDefault();
-                        void sendMessage();
+                        handleComposerSubmit();
                       }
                     }}
                   />
@@ -1989,21 +2559,32 @@ export default function ServerAgent(props: { serverId: string }) {
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      className="agent-send-btn"
-                      aria-label="Send message"
-                      title="Send (Enter)"
-                      disabled={
-                        sending ||
-                        (!draft.trim() && attachments.length === 0) ||
-                        !providerConfigured ||
-                        !modelSelection
-                      }
-                      onClick={() => void sendMessage()}
-                    >
-                      {sending ? <Spinner size={14} /> : <Icon name="arrowUp" size={16} />}
-                    </button>
+                    {sending ? (
+                      <button
+                        type="button"
+                        className="agent-send-btn agent-stop-btn"
+                        aria-label="Stop response"
+                        title="Stop (Esc)"
+                        onClick={() => void stopRun()}
+                      >
+                        <Icon name="stop" size={14} />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="agent-send-btn"
+                        aria-label="Send message"
+                        title="Send (Enter)"
+                        disabled={
+                          (!draft.trim() && attachments.length === 0) ||
+                          !providerConfigured ||
+                          !modelSelection
+                        }
+                        onClick={() => void sendMessage()}
+                      >
+                        <Icon name="arrowUp" size={16} />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

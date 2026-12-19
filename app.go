@@ -135,6 +135,9 @@ func (a *App) startup(ctx context.Context) {
 	if err := a.deploy.MigrateSecrets(ctx); err != nil {
 		println("deploy secret migration:", err.Error())
 	}
+	a.agent.SetStreamSink(func(event string, payload any) {
+		runtime.EventsEmit(ctx, event, payload)
+	})
 	a.deploy.SetEventSink(func(event string, payload any) {
 		runtime.EventsEmit(ctx, event, payload)
 	})
@@ -2221,8 +2224,28 @@ func (a *App) AgentGetConversation(serverID, conversationID string) (agent.Conve
 	return a.agent.GetConversation(context.Background(), serverID, conversationID)
 }
 
-func (a *App) AgentSendMessage(serverID, conversationID, text string, attachments []agent.AttachmentInput) (agent.ConversationDetail, error) {
-	return a.agent.SendMessage(context.Background(), serverID, conversationID, text, attachments)
+func (a *App) AgentSendMessage(serverID, conversationID, text string, attachments []agent.AttachmentInput, runID string) (agent.ConversationDetail, error) {
+	return a.agent.SendMessageRun(context.Background(), serverID, conversationID, text, attachments, runID)
+}
+
+func (a *App) AgentStop(serverID, runID string) (agent.StopResult, error) {
+	return a.agent.Stop(context.Background(), serverID, runID), nil
+}
+
+func (a *App) AgentRenameConversation(serverID, conversationID, title string) error {
+	return a.agent.RenameConversation(context.Background(), serverID, conversationID, title)
+}
+
+func (a *App) AgentDeleteConversation(serverID, conversationID string) error {
+	return a.agent.DeleteConversation(context.Background(), serverID, conversationID)
+}
+
+func (a *App) AgentSearchConversations(serverID, query string, page, pageSize int) (agent.ConversationPage, error) {
+	return a.agent.SearchConversations(context.Background(), serverID, query, page, pageSize)
+}
+
+func (a *App) AgentEditAndResend(serverID, conversationID, messageID, text string, attachments []agent.AttachmentInput, runID string) (agent.ConversationDetail, error) {
+	return a.agent.EditAndResend(context.Background(), serverID, conversationID, messageID, text, attachments, runID)
 }
 
 func (a *App) AgentResolveAction(serverID, actionID string, approve bool, confirmText string) (agent.ConversationDetail, error) {

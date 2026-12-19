@@ -58,6 +58,7 @@ import type {
   AgentAttachmentInput,
   AgentAuditPage,
   AgentConversationPage,
+  AgentStopResult,
   AgentRule,
   AgentRuleInput,
   SshKeyInfo,
@@ -774,7 +775,23 @@ export const api = {
     conversationId: string,
     text: string,
     attachments: AgentAttachmentInput[] = [],
-  ) => call<AgentConversationDetail>("AgentSendMessage", serverId, conversationId, text, attachments),
+    runId = "",
+  ) => call<AgentConversationDetail>("AgentSendMessage", serverId, conversationId, text, attachments, runId),
+  agentStop: (serverId: string, runId: string) => call<AgentStopResult>("AgentStop", serverId, runId),
+  agentRenameConversation: (serverId: string, conversationId: string, title: string) =>
+    call<void>("AgentRenameConversation", serverId, conversationId, title),
+  agentDeleteConversation: (serverId: string, conversationId: string) =>
+    call<void>("AgentDeleteConversation", serverId, conversationId),
+  agentSearchConversations: (serverId: string, query: string, page = 1, pageSize = 10) =>
+    call<AgentConversationPage>("AgentSearchConversations", serverId, query, page, pageSize),
+  agentEditAndResend: (
+    serverId: string,
+    conversationId: string,
+    messageId: string,
+    text: string,
+    attachments: AgentAttachmentInput[] = [],
+    runId = "",
+  ) => call<AgentConversationDetail>("AgentEditAndResend", serverId, conversationId, messageId, text, attachments, runId),
   agentResolveAction: (serverId: string, actionId: string, approve: boolean, confirmText: string) =>
     call<AgentConversationDetail>("AgentResolveAction", serverId, actionId, approve, confirmText),
   agentRollbackAction: (serverId: string, actionId: string) =>

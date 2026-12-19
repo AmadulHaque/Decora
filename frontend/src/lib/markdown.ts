@@ -65,7 +65,7 @@ export function renderMarkdown(markdown: string, options: MarkdownOptions = {}):
       if (options.agent) {
         const label = lang ? escapeHtml(lang) : "code";
         html.push(
-          `<div class="md-code-block"><div class="md-code-head"><span>${label}</span></div><pre><code${lang ? ` class="language-${lang}"` : ""}>${code.join("\n")}</code></pre></div>`,
+          `<div class="md-code-block"><div class="md-code-head"><span>${label}</span><button type="button" class="md-copy-code" data-copy-code="true" aria-label="Copy code">Copy</button></div><pre><code${lang ? ` class="language-${lang}"` : ""}>${code.join("\n")}</code></pre></div>`,
         );
       } else {
         html.push(

@@ -2120,6 +2120,26 @@ export interface AgentRuleInput {
   body: string;
 }
 
+export interface AgentStopResult {
+  stopped: boolean;
+  runId?: string;
+  conversationId?: string;
+  detail?: AgentConversationDetail;
+  stoppedRuns?: number;
+}
+
+export interface AgentStreamEvent {
+  runId: string;
+  serverId: string;
+  conversationId: string;
+  type: "status" | "delta" | "tool" | "done" | "stopped" | "error" | string;
+  stage?: string;
+  message?: string;
+  text?: string;
+  tool?: string;
+  toolStatus?: string;
+}
+
 export interface AgentConversationPage {
   conversations: AgentConversationSummary[];
   total: number;

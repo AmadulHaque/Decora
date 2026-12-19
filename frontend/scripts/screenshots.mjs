@@ -28,6 +28,7 @@ const BACKUPS_SHOTS = process.env.BACKUPS_SHOTS === "1";
 const DATABASES_SHOTS = process.env.DATABASES_SHOTS === "1";
 const AGENT_SHOTS = process.env.AGENT_SHOTS === "1";
 const OVERVIEW_SHOTS = process.env.OVERVIEW_SHOTS === "1";
+const CHAT_ADVANCED_SHOTS = process.env.CHAT_ADVANCED_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
 const OUT = join(OUT_ROOT, PHASE);
 const PORT = 4173;
@@ -1838,7 +1839,7 @@ function mockBackend({ theme, brandName, edition }) {
     mockAgentAudit.unshift({ id: "aud-" + (mockAgentAudit.length + 1), serverId: "srv-1", conversationId: "conv-1", createdAt: new Date().toISOString(), ...event });
   }
   const httpGo = {
-    GetVersion: async () => "0.3.5",
+    GetVersion: async () => "0.3.6",
     GetSettings: async () => settings,
     SetSetting: async (k, v) => { settings[k] = v; },
     GetDashboard: async () => {
@@ -4487,16 +4488,95 @@ function mockBackend({ theme, brandName, edition }) {
       if (mockAgentRules.length === before) throw new Error("rule not found");
       return mockAgentRules.map((rule) => ({ ...rule }));
     },
-    AgentSendMessage: async (serverId, conversationId, text, attachmentList = []) => {
+    AgentSendMessage: async (serverId, conversationId, text, attachmentList = [], runId = "") => {
       if (!String(text || "").trim() && (!attachmentList || attachmentList.length === 0)) throw new Error("type a message or attach a file");
+      const emitStream = (ev) => {
+        const payload = { runId, serverId, conversationId: "conv-1", ...ev };
+        (window.__events?.["agent:stream"] || []).forEach((handler) => handler(payload));
+      };
+      if (window.__agentFailOnce) {
+        window.__agentFailOnce = false;
+        throw new Error("Provider request failed (HTTP 429): rate limit reached. Please retry.");
+      }
+      if (window.__agentHoldSend) {
+        await new Promise((resolve) => {
+          window.__agentHoldResolve = resolve;
+        });
+        if (window.__agentCancelled) {
+          window.__agentCancelled = false;
+          return mockAgentDetail("conv-1");
+        }
+      }
+      if (window.__simulateAgentEvents) {
+        emitStream({ type: "status", stage: "thinking", message: "Thinking…" });
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        if (/check files|tool task|files/i.test(String(text || ""))) {
+          emitStream({ type: "tool", tool: "files_list", toolStatus: "running", stage: "tool", message: "Running files_list…" });
+          await new Promise((resolve) => setTimeout(resolve, 260));
+          emitStream({ type: "tool", tool: "files_list", toolStatus: "done", stage: "tool", message: "files_list done" });
+          await new Promise((resolve) => setTimeout(resolve, 140));
+        }
+        emitStream({ type: "status", stage: "writing", message: "Writing answer…" });
+        emitStream({ type: "delta", text: "Hello " });
+        await new Promise((resolve) => setTimeout(resolve, 140));
+        emitStream({ type: "delta", text: "from Decora Chat." });
+        await new Promise((resolve) => setTimeout(resolve, 160));
+      }
       window.__lastAgentSend = { serverId, conversationId, text, attachments: attachmentList || [] };
       const now = new Date().toISOString();
       const names = (attachmentList || []).map((att) => att.name);
       const userContent = String(text || "").trim() + (names.length ? `\n\nAttached: ${names.join(", ")}` : "");
       mockAgentMessages.push({ id: "msg-" + (mockAgentMessages.length + 1), conversationId: "conv-1", role: "user", content: userContent, tokensIn: 0, tokensOut: 0, costUsd: 0, model: "", createdAt: now });
-      mockAgentMessages.push({ id: "msg-" + (mockAgentMessages.length + 1), conversationId: "conv-1", role: "assistant", content: "I reviewed the request and the attached data.\n\n| Check | Result |\n| --- | --- |\n| Queue worker | **active** |\n| Redis | connected |\n\n```bash\nsystemctl is-active queue-worker\n# active\n```\n\nNo further action is needed unless the worker stops again.", tokensIn: 320, tokensOut: 48, costUsd: 0.0016, model: mockAgentSettings.model, createdAt: now });
+      const simulatedReply = window.__simulateAgentEvents
+        ? (/check files|tool task|files/i.test(String(text || ""))
+          ? "### Files checked\n\nThe files tool completed successfully.\n\n| Item | Status |\n| --- | --- |\n| `files_list` | **done** |\n| Scope | /var/www/app |\n\n```text\napp/\n  .env (hidden)\n  notes.txt\n```"
+          : "Hello from Decora Chat. How can I help with this server?")
+        : "I reviewed the request and the attached data.\n\n| Check | Result |\n| --- | --- |\n| Queue worker | **active** |\n| Redis | connected |\n\n```bash\nsystemctl is-active queue-worker\n# active\n```\n\nNo further action is needed unless the worker stops again.";
+      mockAgentMessages.push({ id: "msg-" + (mockAgentMessages.length + 1), conversationId: "conv-1", role: "assistant", content: simulatedReply, tokensIn: 320, tokensOut: 48, costUsd: 0.0016, model: mockAgentSettings.model, createdAt: now });
       mockAgentConversations[0].updatedAt = now;
+      if (window.__simulateAgentEvents) {
+        emitStream({ type: "done", stage: "done", message: "Done" });
+      }
       mockAgentPushAudit({ kind: "chat", summary: "Decora Chat reply", decision: "completed", result: "Checked queue worker logs." });
+      return mockAgentDetail("conv-1");
+    },
+    AgentStop: async (serverId, runId) => {
+      window.__agentHoldSend = false;
+      window.__agentCancelled = true;
+      const resolveHold = window.__agentHoldResolve;
+      window.__agentHoldResolve = null;
+      if (resolveHold) resolveHold();
+      await new Promise((resolve) => setTimeout(resolve, 35));
+      const stopped = "### Stopped\n\nThe owner stopped this response before it completed.\n\nNo server actions were executed.\n\n_Run stopped by owner._";
+      if (!window.__agentStoppedRun || window.__agentStoppedRun !== runId) {
+        window.__agentStoppedRun = runId;
+        mockAgentMessages.push({ id: "msg-" + (mockAgentMessages.length + 1), conversationId: "conv-1", role: "assistant", content: stopped, tokensIn: 0, tokensOut: 0, costUsd: 0, model: "", createdAt: new Date().toISOString() });
+        mockAgentPushAudit({ kind: "chat", summary: "Decora Chat reply stopped", decision: "stopped", result: "Owner stopped the in-flight run." });
+      }
+      return { stopped: true, runId, conversationId: "conv-1", detail: mockAgentDetail("conv-1") };
+    },
+    AgentRenameConversation: async (serverId, conversationId, title) => {
+      const conv = mockAgentConversations.find((item) => item.id === conversationId);
+      if (conv) conv.title = String(title || "").trim() || conv.title;
+      return null;
+    },
+    AgentDeleteConversation: async (serverId, conversationId) => {
+      mockAgentConversations = mockAgentConversations.filter((item) => item.id !== conversationId);
+      return null;
+    },
+    AgentSearchConversations: async (serverId, query, page = 1, pageSize = 10) => {
+      const all = mockAgentConversationSummaries().filter((item) => item.title.toLowerCase().includes(String(query || "").toLowerCase()));
+      const offset = (Math.max(1, page) - 1) * pageSize;
+      const slice = all.slice(offset, offset + pageSize);
+      return { conversations: slice, total: all.length, page: Math.max(1, page), pageSize, hasMore: offset + slice.length < all.length };
+    },
+    AgentEditAndResend: async (serverId, conversationId, messageId, text, attachmentList = [], runId = "") => {
+      const idx = mockAgentMessages.findIndex((msg) => msg.id === messageId);
+      if (idx >= 0) mockAgentMessages.splice(idx);
+      const now = new Date().toISOString();
+      mockAgentMessages.push({ id: "msg-" + (mockAgentMessages.length + 1), conversationId: "conv-1", role: "user", content: String(text || ""), tokensIn: 0, tokensOut: 0, costUsd: 0, model: "", createdAt: now });
+      mockAgentMessages.push({ id: "msg-" + (mockAgentMessages.length + 1), conversationId: "conv-1", role: "assistant", content: "### Edited answer\n\nResent with the corrected prompt and rendered a fresh reply.\n\n| Check | Result |\n| --- | --- |\n| Prompt | **updated** |", tokensIn: 150, tokensOut: 40, costUsd: 0.001, model: mockAgentSettings.model, createdAt: now });
+      window.__lastAgentSend = { serverId, conversationId, text, attachments: attachmentList || [], editedMessageId: messageId, runId };
       return mockAgentDetail("conv-1");
     },
     AgentResolveAction: async (serverId, actionId, approve, confirmText) => {
@@ -7056,6 +7136,204 @@ async function captureAgent(page, theme) {
   await clearToasts();
 }
 
+async function captureChatAdvanced(page, theme) {
+  const clear = async () => {
+    try {
+      await page.evaluate(() => document.querySelectorAll(".toast-close").forEach((b) => b.click()));
+    } catch {}
+    await page.waitForTimeout(120);
+  };
+  await page
+    .locator(".service-row")
+    .filter({ hasText: "root@168.144.65.12" })
+    .getByRole("button", { name: "Connect" })
+    .click();
+  await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
+  const sidebar = page.locator(".tab-host:not(.is-hidden) .service-sidebar");
+  await sidebar.getByRole("button", { name: "Decora Chat", exact: true }).click();
+  await page.waitForSelector(".agent-layout", { timeout: 6000 });
+  await page.waitForSelector(".agent-thread", { timeout: 5000 });
+  await page.evaluate(() => {
+    window.__simulateAgentEvents = true;
+  });
+  const composer = page.locator(".agent-composer-input");
+
+  // Simple "hi": instant bubble, live status, real delta streaming.
+  await page.locator(".agent-new-btn").click();
+  await page.waitForSelector(".agent-empty-state", { timeout: 3000 });
+  await composer.fill("hi");
+  await composer.press("Enter");
+  await page.waitForSelector(".agent-optimistic-row", { timeout: 1000 });
+  if ((await page.locator(".agent-optimistic-row").innerText()).includes("Sending") === false) {
+    throw new Error("optimistic user bubble did not appear immediately");
+  }
+  await page.waitForSelector(".agent-live-status", { timeout: 2000 });
+  const firstStatus = await page.locator(".agent-live-status").innerText();
+  if (!firstStatus.includes("Thinking")) {
+    throw new Error(`expected Thinking status, got ${firstStatus}`);
+  }
+  await shot(page, `advanced-hi-thinking-${theme}`);
+  await page.waitForSelector(".agent-live-message .agent-markdown.is-streaming", { timeout: 3000 });
+  await page.waitForFunction(
+    () => document.querySelector(".agent-live-message")?.textContent?.includes("Hello"),
+    null,
+    { timeout: 3000 },
+  );
+  await shot(page, `advanced-hi-streaming-${theme}`);
+  await page.waitForSelector(".agent-live-status", { state: "detached", timeout: 5000 });
+  await page.waitForSelector(".agent-typing-row", { state: "detached", timeout: 1000 });
+  const hiReply = await page.locator(".agent-msg-row.assistant .agent-markdown").last().innerText();
+  if (!hiReply.includes("Hello from Decora Chat")) {
+    throw new Error(`hi reply missing: ${hiReply}`);
+  }
+  await clear();
+  await shot(page, `advanced-hi-reply-${theme}`);
+
+  // Tool task: live status + clickable tool tag.
+  await composer.fill("Check files for me");
+  await composer.press("Enter");
+  await page.waitForSelector(".agent-tool-tag", { timeout: 3000 });
+  const toolTag = page.locator(".agent-tool-tag").filter({ hasText: "files_list" }).first();
+  await toolTag.click();
+  await page.waitForSelector(".agent-tool-detail", { timeout: 2000 });
+  await shot(page, `advanced-tool-tag-${theme}`);
+  await page.waitForSelector(".agent-tool-tag", { state: "detached", timeout: 6000 });
+  const toolReply = await page.locator(".agent-msg-row.assistant .agent-markdown").last().innerText();
+  if (!toolReply.includes("Files checked")) {
+    throw new Error("tool task reply missing");
+  }
+  await shot(page, `advanced-tool-reply-${theme}`);
+
+  // Slash command menu.
+  await composer.fill("/");
+  await page.waitForSelector(".agent-slash-menu", { timeout: 2000 });
+  if ((await page.locator(".agent-slash-menu [role=menuitem]").count()) !== 4) {
+    throw new Error("slash menu should show 4 commands");
+  }
+  await shot(page, `advanced-slash-${theme}`);
+  await page.locator(".agent-slash-menu [role=menuitem]").filter({ hasText: "/clear" }).click();
+  await page.waitForSelector(".agent-empty-state", { timeout: 3000 });
+
+  // Auto-scroll pause + jump-to-bottom.
+  await page.locator(".agent-history-item").filter({ hasText: "Queue worker fix" }).click();
+  await page.waitForSelector(".agent-thread", { timeout: 4000 });
+  await page.locator(".agent-conversation").evaluate((el) => {
+    el.scrollTop = 0;
+    el.dispatchEvent(new Event("scroll", { bubbles: true }));
+  });
+  await page.waitForSelector(".agent-jump-bottom", { timeout: 2000 });
+  await shot(page, `advanced-jump-bottom-${theme}`);
+  await page.locator(".agent-jump-bottom").click();
+  await page.waitForSelector(".agent-jump-bottom", { state: "detached", timeout: 2000 });
+
+  // Stop during thinking + queued next message sends after stop.
+  await page.evaluate(() => {
+    window.__agentHoldSend = true;
+  });
+  await composer.fill("Long running task");
+  await composer.press("Enter");
+  await page.waitForSelector(".agent-stop-btn", { timeout: 2000 });
+  await composer.fill("Follow up after stop");
+  await composer.press("Enter");
+  await page.waitForSelector(".agent-queued-row", { timeout: 2000 });
+  await shot(page, `advanced-stop-queued-${theme}`);
+  await page.locator(".agent-stop-btn").click();
+  await page.waitForSelector(".agent-queued-row", { state: "detached", timeout: 3000 });
+  const stoppedCount = await page.locator(".agent-msg-row.assistant .agent-markdown").filter({ hasText: "Run stopped by owner" }).count();
+  if (stoppedCount < 1) {
+    throw new Error("stopped message missing");
+  }
+  await page.waitForFunction(
+    () => [...document.querySelectorAll(".agent-msg-row.user")].some((row) => row.textContent?.includes("Follow up after stop")),
+    null,
+    { timeout: 5000 },
+  );
+  await page.waitForSelector(".agent-stop-btn", { state: "detached", timeout: 6000 });
+  if ((await page.locator(".agent-stop-btn").count()) !== 0) {
+    throw new Error("stop button did not return to ready after queued follow-up");
+  }
+  await clear();
+  await shot(page, `advanced-stopped-${theme}`);
+
+  // Esc also stops an in-flight request.
+  await page.evaluate(() => {
+    window.__agentHoldSend = true;
+  });
+  await composer.fill("Stop with escape");
+  await composer.press("Enter");
+  await page.waitForSelector(".agent-stop-btn", { timeout: 2000 });
+  const stoppedBefore = await page.locator(".agent-msg-row.assistant .agent-markdown").filter({ hasText: "Run stopped by owner" }).count();
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    (before) => document.querySelectorAll(".agent-msg-row.assistant .agent-markdown").length > before,
+    stoppedBefore,
+    { timeout: 4000 },
+  );
+
+  // Failure + retry.
+  await page.evaluate(() => {
+    window.__agentFailOnce = true;
+  });
+  await composer.fill("Trigger one failure");
+  await composer.press("Enter");
+  await page.waitForSelector(".agent-error-banner", { timeout: 3000 });
+  await page.waitForSelector(".agent-error-banner button", { timeout: 2000 });
+  await shot(page, `advanced-error-retry-${theme}`);
+  await clear();
+  await page.locator(".agent-error-banner").getByRole("button", { name: "Retry" }).click();
+  await page.waitForSelector(".agent-error-banner", { state: "detached", timeout: 4000 });
+  await page.waitForSelector(".agent-live-status", { state: "detached", timeout: 6000 });
+
+  // Copy code block + rename/search chats + edit-and-resend.
+  const codeButton = page.locator(".md-copy-code").first();
+  if (await codeButton.count()) {
+    await codeButton.click();
+    await page.waitForSelector(".toast", { timeout: 3000 });
+    const copied = await page.evaluate(() => window.runtime.ClipboardGetText());
+    if (!copied) throw new Error("code copy produced empty clipboard");
+    await clear();
+  }
+  const historyItem = page.locator(".agent-history-row").filter({ hasText: "Queue worker fix" }).first();
+  await historyItem.hover();
+  await historyItem.locator(".agent-history-actions button").first().click();
+  await page.locator('input[aria-label="Rename chat"]').fill("Queue worker fix renamed");
+  await page.getByRole("button", { name: "Save chat name" }).click();
+  await page.waitForFunction(
+    () => document.querySelector(".agent-history-list")?.textContent?.includes("Queue worker fix renamed"),
+    null,
+    { timeout: 3000 },
+  );
+  await page.getByLabel("Search chats").fill("renamed");
+  await page.waitForFunction(
+    () => document.querySelectorAll(".agent-history-item").length === 1,
+    null,
+    { timeout: 3000 },
+  );
+  await shot(page, `advanced-chat-search-${theme}`);
+  await page.getByLabel("Search chats").fill("");
+  await page.waitForFunction(
+    () => document.querySelectorAll(".agent-history-item").length >= 8,
+    null,
+    { timeout: 3000 },
+  );
+  await page.locator(".agent-edit-msg-btn").last().click();
+  await page.waitForSelector(".agent-editing-row", { timeout: 2000 });
+  await composer.fill("Edited prompt for fresh answer");
+  await composer.press("Enter");
+  await page.waitForSelector(".agent-editing-row", { state: "detached", timeout: 5000 });
+  await page.waitForSelector(".agent-live-status", { state: "detached", timeout: 6000 });
+  const edited = await page.locator(".agent-msg-row.assistant .agent-markdown").last().innerText();
+  if (!edited.includes("Edited answer")) {
+    throw new Error(`edit-and-resend reply missing: ${edited}`);
+  }
+  await clear();
+  await page.evaluate(() => {
+    window.__simulateAgentEvents = false;
+    window.__agentHoldSend = false;
+    window.__agentCancelled = false;
+  });
+}
+
 async function captureOverviewShots(page, theme) {
   const clear = async () => {
     try {
@@ -7695,6 +7973,15 @@ async function run(theme) {
 
   if (DESIGN_SHOTS) {
     await captureDesign(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
+  }
+
+  if (CHAT_ADVANCED_SHOTS) {
+    await captureChatAdvanced(page, theme);
     if (errors.length) {
       console.log(`[${theme}] console errors:`, errors.slice(0, 8));
     }

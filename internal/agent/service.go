@@ -43,7 +43,10 @@ type Service struct {
 	now     func() time.Time
 	tools   map[string]*Tool
 
-	mu sync.Mutex
+	mu         sync.Mutex
+	runMu      sync.Mutex
+	runs       map[string]*activeRun
+	streamSink func(event string, payload any)
 }
 
 func New(db *sql.DB, deps Deps) *Service {
@@ -844,6 +847,10 @@ func prepareAttachments(providerID, model string, raw []AttachmentInput) ([]chat
 }
 
 func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, text string, attachments []AttachmentInput) (ConversationDetail, error) {
+	return s.SendMessageRun(ctx, serverID, conversationID, text, attachments, uuid.NewString())
+}
+
+func (s *Service) SendMessageRun(ctx context.Context, serverID, conversationID, text string, attachments []AttachmentInput, runID string) (ConversationDetail, error) {
 	text = strings.TrimSpace(text)
 	if text == "" && len(attachments) == 0 {
 		return ConversationDetail{}, errors.New("type a message or attach a file")
@@ -855,6 +862,13 @@ func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, tex
 	if serverCount == 0 {
 		return ConversationDetail{}, errors.New("server not found")
 	}
+	runCtx, cancelRun := context.WithCancel(ctx)
+	run := s.beginRun(runID, serverID, cancelRun)
+	defer func() {
+		cancelRun()
+		s.finishRun(run)
+	}()
+	ctx = runCtx
 	safeText := RedactSecrets(text)
 	settings, err := s.Settings(ctx, serverID)
 	if err != nil {
@@ -913,6 +927,13 @@ func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, tex
 	} else if conversation.ServerID != serverID {
 		return ConversationDetail{}, errors.New("conversation not found")
 	}
+	s.setRunConversation(run, conversation.ID)
+	emit := func(ev StreamEvent) {
+		ev.RunID = run.id
+		ev.ServerID = serverID
+		ev.ConversationID = conversation.ID
+		s.emitStream(ev)
+	}
 	now := s.now().UTC().Format(time.RFC3339)
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO agent_messages (id, conversation_id, server_id, role, content, created_at)
 		VALUES (?, ?, ?, 'user', ?, ?)`, uuid.NewString(), conversation.ID, serverID, storedContent, now); err != nil {
@@ -952,6 +973,17 @@ func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, tex
 	accumCost := 0.0
 	finalContent := ""
 	pendingTitles := []string{}
+	partialContent := ""
+	toolNotes := []string{}
+	stopNow := func() (ConversationDetail, error) {
+		emit(StreamEvent{Type: "stopped", Message: "Stopped"})
+		detail, detailErr := s.stoppedDetail(serverID, conversation.ID, partialContent, toolNotes)
+		if detailErr == nil {
+			return detail, nil
+		}
+		return ConversationDetail{}, context.Canceled
+	}
+	_ = stopNow
 
 	for step := 0; step < 6; step++ {
 		if settings.TokenCap > 0 && usage.MonthTokens+accumIn+accumOut >= settings.TokenCap {
@@ -962,13 +994,42 @@ func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, tex
 			finalContent = "Stopped: monthly cost cap reached for this server."
 			break
 		}
-		resp, err := s.client.Chat(ctx, chatRequest{
+		emit(StreamEvent{Type: "status", Stage: "thinking", Message: "Thinking…"})
+		req := chatRequest{
 			ProviderID: spec.ID, Kind: spec.Kind, BaseURL: baseURL, APIKey: apiKey, Model: model,
 			Effort: settings.Effort, System: system, Messages: history, Tools: tools, MaxTokens: maxTokens,
-		})
+		}
+		var resp chatResponse
+		if s.hasStreamSink() && (spec.Kind == "openai" || spec.Kind == "openai-compatible" || spec.Kind == "anthropic") {
+			wroteDelta := false
+			resp, err = s.client.ChatStream(ctx, req, func(delta string) {
+				if delta == "" {
+					return
+				}
+				if !wroteDelta {
+					wroteDelta = true
+					emit(StreamEvent{Type: "status", Stage: "writing", Message: "Writing answer…"})
+				}
+				emit(StreamEvent{Type: "delta", Text: delta})
+			})
+		} else {
+			resp, err = s.client.Chat(ctx, req)
+			if err == nil && strings.TrimSpace(resp.Content) != "" && s.hasStreamSink() {
+				emit(StreamEvent{Type: "status", Stage: "writing", Message: "Writing answer…"})
+				emit(StreamEvent{Type: "delta", Text: resp.Content})
+			}
+		}
 		if err != nil {
-			s.insertAudit(ctx, AuditEvent{ServerID: serverID, ConversationID: conversation.ID, Kind: "error", Summary: "Provider request failed", Error: err.Error()})
-			return ConversationDetail{}, errors.New(RedactSecrets(err.Error()))
+			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+				return stopNow()
+			}
+			plainErr := RedactSecrets(err.Error())
+			emit(StreamEvent{Type: "error", Message: plainErr})
+			s.insertAudit(context.Background(), AuditEvent{ServerID: serverID, ConversationID: conversation.ID, Kind: "error", Summary: "Provider request failed", Error: plainErr})
+			return ConversationDetail{}, errors.New(plainErr)
+		}
+		if strings.TrimSpace(resp.Content) != "" {
+			partialContent = strings.TrimSpace(resp.Content)
 		}
 		accumIn += resp.TokensIn
 		accumOut += resp.TokensOut
@@ -987,9 +1048,33 @@ func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, tex
 		history = append(history, chatMessage{Role: "assistant", Content: resp.Content, ToolCalls: calls})
 		pendingCreated := false
 		for _, call := range calls {
+			if ctx.Err() != nil {
+				return stopNow()
+			}
+			emit(StreamEvent{Type: "tool", Tool: call.Name, ToolStatus: "running", Stage: "tool", Message: "Running " + call.Name + "…"})
 			result, pendingTitle, pending := s.handleToolCall(ctx, serverID, conversation.ID, settings, call, &pendingCreated)
+			if ctx.Err() != nil {
+				if pendingTitle != "" {
+					toolNotes = append(toolNotes, "Prepared approval (not executed): "+pendingTitle)
+				} else {
+					toolNotes = append(toolNotes, "Interrupted tool: "+call.Name)
+				}
+				emit(StreamEvent{Type: "tool", Tool: call.Name, ToolStatus: "error", Message: call.Name + " stopped"})
+				return stopNow()
+			}
 			if pendingTitle != "" {
 				pendingTitles = append(pendingTitles, pendingTitle)
+				toolNotes = append(toolNotes, "Prepared approval (not executed): "+pendingTitle)
+				emit(StreamEvent{Type: "tool", Tool: call.Name, ToolStatus: "pending", Message: "Approval needed: " + pendingTitle})
+			} else {
+				status := "done"
+				note := "Completed tool: " + call.Name
+				if strings.Contains(result, "(tool error)") || strings.Contains(result, "(permission denied)") || strings.Contains(result, "(preview error)") {
+					status = "error"
+					note = "Tool failed: " + call.Name
+				}
+				toolNotes = append(toolNotes, note)
+				emit(StreamEvent{Type: "tool", Tool: call.Name, ToolStatus: status, Message: call.Name + " " + status})
 			}
 			if pending {
 				// Engine stopped for approval; do not loop the model on unexecuted actions.
@@ -1012,6 +1097,9 @@ func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, tex
 	if finalContent == "" {
 		finalContent = "I reached the step limit for this turn. Ask me to continue."
 	}
+	if ctx.Err() != nil {
+		return stopNow()
+	}
 	assistantAt := s.now().UTC().Format(time.RFC3339)
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO agent_messages
 		(id, conversation_id, server_id, role, content, tokens_in, tokens_out, cost_usd, model, created_at)
@@ -1024,6 +1112,7 @@ func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, tex
 		ServerID: serverID, ConversationID: conversation.ID, Kind: "chat", Summary: "Decora Chat reply",
 		Decision: "completed", Result: finalContent,
 	})
+	emit(StreamEvent{Type: "done", Stage: "done", Message: "Done"})
 	return s.GetConversation(ctx, serverID, conversation.ID)
 }
 

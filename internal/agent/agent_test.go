@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"decora/internal/backups"
 	"decora/internal/databases"
@@ -1405,5 +1406,204 @@ func TestNonVisionModelAcceptsTextAttachmentAndRejectsImage(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "does not support images") {
 		t.Fatalf("expected clear vision image error, got %v", err)
+	}
+}
+
+func TestDeepSeekStreamingToolCallsReasoningAndErrors(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body["stream"] != true {
+			t.Errorf("stream flag = %v, want true", body["stream"])
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		chunks := []string{
+			`{"choices":[{"delta":{"reasoning_content":"thinking about it"}}]}`,
+			`{"choices":[{"delta":{"content":"Hello "}}]}`,
+			`{"choices":[{"delta":{"content":"world"}}]}`,
+			`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"files_list","arguments":"{\"dir\":"}}]}}]}`,
+			`{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"/var/www\"}"}}]}}]}`,
+			`{"choices":[],"usage":{"prompt_tokens":11,"completion_tokens":7}}`,
+			`[DONE]`,
+		}
+		for _, chunk := range chunks {
+			if chunk == "[DONE]" {
+				_, _ = w.Write([]byte("data: [DONE]\n\n"))
+			} else {
+				_, _ = w.Write([]byte("data: " + chunk + "\n\n"))
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+	}))
+	defer server.Close()
+	client := newProviderClient()
+	req := chatRequest{ProviderID: "custom", Kind: "openai-compatible", BaseURL: server.URL, Model: "deepseek-chat", Messages: []chatMessage{{Role: "user", Content: "hi"}}}
+	var deltas []string
+	resp, err := client.ChatStream(context.Background(), req, func(delta string) { deltas = append(deltas, delta) })
+	if err != nil {
+		t.Fatalf("stream: %v", err)
+	}
+	if strings.Join(deltas, "") != "Hello world" || resp.Content != "Hello world" {
+		t.Errorf("deltas=%v content=%q", deltas, resp.Content)
+	}
+	if len(resp.ToolCalls) != 1 || resp.ToolCalls[0].ID != "call_1" || resp.ToolCalls[0].Name != "files_list" || resp.ToolCalls[0].Arguments != `{"dir":"/var/www"}` {
+		t.Errorf("streamed tool calls = %+v", resp.ToolCalls)
+	}
+	if resp.TokensIn != 11 || resp.TokensOut != 7 {
+		t.Errorf("stream usage = %d/%d", resp.TokensIn, resp.TokensOut)
+	}
+
+	errorServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"message":"Authentication Fails, Your api key is invalid"}}`))
+	}))
+	defer errorServer.Close()
+	req.BaseURL = errorServer.URL
+	_, err = client.ChatStream(context.Background(), req, func(string) {})
+	if err == nil || !strings.Contains(err.Error(), "HTTP 401") || !strings.Contains(err.Error(), "api key is invalid") {
+		t.Errorf("plain error = %v", err)
+	}
+}
+
+func TestStopDuringThinkingAndToolThenNewMessage(t *testing.T) {
+	ctx := context.Background()
+	firstStarted := make(chan struct{}, 1)
+	releaseHandler := make(chan struct{})
+	requestCount := 0
+	var mu sync.Mutex
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/models":
+			_, _ = w.Write([]byte(`{"data":[{"id":"test-model"}]}`))
+		case "/chat/completions":
+			mu.Lock()
+			requestCount++
+			count := requestCount
+			mu.Unlock()
+			if count == 1 {
+				firstStarted <- struct{}{}
+				select {
+				case <-r.Context().Done():
+				case <-releaseHandler:
+				}
+				return
+			}
+			_, _ = w.Write([]byte(openaiTextResponse("Fresh reply after stop", 5, 3)))
+		}
+	}))
+	defer server.Close()
+	defer close(releaseHandler)
+	svc, st, _, _ := newAgentTest(t)
+	if _, err := svc.SaveProvider(ctx, "custom", "", server.URL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SaveSettings(ctx, "srv-1", ServerSettingsInput{
+		Provider: "custom", Model: "test-model", Effort: "medium", TokenCap: 200000, CostCapUSD: 5,
+		Permissions: Permissions{"overview": {Read: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	type outcome struct {
+		detail ConversationDetail
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		detail, err := svc.SendMessageRun(ctx, "srv-1", "", "Please think for a long time", nil, "run-stop-thinking")
+		done <- outcome{detail, err}
+	}()
+	select {
+	case <-firstStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("first provider request did not start")
+	}
+	stop := svc.Stop(ctx, "srv-1", "run-stop-thinking")
+	if !stop.Stopped || stop.Detail == nil {
+		t.Fatalf("stop result = %+v", stop)
+	}
+	last := stop.Detail.Messages[len(stop.Detail.Messages)-1]
+	if last.Role != "assistant" || !strings.Contains(last.Content, "### Stopped") || !strings.Contains(last.Content, "No server actions were executed") || !strings.Contains(last.Content, "Run stopped by owner") {
+		t.Fatalf("stopped message missing marker: %+v", last)
+	}
+	select {
+	case result := <-done:
+		if result.err != nil {
+			t.Fatalf("stopped SendMessage returned error: %v", result.err)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("SendMessage did not finish after stop")
+	}
+	// Stop then immediately send a new message succeeds.
+	fresh, err := svc.SendMessageRun(ctx, "srv-1", "", "Hello again", nil, "run-after-stop")
+	if err != nil {
+		t.Fatalf("send after stop: %v", err)
+	}
+	if len(fresh.Messages) == 0 || !strings.Contains(fresh.Messages[len(fresh.Messages)-1].Content, "Fresh reply after stop") {
+		t.Fatalf("fresh reply missing: %+v", fresh.Messages)
+	}
+	var stoppedAudit int
+	_ = st.DB.QueryRow(`SELECT COUNT(*) FROM agent_audit WHERE decision = 'stopped'`).Scan(&stoppedAudit)
+	if stoppedAudit != 1 {
+		t.Errorf("stopped audit count = %d, want 1", stoppedAudit)
+	}
+}
+
+type blockingTerminal struct {
+	started chan struct{}
+}
+
+func (b *blockingTerminal) Section(ctx context.Context, serverID, section string) (string, error) {
+	select {
+	case b.started <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+func (b *blockingTerminal) Exec(ctx context.Context, serverID, command string) (remote.TerminalResult, error) {
+	return remote.TerminalResult{}, nil
+}
+
+func TestStopDuringToolCallReportsWhatHappened(t *testing.T) {
+	ctx := context.Background()
+	terminal := &blockingTerminal{started: make(chan struct{}, 1)}
+	sp := newScriptedProvider(t,
+		openaiToolCallResponse("terminal_section", `{"section":"system"}`),
+		openaiTextResponse("should not get here", 1, 1),
+	)
+	svc, _, _, _ := setupCustomAgent(t, sp, Permissions{"terminal": {Read: true}}, nil)
+	svc.deps.Terminal = terminal
+	svc.tools = svc.buildTools()
+	done := make(chan error, 1)
+	go func() {
+		_, err := svc.SendMessageRun(ctx, "srv-1", "", "Run a command", nil, "run-stop-tool")
+		done <- err
+	}()
+	select {
+	case <-terminal.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("terminal tool did not start")
+	}
+	stop := svc.Stop(ctx, "srv-1", "run-stop-tool")
+	if !stop.Stopped || stop.Detail == nil {
+		t.Fatalf("stop result = %+v", stop)
+	}
+	last := stop.Detail.Messages[len(stop.Detail.Messages)-1]
+	for _, want := range []string{"### Stopped", "Interrupted tool: terminal_section", "What already happened"} {
+		if !strings.Contains(last.Content, want) {
+			t.Errorf("stopped tool message missing %q:\n%s", want, last.Content)
+		}
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("stopped tool SendMessage error: %v", err)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("SendMessage did not finish after tool stop")
 	}
 }
