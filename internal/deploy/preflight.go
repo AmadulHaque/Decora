@@ -183,3 +183,52 @@ func (s *Service) Preflight(ctx context.Context, serverID string, project Deploy
 	pre.ServerID = serverID
 	return pre, nil
 }
+
+// BuildApplyPreflightScript wraps the generated fix script so it runs only
+// when the signed-in session already has root or passwordless sudo.
+func BuildApplyPreflightScript(user, targetPath, rootFolder string) string {
+	fix := BuildPermissionFixScript(user, targetPath, rootFolder)
+	return fmt.Sprintf(`if [ "$(id -u)" = "0" ]; then
+  bash -c %s
+elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+  sudo -n bash -c %s
+else
+  echo 'Decora cannot apply this fix: no root or passwordless sudo is available. Copy the fix commands and run them as an administrator.' >&2
+  exit 1
+fi
+`, shQuote(fix), shQuote(fix))
+}
+
+func (s *Service) ApplyPreflightFix(ctx context.Context, serverID string, project DeployProject) (string, error) {
+	serverID = strings.TrimSpace(serverID)
+	if serverID == "" {
+		return "", errors.New("server is required")
+	}
+	target, err := normalizeTargetPath(project.TargetPath)
+	if err != nil {
+		return "", err
+	}
+	root, err := normalizeRootFolder(project.RootFolder)
+	if err != nil {
+		return "", err
+	}
+	if s.remote == nil {
+		return "", errors.New("remote service is unavailable")
+	}
+	pre, err := s.Preflight(ctx, serverID, project)
+	if err != nil {
+		return "", err
+	}
+	if !pre.CanApply {
+		return "", errors.New("Decora cannot apply this fix on this connection: no root or passwordless sudo. Copy the generated commands and run them as an administrator.")
+	}
+	script := BuildApplyPreflightScript(pre.User, target, root)
+	result, err := s.remote.Exec(ctx, serverID, script)
+	if err != nil {
+		return "", fmt.Errorf("permission fix failed: %w", err)
+	}
+	if result.ExitCode != 0 {
+		return result.Output, errors.New("permission fix failed; review the output or run the copied commands as an administrator")
+	}
+	return result.Output, nil
+}

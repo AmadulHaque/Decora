@@ -2182,6 +2182,10 @@ func (a *App) DeployHistory(projectID string, limit, offset int) ([]deploy.Deplo
 	return a.deploy.DeployHistory(context.Background(), projectID, limit, offset)
 }
 
+func (a *App) DeployApplyPermissionFix(serverID string, project deploy.DeployProject) (string, error) {
+	return a.deploy.ApplyPreflightFix(context.Background(), serverID, project)
+}
+
 func (a *App) DeployPreflight(serverID string, project deploy.DeployProject) (deploy.DeployPreflight, error) {
 	return a.deploy.Preflight(context.Background(), serverID, project)
 }

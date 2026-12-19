@@ -878,3 +878,12 @@ func TestPreflightMissingPermissionsAndFixScript(t *testing.T) {
 		t.Fatalf("clean preflight = %+v", ok)
 	}
 }
+
+func TestApplyPreflightScriptRequiresRootOrSudo(t *testing.T) {
+	script := BuildApplyPreflightScript("deploy", "/var/www", "demo")
+	for _, want := range []string{`if [ "$(id -u)" = "0" ]`, "sudo -n true", "sudo -n bash -c", "no root or passwordless sudo", "Copy the fix commands"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("apply script missing %q:\n%s", want, script)
+		}
+	}
+}
