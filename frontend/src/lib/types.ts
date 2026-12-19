@@ -755,6 +755,7 @@ export interface DatabaseRecord {
   serverId?: string;
   sortOrder: number;
   hasSecret: boolean;
+  readOnly?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -769,6 +770,55 @@ export interface DatabaseInput {
   databaseName?: string;
   filePath?: string;
   serverId?: string;
+  readOnly?: boolean;
+}
+
+export interface TableColumnMeta {
+  name: string;
+  type: string;
+  nullable: boolean;
+  default?: string;
+  hasDefault: boolean;
+  primaryKey: boolean;
+  autoIncrement: boolean;
+}
+
+export interface DatabaseTableSchema {
+  schema: string;
+  table: string;
+  columns: TableColumnMeta[];
+  primaryKey: string[];
+  editable: boolean;
+  reason?: string;
+}
+
+export interface DatabaseCellValue {
+  column: string;
+  value: string | null;
+}
+
+export interface DatabaseRowUpdateInput {
+  schema: string;
+  table: string;
+  identity: DatabaseCellValue[];
+  changes: DatabaseCellValue[];
+}
+
+export interface DatabaseRowInsertInput {
+  schema: string;
+  table: string;
+  values: DatabaseCellValue[];
+}
+
+export interface DatabaseWriteResult {
+  affected: number;
+  message: string;
+}
+
+export interface DatabaseTestResult {
+  ok: boolean;
+  message: string;
+  durationMs: number;
 }
 
 export interface TableInfo {

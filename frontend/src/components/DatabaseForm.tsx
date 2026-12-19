@@ -7,7 +7,7 @@ import type {
   DatabaseRecord,
   ServerRecord,
 } from "../lib/types";
-import { Modal } from "./ui";
+import { Icon, Modal } from "./ui";
 
 const ENGINE_LABEL: Record<DatabaseEngine, string> = {
   postgresql: "PostgreSQL",
@@ -37,31 +37,19 @@ export default function DatabaseForm(props: {
   const [password, setPassword] = useState("");
   const [databaseName, setDatabaseName] = useState(editing?.databaseName ?? "");
   const [filePath, setFilePath] = useState(editing?.filePath ?? "");
+  const [readOnly, setReadOnly] = useState(editing?.readOnly ?? false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
   function changeEngine(next: DatabaseEngine) {
     setEngine(next);
     setPort(String(DEFAULT_PORT[next]));
   }
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setError("");
-    if (!name.trim()) {
-      setError("Connection name is required.");
-      return;
-    }
-    if (engine === "sqlite") {
-      if (!filePath.trim()) {
-        setError("Database file path is required for SQLite.");
-        return;
-      }
-    } else if (!host.trim() || !username.trim() || !databaseName.trim()) {
-      setError("Host, username and database name are required.");
-      return;
-    }
-    const input: DatabaseInput = {
+  function buildInput(): DatabaseInput {
+    return {
       name: name.trim(),
       engine,
       serverId: serverId || undefined,
@@ -71,7 +59,47 @@ export default function DatabaseForm(props: {
       password: engine === "sqlite" ? undefined : password || undefined,
       databaseName: engine === "sqlite" ? undefined : databaseName.trim(),
       filePath: engine === "sqlite" ? filePath.trim() : undefined,
+      readOnly,
     };
+  }
+
+  function validateFields(): boolean {
+    if (!name.trim()) {
+      setError("Connection name is required.");
+      return false;
+    }
+    if (engine === "sqlite") {
+      if (!filePath.trim()) {
+        setError("Database file path is required for SQLite.");
+        return false;
+      }
+    } else if (!host.trim() || !username.trim() || !databaseName.trim()) {
+      setError("Host, username and database name are required.");
+      return false;
+    }
+    return true;
+  }
+
+  async function testConnection() {
+    setError("");
+    setTestResult(null);
+    if (!validateFields()) return;
+    setTesting(true);
+    try {
+      const result = await api.testDatabaseDraft(editing?.id ?? "", buildInput());
+      setTestResult({ ok: true, message: result.message });
+    } catch (err) {
+      setTestResult({ ok: false, message: errorMessage(err) });
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    if (!validateFields()) return;
+    const input: DatabaseInput = buildInput();
     setSaving(true);
     try {
       if (editing) {
@@ -95,6 +123,14 @@ export default function DatabaseForm(props: {
         <>
           <button className="btn secondary" type="button" onClick={props.onClose}>
             Cancel
+          </button>
+          <button
+            className="btn secondary"
+            type="button"
+            onClick={() => void testConnection()}
+            disabled={testing || saving}
+          >
+            {testing ? "Testing…" : "Test connection"}
           </button>
           <button className="btn primary" type="submit" form="database-form" disabled={saving}>
             {saving ? "Saving…" : editing ? "Save changes" : "Add database"}
@@ -187,6 +223,23 @@ export default function DatabaseForm(props: {
           </label>
         )}
 
+        <label className="svc-check">
+          <input
+            type="checkbox"
+            checked={readOnly}
+            onChange={(e) => setReadOnly(e.target.checked)}
+          />
+          <span>
+            <strong>Read-only connection</strong> — browse and query only; edit and insert are hidden.
+          </span>
+        </label>
+
+        {testResult && (
+          <div className={`db-test-result ${testResult.ok ? "ok" : "error"}`}>
+            <Icon name={testResult.ok ? "check" : "warning"} size={14} />
+            <span>{testResult.message}</span>
+          </div>
+        )}
         {error && <div className="form-error">{error}</div>}
       </form>
     </Modal>

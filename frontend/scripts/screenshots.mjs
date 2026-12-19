@@ -30,6 +30,7 @@ const AGENT_SHOTS = process.env.AGENT_SHOTS === "1";
 const OVERVIEW_SHOTS = process.env.OVERVIEW_SHOTS === "1";
 const CHAT_ADVANCED_SHOTS = process.env.CHAT_ADVANCED_SHOTS === "1";
 const NOTES_FIX_SHOTS = process.env.NOTES_FIX_SHOTS === "1";
+const DATABASES_FIX_SHOTS = process.env.DATABASES_FIX_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
 const OUT = join(OUT_ROOT, PHASE);
 const PORT = 4173;
@@ -465,6 +466,33 @@ function mockBackend({ theme, brandName, edition }) {
     { schema: "public", name: "transactions", rows: 1842 },
     { schema: "public", name: "users", rows: 3 },
   ];
+  const defaultDbRows = () => ({
+    users: [
+      ["1", "Amadul", "amadul@example.com", "2026-12-01T09:12:00Z"],
+      ["2", "Rafiq", "rafiq@example.com", "2026-12-02T10:08:00Z"],
+      ["3", "Sumi", "sumi@example.com", null],
+    ],
+    accounts: [
+      ["1", "Cash", "bdt"],
+      ["2", "Bank", "bdt"],
+    ],
+  });
+  let dbRowData = defaultDbRows();
+  window.__dbFixture = window.__dbFixture || { noPk: false, readOnly: false, failTest: false };
+  window.__dbRowSaves = window.__dbRowSaves || [];
+  const dbColumnsFor = (table) =>
+    table === "users"
+      ? [
+          { name: "id", type: "integer", nullable: false, hasDefault: true, default: "nextval", primaryKey: true, autoIncrement: true },
+          { name: "name", type: "text", nullable: false, hasDefault: false, primaryKey: false, autoIncrement: false },
+          { name: "email", type: "text", nullable: true, hasDefault: false, primaryKey: false, autoIncrement: false },
+          { name: "created_at", type: "text", nullable: true, hasDefault: false, primaryKey: false, autoIncrement: false },
+        ]
+      : [
+          { name: "id", type: "integer", nullable: false, hasDefault: true, default: "nextval", primaryKey: true, autoIncrement: true },
+          { name: "name", type: "text", nullable: false, hasDefault: false, primaryKey: false, autoIncrement: false },
+        ];
+  const dbColumnsForTable = (table) => (table === "accounts" || table === "users" ? dbColumnsFor(table) : dbColumnsFor(table === "users" ? "users" : "accounts"));
 
   // A small terminal emulator for the PTY UI. It echoes keystrokes, supports
   // history, Tab completion, su/exit and the commands used by the captures.
@@ -3018,7 +3046,7 @@ function mockBackend({ theme, brandName, edition }) {
       network: [{ name: "en0", address: "192.168.0.18/24" }],
       services: [],
     }),
-    GetDatabases: async () => databases.map((database) => ({ ...database })),
+    GetDatabases: async () => databases.map((database) => ({ ...database, readOnly: database.id === "db-1" ? Boolean(window.__dbFixture?.readOnly) : Boolean(database.readOnly) })),
     CreateDatabase: async (input) => {
       const created = { ...databases[0], ...input, id: `db-${databases.length + 1}`, hasSecret: Boolean(input.password), createdAt: now, updatedAt: now };
       databases.push(created);
@@ -3036,17 +3064,72 @@ function mockBackend({ theme, brandName, edition }) {
     GetDatabaseInfo: async () => ({ engine: "postgresql", database: "decora", schema: "public", databases: ["decora", "postgres"], schemas: ["public", "audit"], tables }),
     GetDatabaseSchemas: async (id, db) => (db === "postgres" ? ["public"] : ["public", "audit"]),
     GetDatabaseTables: async (id, db, schema) => tables.filter((t) => t.schema === schema),
-    GetDatabaseTableData: async () => ({
-      columns: ["id", "name", "email", "created_at"],
-      rows: [
-        ["1", "Amadul", "amadul@example.com", "2026-12-01T09:12:00Z"],
-        ["2", "Rafiq", "rafiq@example.com", "2026-12-02T10:08:00Z"],
-        ["3", "Sumi", "sumi@example.com", null],
-      ],
-      rowsAffected: 0,
-      message: "3 rows",
-      durationMs: 7,
-    }),
+    GetDatabaseTableData: async (id, db, schema, table) => {
+      const rows = (dbRowData[table] || dbRowData.users || []).map((r, i) => [...r]);
+      return { columns: ["id", "name", "email", "created_at"], rows, rowsAffected: 0, message: `${rows.length} rows`, durationMs: 7 };
+    },
+    GetDatabaseTablePage: async (id, db, schema, table, limit = 100, offset = 0) => {
+      const rows = (dbRowData[table] || dbRowData.users || []).map((r, i) => [...r]);
+      const slice = rows.slice(offset, offset + limit);
+      return {
+        columns: ["id", "name", "email", "created_at"],
+        rows: slice,
+        rowsAffected: 0,
+        message: offset > 0 || rows.length > slice.length ? `Rows ${offset + 1}–${offset + slice.length}` : `${slice.length} rows`,
+        durationMs: 6,
+      };
+    },
+    GetDatabaseTableSchema: async (id, db, schema, table) => {
+      if (window.__dbFixture?.noPk) {
+        return {
+          schema, table, columns: dbColumnsFor(table), primaryKey: [], editable: false,
+          reason: "Editing is blocked because this table has no primary key. Add a primary key to edit or insert rows safely.",
+        };
+      }
+      return { schema, table, columns: dbColumnsFor(table), primaryKey: ["id"], editable: true };
+    },
+    UpdateDatabaseRow: async (id, db, input) => {
+      const rows = dbRowData[input.table] || dbRowData.users || [];
+      const pkValue = input.identity?.[0]?.value;
+      const row = rows.find((r) => String(r[0]) === String(pkValue));
+      if (!row) throw new Error("No row was changed safely (expected 1 row, matched 0). Nothing was saved.");
+      const cols = ["id", "name", "email", "created_at"];
+      for (const change of input.changes || []) {
+        const idx = cols.indexOf(change.column);
+        if (idx >= 0) row[idx] = change.value;
+      }
+      window.__dbRowSaves = window.__dbRowSaves || [];
+      window.__dbRowSaves.push({ kind: "update", table: input.table, identity: input.identity, changes: input.changes });
+      return { affected: 1, message: `Updated 1 row · ${input.changes?.length || 0} column change(s)` };
+    },
+    InsertDatabaseRow: async (id, db, input) => {
+      const rows = (dbRowData[input.table] || dbRowData.users || []);
+      const nextId = String(rows.reduce((max, r) => Math.max(max, Number(r[0]) || 0), 0) + 1);
+      const cols = ["id", "name", "email", "created_at"];
+      const newRow = [nextId, null, null, null];
+      for (const v of input.values || []) {
+        const idx = cols.indexOf(v.column);
+        if (idx >= 0) newRow[idx] = v.value;
+      }
+      rows.push(newRow);
+      dbRowData[input.table] = rows;
+      window.__dbRowSaves = window.__dbRowSaves || [];
+      window.__dbRowSaves.push({ kind: "insert", table: input.table, values: input.values });
+      return { affected: 1, message: "Inserted 1 row" };
+    },
+    TestDatabaseConnection: async (id) => {
+      if (window.__dbFixture?.failTest) {
+        throw new Error("Could not reach the database at 10.0.0.24:3306 — the server refused the connection. Check the host, port and that the database service is running.");
+      }
+      return { ok: true, message: "Connected successfully — the database answered SELECT 1 in 12 ms.", durationMs: 12 };
+    },
+    TestDatabaseDraft: async (id, input) => {
+      const host = String(input?.host || "");
+      if (window.__dbFixture?.failTest || host.includes("bad") || Number(input?.port) === 1) {
+        throw new Error(`Could not reach the database at ${host || "server"}:${input?.port || 5432} — the server refused the connection. Check the host, port and that the database service is running.`);
+      }
+      return { ok: true, message: "Connected successfully — the database answered SELECT 1 in 12 ms.", durationMs: 12 };
+    },
     RunDatabaseQuery: async (id, db, schema, sql) => ({
       columns: ["id", "name", "balance"],
       rows: [["1", "নগদ", "18500"], ["2", "Dutch-Bangla Bank", "84500"], ["3", "বিকাশ", "3200"]],
@@ -7194,6 +7277,173 @@ async function captureAgent(page, theme) {
   await clearToasts();
 }
 
+async function captureDatabasesFix(page, theme) {
+  const goHome = async () => {
+    await page.locator(".topbar-grid").click();
+    await page.waitForTimeout(200);
+  };
+  const openConnection = async () => {
+    await goHome();
+    const row = page.locator(".service-row").filter({ hasText: "Prod PostgreSQL" }).first();
+    await row.getByRole("button", { name: "Connect", exact: true }).click();
+    await page.waitForSelector(".db-refresh", { timeout: 5000 });
+    await page.waitForTimeout(300);
+  };
+  const openUsers = async () => {
+    await page.locator(".db-table-item").filter({ hasText: "users" }).first().click();
+    await page.waitForSelector(".db-grid", { timeout: 5000 });
+    await page.waitForTimeout(200);
+  };
+  await page.evaluate(() => {
+    window.__dbFixture = { noPk: false, readOnly: false, failTest: false };
+    window.__dbRowSaves = [];
+  });
+
+  // Connection form: failed draft test must be truthful, then correct succeeds.
+  await goHome();
+  const dbRow = page.locator(".service-row").filter({ hasText: "Prod PostgreSQL" }).first();
+  await dbRow.getByRole("button", { name: "Edit Prod PostgreSQL" }).click();
+  await page.waitForSelector("#database-form", { timeout: 4000 });
+  await page.locator("#database-form input").nth(1).fill("bad-host");
+  await page.getByRole("button", { name: "Test connection", exact: true }).click();
+  await page.waitForSelector(".db-test-result.error", { timeout: 4000 });
+  const failText = await page.locator(".db-test-result.error").innerText();
+  if (!failText.includes("refused the connection")) throw new Error(`unclear connection failure: ${failText}`);
+  await shot(page, `db-connection-error-${theme}`);
+  await page.locator("#database-form input").nth(1).fill("127.0.0.1");
+  await page.getByRole("button", { name: "Test connection", exact: true }).click();
+  await page.waitForSelector(".db-test-result.ok", { timeout: 4000 });
+  if (!(await page.locator(".db-test-result.ok").innerText()).includes("SELECT 1")) {
+    throw new Error("successful test message missing SELECT 1 proof");
+  }
+  await shot(page, `db-connection-tested-${theme}`);
+  await page.locator(".modal").getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForTimeout(200);
+
+  await openConnection();
+  const status = await page.locator(".db-status-chip").innerText();
+  if (!status.includes("Connected")) throw new Error(`connection status not connected: ${status}`);
+  await openUsers();
+  await shot(page, `db-grid-${theme}`);
+
+  // Inline edit -> marked pending -> confirm dialog -> save -> reconnect persists.
+  const nameCell = page.locator(".db-grid td.editable").filter({ hasText: /^Amadul$/ }).first();
+  await nameCell.click();
+  await page.waitForSelector(".db-cell-input", { timeout: 3000 });
+  await page.locator(".db-cell-input").fill("Amadul Haque");
+  await page.locator(".db-cell-input").press("Enter");
+  await page.waitForSelector(".db-pending-bar", { timeout: 3000 });
+  if (!(await page.locator(".db-cell.changed").first().innerText()).includes("Amadul Haque")) {
+    throw new Error("changed cell was not marked with the new value");
+  }
+  await page.getByRole("button", { name: "Review & save" }).click();
+  await page.waitForSelector(".db-confirm", { timeout: 3000 });
+  const confirmText = await page.locator(".db-confirm").innerText();
+  if (!/Table:.*public\.users/.test(confirmText) || !confirmText.includes("id = 1") || !confirmText.includes("Amadul Haque") || !confirmText.includes("Amadul")) {
+    throw new Error(`update confirm missing details: ${confirmText}`);
+  }
+  await shot(page, `db-confirm-update-${theme}`);
+  await page.locator(".modal").getByRole("button", { name: "Save changes", exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector(".mb-confirm, .modal"), null, { timeout: 5000 }).catch(() => undefined);
+  await page.waitForFunction(
+    () => [...document.querySelectorAll(".db-grid td")].some((td) => td.textContent?.includes("Amadul Haque")),
+    null,
+    { timeout: 5000 },
+  );
+  const saves = await page.evaluate(() => window.__dbRowSaves || []);
+  if (!saves.some((s) => s.kind === "update" && s.changes?.some((c) => c.column === "name" && c.value === "Amadul Haque"))) {
+    throw new Error("update was not sent to backend");
+  }
+
+  // Discard leaves data unchanged.
+  const rafiqCell = page.locator(".db-grid td.editable").filter({ hasText: /^Rafiq$/ }).first();
+  await rafiqCell.click();
+  await page.waitForSelector(".db-cell-input", { timeout: 3000 });
+  await page.locator(".db-cell-input").fill("Discard me");
+  await page.locator(".db-cell-input").press("Enter");
+  await page.waitForSelector(".db-pending-bar", { timeout: 3000 });
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  await page.waitForTimeout(150);
+  if (await page.locator(".db-grid td").filter({ hasText: "Discard me" }).count()) {
+    throw new Error("discarded edit remained visible");
+  }
+  if (!(await page.locator(".db-grid").innerText()).includes("Rafiq")) throw new Error("discard changed original row");
+
+  // Insert row -> confirm -> visible after reconnect.
+  await page.getByRole("button", { name: "Insert row", exact: true }).click();
+  await page.waitForSelector("#insert-row-form", { timeout: 3000 });
+  const insertInputs = page.locator("#insert-row-form input");
+  await insertInputs.nth(0).fill("Nadia");
+  await insertInputs.nth(1).fill("nadia@example.com");
+  await page.getByRole("button", { name: "Review row", exact: true }).click();
+  await page.waitForSelector(".db-confirm", { timeout: 3000 });
+  const insertConfirm = await page.locator(".db-confirm").innerText();
+  if (!insertConfirm.includes("public.users") || !insertConfirm.includes("Nadia") || !insertConfirm.includes("nadia@example.com")) {
+    throw new Error(`insert confirm missing row: ${insertConfirm}`);
+  }
+  await shot(page, `db-confirm-insert-${theme}`);
+  await page.locator(".modal").getByRole("button", { name: "Insert row", exact: true }).click();
+  await page.waitForFunction(
+    () => [...document.querySelectorAll(".db-grid td")].some((td) => td.textContent?.includes("Nadia")),
+    null,
+    { timeout: 5000 },
+  );
+
+  // Refresh / reconnect: updated and inserted values persist.
+  await page.getByTitle("Reconnect").click();
+  await page.waitForTimeout(300);
+  await openUsers();
+  const afterReconnect = await page.locator(".db-grid").innerText();
+  if (!afterReconnect.includes("Amadul Haque") || !afterReconnect.includes("Nadia")) {
+    throw new Error("updated/inserted values did not persist after reconnect");
+  }
+  await shot(page, `db-after-save-${theme}`);
+
+  // No primary key: editing and insert blocked.
+  await page.evaluate(() => {
+    window.__dbFixture.noPk = true;
+  });
+  await page.getByTitle("Reconnect").click();
+  await page.waitForTimeout(300);
+  await openUsers();
+  await page.waitForSelector(".db-note.warning", { timeout: 3000 });
+  if (!(await page.locator(".db-note.warning").innerText()).includes("no primary key")) {
+    throw new Error("no-PK warning missing");
+  }
+  if (await page.locator(".db-grid td.editable").count()) throw new Error("no-PK table still offers editable cells");
+  if (await page.locator(".db-pagination").getByRole("button", { name: "Insert row" }).count()) throw new Error("no-PK table still offers insert");
+  await shot(page, `db-no-pk-${theme}`);
+  await page.evaluate(() => {
+    window.__dbFixture.noPk = false;
+    window.__dbFixture.readOnly = true;
+  });
+
+  // Read-only connection: save it as read-only from the edit form, then verify no edit/insert.
+  await goHome();
+  await page.evaluate(() => {
+    window.__dbFixture = { noPk: false, readOnly: true, failTest: false };
+  });
+  const editRoRow = page.locator(".service-row").filter({ hasText: "Prod PostgreSQL" }).first();
+  await editRoRow.getByRole("button", { name: "Edit Prod PostgreSQL" }).click();
+  await page.waitForSelector("#database-form", { timeout: 4000 });
+  await page.locator("#database-form input[type=checkbox]").check();
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await page.waitForSelector("#database-form", { state: "detached", timeout: 5000 });
+  await page.waitForTimeout(300);
+  await openConnection();
+  await openUsers();
+  await page.waitForSelector(".db-note", { timeout: 3000 });
+  if (!(await page.locator(".db-note").innerText()).includes("Read-only connection")) {
+    throw new Error("read-only notice missing");
+  }
+  if (await page.locator(".db-grid td.editable").count()) throw new Error("read-only table offers editable cells");
+  if (await page.locator(".db-pagination").getByRole("button", { name: "Insert row" }).count()) throw new Error("read-only connection offers insert");
+  await shot(page, `db-readonly-${theme}`);
+  await page.evaluate(() => {
+    window.__dbFixture = { noPk: false, readOnly: false, failTest: false };
+  });
+}
+
 async function captureNotesFix(page, theme) {
   const clear = async () => {
     try {
@@ -8192,6 +8442,15 @@ async function run(theme) {
 
   if (DESIGN_SHOTS) {
     await captureDesign(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
+  }
+
+  if (DATABASES_FIX_SHOTS) {
+    await captureDatabasesFix(page, theme);
     if (errors.length) {
       console.log(`[${theme}] console errors:`, errors.slice(0, 8));
     }
