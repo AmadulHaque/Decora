@@ -1,9 +1,17 @@
+import { useState } from "react";
 import { ClipboardSetText } from "../../../wailsjs/runtime/runtime";
 import { api } from "../../lib/api";
 import { useCachedQuery } from "../../lib/cache";
 import { toast } from "../../lib/toast";
-import type { ServerOverview } from "../../lib/types";
+import type {
+  ProcessesStatus,
+  ServerOverview,
+  WebServerStatus,
+} from "../../lib/types";
 import { Icon, Spinner } from "../../components/ui";
+import HealthDetailDialog from "../../components/HealthDetailDialog";
+import type { HealthKind } from "../../components/HealthDetailDialog";
+import StorageDetailDialog from "../../components/StorageDetailDialog";
 
 type Tone = "ok" | "warn" | "danger";
 
@@ -86,13 +94,38 @@ async function copyText(text: string, label: string) {
   }
 }
 
-export default function ServerOverviewPanel(props: { serverId?: string }) {
+export default function ServerOverviewPanel(props: {
+  serverId?: string;
+  onOpenSection?: (section: string) => void;
+}) {
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [storageMount, setStorageMount] = useState<string | null>(null);
+  const [healthKind, setHealthKind] = useState<HealthKind | null>(null);
   const query = useCachedQuery<ServerOverview>(
     `server:${props.serverId ?? "local"}:overview`,
     () => (props.serverId ? api.serverOverview(props.serverId) : api.localOverview()),
+    refreshTick,
+  );
+  const webQuery = useCachedQuery<WebServerStatus>(
+    `server:${props.serverId ?? "local"}:overview:web`,
+    () => {
+      if (!props.serverId) throw new Error("Web server summary needs a saved server");
+      return api.webServerStatus(props.serverId);
+    },
+    refreshTick,
+    Boolean(props.serverId),
+  );
+  const procQuery = useCachedQuery<ProcessesStatus>(
+    `server:${props.serverId ?? "local"}:overview:processes`,
+    () => {
+      if (!props.serverId) throw new Error("Process list needs a saved server");
+      return api.processesStatus(props.serverId);
+    },
+    refreshTick,
+    Boolean(props.serverId),
   );
   const overview = query.data ?? null;
-  const load = query.refresh;
+  const load = () => setRefreshTick((value) => value + 1);
 
   if (query.error && !overview) {
     return (
@@ -173,6 +206,30 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
   const installedPrimary = primaryGroups.filter((group) => group.found.length > 0);
   const runningPrimary = primaryGroups.filter((group) => group.active).length;
 
+  const webData = webQuery.data;
+  const nginxWeb = webData?.installed?.find((item) => item.name === "nginx");
+  const nginxPorts = (webData?.ports ?? []).filter((item) =>
+    item.process.toLowerCase().includes("nginx"),
+  );
+  const nginxPortLabels = Array.from(
+    new Set(
+      nginxPorts.map((item) => {
+        const matched = item.local.match(/:(\d+)$/);
+        return matched ? matched[1] : item.local;
+      }),
+    ),
+  );
+  const nginxProcesses = (procQuery.data?.processes ?? []).filter(
+    (proc) => /nginx/i.test(proc.name) || /nginx/i.test(proc.command),
+  );
+  const nginxProcessLabel =
+    nginxProcesses.length > 0
+      ? `${nginxProcesses.length} process${nginxProcesses.length === 1 ? "" : "s"} · PID ${nginxProcesses
+          .slice(0, 5)
+          .map((proc) => proc.pid)
+          .join(", ")}`
+      : "Not listed";
+
   const specs = [
     { label: "Hostname", value: overview.hostname },
     { label: "Operating system", value: overview.os },
@@ -184,6 +241,7 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
   ];
 
   return (
+    <>
     <div className="srv-dash">
       <section className="srv-hero">
         <div className="srv-hero-main">
@@ -227,7 +285,20 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
       </section>
 
       <div className="srv-metrics">
-        <article className="metric srv-metric">
+        <article
+          className="metric srv-metric srv-metric-button"
+          role="button"
+          tabIndex={0}
+          aria-label="Open live CPU health detail"
+          title="Open live CPU health detail"
+          onClick={() => setHealthKind("cpu")}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              setHealthKind("cpu");
+            }
+          }}
+        >
           <div className="srv-metric-head">
             <span className="srv-metric-icon">
               <Icon name="cpu" size={15} />
@@ -236,6 +307,7 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
               <span className="srv-metric-title">CPU usage</span>
               <span className="srv-metric-sub">{overview.cores ? `${overview.cores} cores` : "Processor load"}</span>
             </div>
+            <span className="srv-metric-open">Live detail <Icon name="chevronRight" size={11} /></span>
           </div>
           <div className="srv-metric-body">
             <Gauge value={cpuValue} tone={toneFor(cpuValue)} label="CPU" display={`${cpuValue.toFixed(1)}%`} />
@@ -246,7 +318,20 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
           </div>
         </article>
 
-        <article className="metric srv-metric">
+        <article
+          className="metric srv-metric srv-metric-button"
+          role="button"
+          tabIndex={0}
+          aria-label="Open live memory health detail"
+          title="Open live memory health detail"
+          onClick={() => setHealthKind("memory")}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              setHealthKind("memory");
+            }
+          }}
+        >
           <div className="srv-metric-head">
             <span className="srv-metric-icon">
               <Icon name="layers" size={15} />
@@ -257,6 +342,7 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
                 {overview.memoryUsed || "—"} of {overview.memoryTotal || "—"}
               </span>
             </div>
+            <span className="srv-metric-open">Live detail <Icon name="chevronRight" size={11} /></span>
           </div>
           <div className="srv-metric-body">
             <Gauge value={memoryValue} tone={toneFor(memoryValue)} label="RAM" display={`${memoryValue.toFixed(0)}%`} />
@@ -267,7 +353,20 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
           </div>
         </article>
 
-        <article className="metric srv-metric">
+        <article
+          className="metric srv-metric srv-metric-button"
+          role="button"
+          tabIndex={0}
+          aria-label="Open live swap health detail"
+          title="Open live swap health detail"
+          onClick={() => setHealthKind("swap")}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              setHealthKind("swap");
+            }
+          }}
+        >
           <div className="srv-metric-head">
             <span className="srv-metric-icon">
               <Icon name="disk" size={15} />
@@ -278,6 +377,7 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
                 {overview.swapTotal === "—" ? "Not configured" : `${overview.swapUsed || "—"} of ${overview.swapTotal}`}
               </span>
             </div>
+            <span className="srv-metric-open">Live detail <Icon name="chevronRight" size={11} /></span>
           </div>
           <div className="srv-metric-body">
             <Gauge
@@ -348,32 +448,76 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
               <span className="srv-panel-count">{primaryGroups.length} groups</span>
             </div>
             <div className="service-grid srv-service-grid">
-              {primaryGroups.map((group) => (
-                <div
-                  className={`service-card srv-service-card ${group.active ? "active" : ""}`}
-                  key={group.label}
-                >
-                  <div className="srv-service-top">
-                    <span className={`srv-service-icon ${group.active ? "active" : group.found.length ? "idle" : "off"}`}>
-                      <Icon name={group.icon} size={16} />
-                    </span>
-                    <span
-                      className={`srv-service-state ${
-                        group.active ? "ok" : group.found.length > 0 ? "warn" : "off"
-                      }`}
-                    >
+              {primaryGroups.map((group) => {
+                const isWeb = group.label === "Web server";
+                const hasNginx = isWeb && (Boolean(nginxWeb) || group.found.some((svc) => svc.name === "nginx"));
+                const cardBody = (
+                  <>
+                    <div className="srv-service-top">
+                      <span className={`srv-service-icon ${group.active ? "active" : group.found.length ? "idle" : "off"}`}>
+                        <Icon name={group.icon} size={16} />
+                      </span>
                       <span
-                        className={`status-dot ${
-                          group.active ? "" : group.found.length > 0 ? "warn" : "off"
+                        className={`srv-service-state ${
+                          group.active ? "ok" : group.found.length > 0 ? "warn" : "off"
                         }`}
-                      />
-                      {group.active ? "Running" : group.found.length > 0 ? "Stopped" : "Not installed"}
-                    </span>
+                      >
+                        <span
+                          className={`status-dot ${
+                            group.active ? "" : group.found.length > 0 ? "warn" : "off"
+                          }`}
+                        />
+                        {group.active ? "Running" : group.found.length > 0 ? "Stopped" : "Not installed"}
+                      </span>
+                    </div>
+                    <div className="srv-service-name">{group.label}</div>
+                    <div className="service-card-detail srv-service-detail">{group.detail}</div>
+                    {hasNginx && (
+                      <div className="srv-nginx-block">
+                        <div className="srv-nginx-row">
+                          <span>Ports</span>
+                          <strong title={nginxPortLabels.join(", ")}>
+                            {nginxPortLabels.length > 0 ? nginxPortLabels.join(", ") : "—"}
+                          </strong>
+                        </div>
+                        <div className="srv-nginx-row">
+                          <span>Processes</span>
+                          <strong title={nginxProcesses.map((proc) => proc.command).join("\n")}>
+                            {nginxProcessLabel}
+                          </strong>
+                        </div>
+                      </div>
+                    )}
+                    {isWeb && (
+                      <span className="srv-card-arrow" aria-hidden="true">
+                        <Icon name="chevronRight" size={12} />
+                      </span>
+                    )}
+                  </>
+                );
+                if (isWeb) {
+                  return (
+                    <button
+                      type="button"
+                      className={`service-card srv-service-card srv-service-button ${group.active ? "active" : ""}`}
+                      key={group.label}
+                      title="Open Web server"
+                      aria-label="Open Web server"
+                      onClick={() => props.onOpenSection?.("web")}
+                    >
+                      {cardBody}
+                    </button>
+                  );
+                }
+                return (
+                  <div
+                    className={`service-card srv-service-card ${group.active ? "active" : ""}`}
+                    key={group.label}
+                  >
+                    {cardBody}
                   </div>
-                  <div className="srv-service-name">{group.label}</div>
-                  <div className="service-card-detail srv-service-detail">{group.detail}</div>
-                </div>
-              ))}
+                );
+              })}
             </div>
             {daemonGroups.some((group) => group.found.length > 0) && (
               <div className="srv-daemons">
@@ -407,9 +551,18 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
                     : `${disks.length} mounted volume${disks.length === 1 ? "" : "s"} · ${maxDiskPercent.toFixed(0)}% peak usage`}
                 </div>
               </div>
-              <span className={`srv-panel-count ${toneFor(maxDiskPercent)}`}>
-                {disks.length > 0 ? `${maxDiskPercent.toFixed(0)}% max` : "0"}
-              </span>
+              <div className="srv-panel-actions">
+                <span className={`srv-panel-count ${toneFor(maxDiskPercent)}`}>
+                  {disks.length > 0 ? `${maxDiskPercent.toFixed(0)}% max` : "0"}
+                </span>
+                <button
+                  type="button"
+                  className="btn secondary small"
+                  onClick={() => setStorageMount(disks[0]?.mount || "/")}
+                >
+                  <Icon name="disk" size={12} /> Root map
+                </button>
+              </div>
             </div>
             {disks.length === 0 ? (
               <p className="srv-empty-text">No disk information available.</p>
@@ -419,7 +572,21 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
                   const percent = parsePercent(disk.percent);
                   const tone = toneFor(percent);
                   return (
-                    <div className="srv-disk-card" key={`${disk.filesystem}-${disk.mount}`}>
+                    <article
+                      className="srv-disk-card srv-disk-button"
+                      key={`${disk.filesystem}-${disk.mount}`}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Open storage root map for ${disk.mount}`}
+                      title={`Open storage root map for ${disk.mount}`}
+                      onClick={() => setStorageMount(disk.mount)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setStorageMount(disk.mount);
+                        }
+                      }}
+                    >
                       <div className="srv-disk-head">
                         <span className="srv-disk-icon">
                           <Icon name="disk" size={15} />
@@ -445,8 +612,11 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
                           <strong>{disk.available || "—"}</strong> free
                         </span>
                         <span>{disk.size || "—"} total</span>
+                        <span className="srv-disk-open">
+                          Map <Icon name="chevronRight" size={11} />
+                        </span>
                       </div>
-                    </div>
+                    </article>
                   );
                 })}
               </div>
@@ -521,5 +691,29 @@ export default function ServerOverviewPanel(props: { serverId?: string }) {
         </aside>
       </div>
     </div>
+    {healthKind && (
+      <HealthDetailDialog
+        serverId={props.serverId}
+        kind={healthKind}
+        onClose={() => setHealthKind(null)}
+      />
+    )}
+    {storageMount !== null && (
+      <StorageDetailDialog
+        serverId={props.serverId}
+        mount={storageMount}
+        onClose={() => setStorageMount(null)}
+        onChanged={() => setRefreshTick((value) => value + 1)}
+        onOpenFiles={
+          props.onOpenSection
+            ? () => {
+                setStorageMount(null);
+                props.onOpenSection?.("files");
+              }
+            : undefined
+        }
+      />
+    )}
+    </>
   );
 }

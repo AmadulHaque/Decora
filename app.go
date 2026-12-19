@@ -867,6 +867,18 @@ func (a *App) LocalOverview() (remote.Overview, error) {
 	return a.remote.LocalOverview()
 }
 
+func (a *App) ServerStorageDetail(serverID, mount, path string) (remote.StorageDetail, error) {
+	return a.remote.StorageDetail(context.Background(), serverID, mount, path)
+}
+
+func (a *App) ServerStorageDelete(serverID, mount string, paths []string) (remote.StorageDeleteResult, error) {
+	return a.remote.StorageDelete(context.Background(), serverID, mount, paths)
+}
+
+func (a *App) ServerHealthDetail(serverID string) (remote.HealthDetail, error) {
+	return a.remote.HealthDetail(context.Background(), serverID)
+}
+
 func (a *App) ServerSection(id, section string) (string, error) {
 	return a.remote.Section(context.Background(), id, section)
 }

@@ -313,7 +313,12 @@ export default function ServerTab(props: {
 
         {section !== "terminal" && section !== "docker" && (
           <div className="content-scroll">
-            {section === "overview" && <ServerOverviewPanel serverId={server?.id} />}
+            {section === "overview" && (
+              <ServerOverviewPanel
+                serverId={server?.id}
+                onOpenSection={(next) => setSection(next as Section)}
+              />
+            )}
             {section === "agent" && server && <ServerAgent key={server.id} serverId={server.id} />}
             {section === "quick" && <ServerQuickActions server={server} />}
             {section === "files" && server && <ServerFiles key={server.id} serverId={server.id} />}

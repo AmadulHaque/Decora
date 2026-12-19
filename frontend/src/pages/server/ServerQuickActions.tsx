@@ -11,6 +11,7 @@ import { Icon } from "../../components/ui";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import { QuickActionDialog } from "./QuickActionDialogs";
 import type { QuickDialogKind, QuickRun } from "./QuickActionDialogs";
+import StorageDetailDialog from "../../components/StorageDetailDialog";
 
 interface ToggleSpec {
   action: string;
@@ -27,6 +28,8 @@ interface RowSpec {
   button?: string;
   dialog?: QuickDialogKind;
   toggle?: ToggleSpec;
+  storage?: boolean;
+  description?: string;
 }
 
 interface GroupSpec {
@@ -145,6 +148,14 @@ const GROUPS: GroupSpec[] = [
     icon: "disk",
     tone: "disk",
     rows: [
+      {
+        id: "storage_map",
+        label: "Storage detail",
+        icon: "disk",
+        button: "Open",
+        storage: true,
+        description: "Folder-wise root map with sizes, reasons and guarded delete",
+      },
       { id: "cleanup", label: "Disk cleanup", icon: "trash", button: "Scan…", dialog: "cleanup" },
       { id: "log_size", label: "Log size limit", icon: "file", button: "Change", dialog: "log_size" },
     ],
@@ -177,6 +188,7 @@ const GROUPS: GroupSpec[] = [
 export default function ServerQuickActions(props: { server?: ServerRecord }) {
   const [dialog, setDialog] = useState<QuickDialogKind | null>(null);
   const [confirm, setConfirm] = useState<RowSpec | null>(null);
+  const [storageOpen, setStorageOpen] = useState(false);
   const serverId = props.server?.id ?? "";
   const query = useCachedQuery<QuickActionsStatus>(
     `server:${serverId || "local"}:quick-actions`,
@@ -260,7 +272,7 @@ export default function ServerQuickActions(props: { server?: ServerRecord }) {
             <div className="qa-group-body">
               {group.rows.map((row) => {
                 const state = status?.actions[row.id];
-                const value = state?.value ?? (loading ? "Checking…" : "Unavailable");
+                const value = row.storage ? "Root map" : state?.value ?? (loading ? "Checking…" : "Unavailable");
                 const tone =
                   state?.tone === "warn" || state?.tone === "danger" || state?.tone === "ok"
                     ? state.tone
@@ -273,7 +285,7 @@ export default function ServerQuickActions(props: { server?: ServerRecord }) {
                     </span>
                     <div className="qa-main">
                       <div className="qa-label">{row.label}</div>
-                      <div className="qa-detail">{state?.detail || "—"}</div>
+                      <div className="qa-detail">{state?.detail || row.description || "—"}</div>
                     </div>
                     <div className="qa-readout">
                       <span className={`qa-value ${tone}`}>{value}</span>
@@ -281,9 +293,10 @@ export default function ServerQuickActions(props: { server?: ServerRecord }) {
                     <button
                       type="button"
                       className="btn secondary small qa-button"
-                      disabled={loading || !state?.available}
+                      disabled={row.storage ? loading : loading || !state?.available}
                       onClick={() => {
-                        if (row.toggle) setConfirm(row);
+                        if (row.storage) setStorageOpen(true);
+                        else if (row.toggle) setConfirm(row);
                         else if (row.dialog) setDialog(row.dialog);
                       }}
                     >
@@ -303,6 +316,15 @@ export default function ServerQuickActions(props: { server?: ServerRecord }) {
           status={status}
           run={run}
           onClose={() => setDialog(null)}
+        />
+      )}
+
+      {storageOpen && (
+        <StorageDetailDialog
+          serverId={props.server?.id}
+          mount="/"
+          onClose={() => setStorageOpen(false)}
+          onChanged={() => void load()}
         />
       )}
 

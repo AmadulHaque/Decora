@@ -27,6 +27,7 @@ const DESIGN_SHOTS = process.env.DESIGN_SHOTS === "1";
 const BACKUPS_SHOTS = process.env.BACKUPS_SHOTS === "1";
 const DATABASES_SHOTS = process.env.DATABASES_SHOTS === "1";
 const AGENT_SHOTS = process.env.AGENT_SHOTS === "1";
+const OVERVIEW_SHOTS = process.env.OVERVIEW_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
 const OUT = join(OUT_ROOT, PHASE);
 const PORT = 4173;
@@ -1700,7 +1701,7 @@ function mockBackend({ theme, brandName, edition }) {
     mockAgentAudit.unshift({ id: "aud-" + (mockAgentAudit.length + 1), serverId: "srv-1", conversationId: "conv-1", createdAt: new Date().toISOString(), ...event });
   }
   const httpGo = {
-    GetVersion: async () => "0.3.2",
+    GetVersion: async () => "0.3.3",
     GetSettings: async () => settings,
     SetSetting: async (k, v) => { settings[k] = v; },
     GetDashboard: async () => {
@@ -2236,6 +2237,134 @@ function mockBackend({ theme, brandName, edition }) {
     ReadLocalSshKey: async () =>
       "-----BEGIN OPENSSH PRIVATE KEY-----\nlocal@laptop\n-----END OPENSSH PRIVATE KEY-----",
     ExportSshPublicKey: async () => "/tmp/decora-key.pub",
+    ServerStorageDetail: async (serverId, mount = "/", requestedPath = mount) => {
+      const deleted = new Set(window.__storageDeleted || []);
+      const entry = (name, path, kind, bytes, human, reason, isProtected = false) => ({
+        name, path, kind, sizeBytes: bytes, human,
+        percent: 0, reason,
+        protected: isProtected, deletable: !isProtected,
+      });
+      const trees = {
+        "/": [
+          entry("var", "/var", "folder", 38200000000, "38.2 GB", "Logs, caches, service data and packages", false),
+          entry("home", "/home", "folder", 12400000000, "12.4 GB", "User files — review before deleting", false),
+          entry("usr", "/usr", "folder", 8100000000, "8.1 GB", "System packages and libraries — protected", true),
+          entry("etc", "/etc", "folder", 96000000, "96.0 MB", "System configuration — protected", true),
+          entry("tmp", "/tmp", "folder", 1400000000, "1.4 GB", "Temporary files — safe to remove when unused", true),
+          entry("swapfile", "/swapfile", "file", 2147483648, "2.0 GiB", "File data — review before deleting", false),
+        ],
+        "/var": [
+          entry("log", "/var/log", "folder", 14600000000, "14.6 GB", "Logs — rotate or trim old entries", false),
+          entry("lib", "/var/lib", "folder", 12100000000, "12.1 GB", "System service data — protected", true),
+          entry("www", "/var/www", "folder", 9400000000, "9.4 GB", "Website and application files", false),
+          entry("cache", "/var/cache", "folder", 6800000000, "6.8 GB", "Caches — regenerated on demand", false),
+          entry("backups.tar.gz", "/var/backups.tar.gz", "file", 2100000000, "2.1 GB", "Archive or compressed data", false),
+        ],
+        "/var/log": [
+          entry("old.log", "/var/log/old.log", "file", 4800000000, "4.8 GB", "Logs — rotate or trim old entries", false),
+          entry("nginx", "/var/log/nginx", "folder", 3700000000, "3.7 GB", "Logs — rotate or trim old entries", false),
+          entry("syslog", "/var/log/syslog", "file", 2600000000, "2.6 GB", "Logs — rotate or trim old entries", false),
+          entry("auth.log", "/var/log/auth.log", "file", 1200000000, "1.2 GB", "Logs — rotate or trim old entries", false),
+        ],
+        "/data": [
+          entry("app", "/data/app", "folder", 44800000000, "44.8 GB", "Application files", false),
+          entry("backups", "/data/backups", "folder", 24100000000, "24.1 GB", "Backups — review retention before deleting", false),
+          entry("uploads", "/data/uploads", "folder", 18600000000, "18.6 GB", "User files — review before deleting", false),
+          entry("old.log", "/data/old.log", "file", 2200000000, "2.2 GB", "Logs — rotate or trim old entries", false),
+        ],
+        "/data/app": [
+          entry("releases", "/data/app/releases", "folder", 32000000000, "32.0 GB", "Application files", false),
+          entry("storage", "/data/app/storage", "folder", 9100000000, "9.1 GB", "Application files", false),
+          entry("shared", "/data/app/shared", "folder", 3700000000, "3.7 GB", "Application files", false),
+        ],
+      };
+      const path = requestedPath || mount || "/";
+      const rawEntries = (trees[path] || []).filter((item) => !deleted.has(item.path));
+      const totalBytes = rawEntries.reduce((sum, item) => sum + item.sizeBytes, 0);
+      const entries = rawEntries.map((item) => ({
+        ...item,
+        percent: totalBytes > 0 ? (item.sizeBytes / totalBytes) * 100 : 0,
+      }));
+      const mountBase = mount || "/";
+      const crumbs = [{ name: mountBase, path: mountBase }];
+      if (path !== mountBase) {
+        const rel = path.replace(mountBase === "/" ? "/" : `${mountBase}/`, "");
+        let current = mountBase;
+        for (const part of rel.split("/").filter(Boolean)) {
+          current = current === "/" ? `/${part}` : `${current}/${part}`;
+          crumbs.push({ name: part, path: current });
+        }
+      }
+      let parent = "";
+      if (path !== mountBase) {
+        const parts = path.split("/").filter(Boolean);
+        parts.pop();
+        const next = "/" + parts.join("/");
+        parent = next === "/" && mountBase !== "/" ? mountBase : next;
+      }
+      return {
+        mount: mountBase,
+        path,
+        parent,
+        crumbs,
+        entries,
+        totalBytes,
+        totalHuman: entries.length ? `${(totalBytes / 1e9).toFixed(1)} GB` : "0 B",
+        filesystem: mountBase === "/data" ? "/dev/vdb1" : "/dev/vda1",
+        mountSize: mountBase === "/data" ? "500G" : "160G",
+        mountUsed: mountBase === "/data" ? "210G" : "62G",
+        mountAvailable: mountBase === "/data" ? "265G" : "90G",
+        mountPercent: mountBase === "/data" ? "44%" : "41%",
+        scannedAt: new Date().toISOString(),
+        warning: "",
+      };
+    },
+    ServerStorageDelete: async (serverId, mount, paths) => {
+      window.__lastStorageDelete = { serverId, mount, paths };
+      window.__storageDeleted = [...(window.__storageDeleted || []), ...paths];
+      return {
+        deleted: paths,
+        failed: [],
+        message: `Deleted ${paths.length} entr${paths.length === 1 ? "y" : "ies"}`,
+      };
+    },
+    ServerHealthDetail: async () => {
+      window.__healthCalls = (window.__healthCalls || 0) + 1;
+      const n = window.__healthCalls;
+      const cpu = 24 + (n % 6) * 2.5;
+      const mem = 52 + (n % 4) * 1.1;
+      const swap = 11 + (n % 3) * 0.9;
+      return {
+        sampledAt: new Date().toISOString(),
+        uptime: "up 42 days, 6 hours",
+        cores: "8",
+        cpuModel: "AMD EPYC 7B12",
+        load: "0.14, 0.22, 0.19",
+        cpuPercent: cpu,
+        memoryTotal: "16.0 GiB",
+        memoryUsed: `${(16 * mem / 100).toFixed(1)} GiB`,
+        memoryAvailable: `${(16 * (100 - mem) / 100).toFixed(1)} GiB`,
+        memoryPercent: mem,
+        swapTotal: "2.0 GiB",
+        swapUsed: `${(2 * swap / 100).toFixed(2)} GiB`,
+        swapPercent: swap,
+        swappiness: 60,
+        processCount: 214,
+        topCpu: [
+          { pid: 903, user: "root", cpu: 0.0, mem: 0.2, rss: "14.2 MB", name: "nginx", command: "nginx: master process /usr/sbin/nginx -g daemon on" },
+          { pid: 904, user: "www-data", cpu: 0.0, mem: 0.3, rss: "18.4 MB", name: "nginx", command: "nginx: worker process" },
+          { pid: 108434, user: "deploy", cpu: 1.2, mem: 0.8, rss: "69.3 MB", name: "php", command: "php artisan octane:start --server=roadrunner" },
+          { pid: 108514, user: "deploy", cpu: 0.4, mem: 1.3, rss: "102.8 MB", name: "php8.3", command: "php8.3 artisan horizon:work redis" },
+        ],
+        topMemory: [
+          { pid: 108514, user: "deploy", cpu: 0.4, mem: 1.3, rss: "102.8 MB", name: "php8.3", command: "php8.3 artisan horizon:work redis" },
+          { pid: 108434, user: "deploy", cpu: 1.2, mem: 0.8, rss: "69.3 MB", name: "php", command: "php artisan octane:start --server=roadrunner" },
+          { pid: 845, user: "redis", cpu: 0.1, mem: 0.2, rss: "16.8 MB", name: "redis-server", command: "/usr/bin/redis-server 127.0.0.1:6379" },
+          { pid: 903, user: "root", cpu: 0.0, mem: 0.2, rss: "14.2 MB", name: "nginx", command: "nginx: master process /usr/sbin/nginx -g daemon on" },
+        ],
+        alerts: [],
+      };
+    },
     ServerOverview: async () => overview,
     ServerProbe: async () => ({
       hostname: "prod-01",
@@ -3303,6 +3432,8 @@ function mockBackend({ theme, brandName, edition }) {
       total: 200,
       load: "0.18 0.13 0.09",
       processes: [
+        { pid: 903, user: "root", cpu: 0.0, mem: 0.2, rss: "14.2 MB", uptime: "2d 4h", name: "nginx", command: "nginx: master process /usr/sbin/nginx -g daemon on; master_process on;", kernel: false },
+        { pid: 904, user: "www-data", cpu: 0.0, mem: 0.3, rss: "18.4 MB", uptime: "2d 4h", name: "nginx", command: "nginx: worker process", kernel: false },
         { pid: 108434, user: "deploy", cpu: 1.2, mem: 0.8, rss: "69.3 MB", uptime: "2h 13m", name: "php", command: "php /usr/bin/php /var/www/rongomonch/current/artisan octane:start --server=roadrunner", kernel: false },
         { pid: 108514, user: "deploy", cpu: 1.2, mem: 1.3, rss: "102.8 MB", uptime: "2h 13m", name: "php8.3", command: "php8.3 /usr/bin/php8.3 artisan horizon:work redis --name=default --supervisor=adaptive", kernel: false },
         { pid: 112843, user: "deploy", cpu: 0.7, mem: 1.4, rss: "115.9 MB", uptime: "1h 2m", name: "php8.3", command: "php8.3 /usr/bin/php8.3 /var/www/rongomonch/releases/20261212175147/vendor/bin/roadrunner", kernel: false },
@@ -6337,6 +6468,66 @@ async function captureAgent(page, theme) {
   await clearToasts();
 }
 
+async function captureOverviewShots(page, theme) {
+  const clear = async () => {
+    try {
+      await page.evaluate(() => document.querySelectorAll(".toast-close").forEach((b) => b.click()));
+    } catch {}
+    await page.waitForTimeout(120);
+  };
+  await page
+    .locator(".service-row")
+    .filter({ hasText: "root@168.144.65.12" })
+    .getByRole("button", { name: "Connect" })
+    .click();
+  await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
+  await page.waitForSelector(".srv-nginx-block", { timeout: 6000 });
+  await page.waitForSelector(".srv-disk-button", { timeout: 6000 });
+  await page.waitForTimeout(200);
+  await shot(page, `overview-${theme}`);
+
+  const openHealth = async (kind, text) => {
+    await page.locator(".srv-metric-button").filter({ hasText: text }).click();
+    await page.waitForSelector(".health-modal", { timeout: 5000 });
+    await page.waitForSelector(".health-hero-number strong", { timeout: 5000 });
+    await page.waitForTimeout(220);
+    await shot(page, `overview-health-${kind}-${theme}`);
+    await page.locator(".health-modal .modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+    await page.waitForSelector(".health-modal", { state: "detached", timeout: 3000 });
+  };
+  await openHealth("cpu", "CPU usage");
+  await openHealth("memory", "Memory");
+  await openHealth("swap", "Swap");
+
+  await page.locator(".srv-panel-actions").getByRole("button", { name: "Root map" }).click();
+  await page.waitForSelector(".storage-modal", { timeout: 5000 });
+  await page.waitForSelector(".storage-map-seg", { timeout: 5000 });
+  await page.locator(".storage-row-name.folder").filter({ hasText: /^var/ }).click();
+  await page.waitForFunction(
+    () => document.querySelector(".storage-crumb.current")?.textContent?.trim() === "var",
+    null,
+    { timeout: 4000 },
+  );
+  await page.waitForTimeout(220);
+  await shot(page, `overview-storage-${theme}`);
+  await page.locator(".storage-modal .modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForSelector(".storage-modal", { state: "detached", timeout: 3000 });
+
+  await page.locator(".service-sidebar").getByRole("button", { name: "Quick actions", exact: true }).click();
+  await page.waitForSelector(".qa-hero", { timeout: 5000 });
+  await page
+    .locator(".qa-row")
+    .filter({ hasText: "Storage detail" })
+    .getByRole("button", { name: "Open" })
+    .click();
+  await page.waitForSelector(".storage-map-seg", { timeout: 5000 });
+  await page.waitForTimeout(220);
+  await shot(page, `overview-quick-storage-${theme}`);
+  await page.locator(".storage-modal .modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForSelector(".storage-modal", { state: "detached", timeout: 3000 });
+  await clear();
+}
+
 async function captureDatabases(page, theme) {
   const clearToasts = async () => {
     try {
@@ -6859,6 +7050,15 @@ async function run(theme) {
     return;
   }
 
+  if (OVERVIEW_SHOTS) {
+    await captureOverviewShots(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
+  }
+
   if (AGENT_SHOTS) {
     await captureAgent(page, theme);
     if (errors.length) {
@@ -7120,6 +7320,11 @@ async function run(theme) {
   if (!cpuText.includes("%")) {
     throw new Error(`server overview CPU card is missing a percentage: ${cpuText}`);
   }
+  await page.waitForSelector(".srv-nginx-block", { timeout: 6000 });
+  const nginxCardText = await page.locator(".srv-nginx-block").innerText();
+  if (!nginxCardText.includes("80") || !nginxCardText.includes("443") || !/process/i.test(nginxCardText)) {
+    throw new Error(`Web Server overview card is missing nginx ports/processes: ${nginxCardText}`);
+  }
   await shot(page, `server-tab-${theme}`);
 
   const serverNav = page.locator(".service-sidebar");
@@ -7138,6 +7343,159 @@ async function run(theme) {
     });
     await page.waitForTimeout(300);
   };
+
+  // Overview detail flows: Quick Actions storage view, clickable Web Server
+  // card, storage root-map drilldown + guarded delete, and live health dialogs.
+  await serverNav.getByRole("button", { name: "Quick actions", exact: true }).click();
+  await page.waitForSelector(".qa-hero", { timeout: 5000 });
+  if (!(await page.locator(".qa-row").filter({ hasText: "Storage detail" }).count())) {
+    throw new Error("Quick Actions storage detail row missing");
+  }
+  await page
+    .locator(".qa-row")
+    .filter({ hasText: "Storage detail" })
+    .getByRole("button", { name: "Open" })
+    .click();
+  await page.waitForSelector(".storage-modal", { timeout: 5000 });
+  await page.waitForSelector(".storage-map-seg", { timeout: 5000 });
+  await shot(page, `quick-storage-detail-${theme}`);
+  const qaStorageText = await page.locator(".storage-dialog").innerText();
+  if (!qaStorageText.includes("var") || !qaStorageText.includes("Logs")) {
+    throw new Error(`Quick Actions storage detail did not show the root map with sizes and reasons: ${qaStorageText.slice(0, 500)}`);
+  }
+  await page.locator(".storage-modal .modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForSelector(".storage-modal", { state: "detached", timeout: 3000 });
+
+  await serverNav.getByRole("button", { name: "Overview", exact: true }).click();
+  await page.waitForSelector(".srv-dash", { timeout: 5000 });
+  await page.waitForSelector(".srv-service-button", { timeout: 5000 });
+  await page.locator(".srv-service-button").click();
+  await page.waitForSelector(".wsp-prereq-chip", { timeout: 5000 });
+  await serverNav.getByRole("button", { name: "Overview", exact: true }).click();
+  await page.waitForSelector(".srv-dash", { timeout: 5000 });
+  await page.waitForSelector(".srv-disk-button", { timeout: 5000 });
+
+  // Storage root map drilldown, selection and deletion.
+  await page.locator(".srv-disk-button").first().click();
+  await page.waitForSelector(".storage-modal", { timeout: 5000 });
+  await page.waitForSelector(".storage-map-seg", { timeout: 5000 });
+  if ((await page.locator(".storage-row").count()) < 4) {
+    throw new Error("storage root map did not list entries");
+  }
+  const rootStorageText = (await page.locator(".storage-dialog").innerText()).toLowerCase();
+  for (const expected of ["root map", "var", "logs", "system configuration", "protected"]) {
+    if (!rootStorageText.includes(expected)) {
+      throw new Error(`storage root map missing ${expected}`);
+    }
+  }
+  const protectedRow = page.locator(".storage-row").filter({ hasText: "usr" }).first();
+  if (!(await protectedRow.locator('input[type="checkbox"]').isDisabled())) {
+    throw new Error("protected system entry should not be selectable for deletion");
+  }
+  await shot(page, `storage-map-root-${theme}`);
+
+  await page.locator(".storage-row-name.folder").filter({ hasText: /^var/ }).click();
+  await page.waitForFunction(
+    () => document.querySelector(".storage-crumb.current")?.textContent?.trim() === "var",
+    null,
+    { timeout: 4000 },
+  );
+  await page.waitForTimeout(250);
+  await shot(page, `storage-map-var-${theme}`);
+  await page.locator(".storage-row-name.folder").filter({ hasText: /^log/ }).click();
+  await page.waitForFunction(
+    () => document.querySelector(".storage-crumb.current")?.textContent?.trim() === "log",
+    null,
+    { timeout: 4000 },
+  );
+  await page.waitForTimeout(250);
+  const oldLogRow = page.locator(".storage-row").filter({ hasText: "old.log" });
+  await oldLogRow.locator('input[type="checkbox"]').check();
+  if (!(await page.locator(".storage-selected-count").innerText()).includes("1 selected")) {
+    throw new Error("storage selection count did not update");
+  }
+  await shot(page, `storage-selected-${theme}`);
+  await page.getByRole("button", { name: "Delete selected" }).click();
+  await page.waitForSelector(".storage-confirm", { timeout: 3000 });
+  const confirmText = await page.locator(".storage-confirm").innerText();
+  if (!confirmText.includes("Permanently delete") || !confirmText.includes("/var/log/old.log")) {
+    throw new Error(`storage delete confirmation missing paths: ${confirmText}`);
+  }
+  await shot(page, `storage-confirm-${theme}`);
+  await page.getByRole("button", { name: "Delete permanently" }).click();
+  await page.waitForSelector(".toast", { timeout: 4000 });
+  await page.waitForFunction(
+    () => ![...document.querySelectorAll(".storage-row")].some((row) => row.textContent?.includes("old.log")),
+    null,
+    { timeout: 5000 },
+  );
+  const storageDeletePayload = await page.evaluate(() => window.__lastStorageDelete);
+  if (
+    !storageDeletePayload ||
+    storageDeletePayload.mount !== "/" ||
+    storageDeletePayload.paths.length !== 1 ||
+    storageDeletePayload.paths[0] !== "/var/log/old.log"
+  ) {
+    throw new Error(`storage delete payload mismatch: ${JSON.stringify(storageDeletePayload)}`);
+  }
+  await clearToasts();
+  await shot(page, `storage-after-delete-${theme}`);
+  await page.locator(".storage-modal .modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForSelector(".storage-modal", { state: "detached", timeout: 3000 });
+
+  // Live CPU health dialog: polling changes the displayed value.
+  await page.locator(".srv-metric-button").filter({ hasText: "CPU usage" }).click();
+  await page.waitForSelector(".health-modal", { timeout: 5000 });
+  await page.waitForSelector(".health-hero-number strong", { timeout: 5000 });
+  if (!(await page.locator(".health-modal").innerText()).includes("CPU health — live")) {
+    throw new Error("live CPU health dialog title missing");
+  }
+  if (!(await page.locator(".health-live-pill").innerText()).toLowerCase().includes("live")) {
+    throw new Error("live health indicator missing");
+  }
+  const cpuFirst = await page.locator(".health-hero-number strong").innerText();
+  await page.waitForFunction(() => (window.__healthCalls || 0) >= 2, null, { timeout: 6000 });
+  await page.waitForFunction(
+    (previous) => document.querySelector(".health-hero-number strong")?.textContent !== previous,
+    cpuFirst,
+    { timeout: 4000 },
+  );
+  if ((await page.locator(".health-spark-line").count()) !== 1) {
+    throw new Error("live health trend line missing");
+  }
+  if (!(await page.locator(".health-process-table").innerText()).includes("nginx")) {
+    throw new Error("CPU health dialog missing top processes");
+  }
+  if (!(await page.locator(".health-live-row").innerText()).includes("2 samples")) {
+    throw new Error("live health dialog did not show multiple samples");
+  }
+  await shot(page, `health-cpu-live-${theme}`);
+  await page.locator(".health-modal .modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForSelector(".health-modal", { state: "detached", timeout: 3000 });
+
+  await page.locator(".srv-metric-button").filter({ hasText: "Memory" }).click();
+  await page.waitForSelector(".health-modal", { timeout: 5000 });
+  await page.waitForSelector(".health-hero-number strong", { timeout: 5000 });
+  if (!(await page.locator(".health-modal").innerText()).includes("Memory health — live")) {
+    throw new Error("live Memory health dialog title missing");
+  }
+  if (!(await page.locator(".health-process-table").innerText()).includes("php")) {
+    throw new Error("memory health dialog missing top memory processes");
+  }
+  await shot(page, `health-memory-live-${theme}`);
+  await page.locator(".health-modal .modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForSelector(".health-modal", { state: "detached", timeout: 3000 });
+
+  await page.locator(".srv-metric-button").filter({ hasText: "Swap" }).click();
+  await page.waitForSelector(".health-modal", { timeout: 5000 });
+  await page.waitForSelector(".health-hero-number strong", { timeout: 5000 });
+  const swapText = (await page.locator(".health-modal").innerText()).toLowerCase();
+  if (!swapText.includes("swap health — live") || !swapText.includes("swappiness")) {
+    throw new Error("live Swap health dialog missing title or swappiness detail");
+  }
+  await shot(page, `health-swap-live-${theme}`);
+  await page.locator(".health-modal .modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForSelector(".health-modal", { state: "detached", timeout: 3000 });
 
   // SSH keys manager: list, create, import, detail, reveal gate, delete,
   // install flow, plus the animated sidebar collapse.

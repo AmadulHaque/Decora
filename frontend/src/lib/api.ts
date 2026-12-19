@@ -42,6 +42,9 @@ import type {
   QuickActionsStatus,
   ServerInput,
   ServerOverview,
+  StorageDetail,
+  StorageDeleteResult,
+  HealthDetail,
   ServerProbe,
   ServerRecord,
   ServerTestResult,
@@ -401,6 +404,12 @@ export const api = {
   serverProbe: (id: string) => call<ServerProbe>("ServerProbe", id),
   serverOverview: (id: string) => call<ServerOverview>("ServerOverview", id),
   localOverview: () => call<ServerOverview>("LocalOverview"),
+  serverStorageDetail: (serverId: string | undefined, mount: string, path: string) =>
+    call<StorageDetail>("ServerStorageDetail", serverId ?? "", mount, path),
+  serverStorageDelete: (serverId: string | undefined, mount: string, paths: string[]) =>
+    call<StorageDeleteResult>("ServerStorageDelete", serverId ?? "", mount, paths),
+  serverHealthDetail: (serverId?: string) =>
+    call<HealthDetail>("ServerHealthDetail", serverId ?? ""),
   serverSection: (id: string, section: string) =>
     call<string>("ServerSection", id, section),
   serverExec: (id: string, command: string) =>

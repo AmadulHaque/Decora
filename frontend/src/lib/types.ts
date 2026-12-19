@@ -571,6 +571,84 @@ export interface ServerOverview {
   services: ServiceInfo[];
 }
 
+export interface StorageEntry {
+  name: string;
+  path: string;
+  kind: "folder" | "file" | "link" | string;
+  sizeBytes: number;
+  human: string;
+  percent: number;
+  reason: string;
+  protected: boolean;
+  deletable: boolean;
+}
+
+export interface StorageCrumb {
+  name: string;
+  path: string;
+}
+
+export interface StorageDetail {
+  mount: string;
+  path: string;
+  parent: string;
+  crumbs: StorageCrumb[];
+  entries: StorageEntry[];
+  totalBytes: number;
+  totalHuman: string;
+  filesystem: string;
+  mountSize: string;
+  mountUsed: string;
+  mountAvailable: string;
+  mountPercent: string;
+  scannedAt: string;
+  warning: string;
+}
+
+export interface StorageDeleteResult {
+  deleted: string[];
+  failed: string[];
+  message: string;
+}
+
+export interface HealthProcess {
+  pid: number;
+  user: string;
+  cpu: number;
+  mem: number;
+  rss: string;
+  name: string;
+  command: string;
+}
+
+export interface HealthAlert {
+  resource: string;
+  severity: string;
+  title: string;
+  detail: string;
+}
+
+export interface HealthDetail {
+  sampledAt: string;
+  uptime: string;
+  cores: string;
+  cpuModel: string;
+  load: string;
+  cpuPercent: number;
+  memoryTotal: string;
+  memoryUsed: string;
+  memoryAvailable: string;
+  memoryPercent: number;
+  swapTotal: string;
+  swapUsed: string;
+  swapPercent: number;
+  swappiness: number;
+  processCount: number;
+  topCpu: HealthProcess[];
+  topMemory: HealthProcess[];
+  alerts: HealthAlert[];
+}
+
 export interface TerminalResult {
   output: string;
   cwd: string;
