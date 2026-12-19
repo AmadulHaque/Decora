@@ -101,11 +101,14 @@ func (r *deployRun) prepareVersion(stepIndex int) error {
 		r.workDir = r.releaseDir
 		script := "set -e\n" +
 			lock +
+			deployPermissionsPreamble() +
 			"BASE=" + shQuote(r.base) + "\n" +
+			"STACK=" + shQuote(r.project.Stack) + "\n" +
 			"RELEASE_ID=" + shQuote(r.releaseID) + "\n" +
 			"RELEASE_DIR=" + shQuote(r.releaseDir) + "\n" +
 			"TMP_SRC=" + shQuote(r.tmpDir+"/src") + "\n" +
-			"mkdir -p \"$BASE/releases\" \"$BASE/shared/storage\"\n" +
+			"ensure_deploy_dir \"$BASE/releases\"\n" +
+			"ensure_deploy_dir \"$BASE/shared/storage\"\n" +
 			"rm -rf \"$RELEASE_DIR\"\n" +
 			"mkdir -p \"$RELEASE_DIR\"\n" +
 			"cp -a \"$TMP_SRC\"/. \"$RELEASE_DIR\"/\n" +
@@ -115,7 +118,9 @@ func (r *deployRun) prepareVersion(stepIndex int) error {
 			"  rm -rf \"$RELEASE_DIR/storage\"\n" +
 			"fi\n" +
 			"mkdir -p \"$BASE/shared/storage\"\n" +
-			"if [ ! -e \"$RELEASE_DIR/storage\" ]; then ln -s \"$BASE/shared/storage\" \"$RELEASE_DIR/storage\" || true; fi\n"
+			"if [ ! -e \"$RELEASE_DIR/storage\" ]; then ln -s \"$BASE/shared/storage\" \"$RELEASE_DIR/storage\" || true; fi\n" +
+			"if [ -d \"$RELEASE_DIR/bootstrap/cache\" ]; then $SUDO chown -R \"$DEPLOY_USER\":\"$WEB_USER\" \"$RELEASE_DIR/bootstrap/cache\" 2>/dev/null || true; $SUDO chmod -R ug+rwX \"$RELEASE_DIR/bootstrap/cache\" 2>/dev/null || true; fi\n" +
+			"apply_app_ownership \"$BASE\" \"$STACK\"\n"
 		_, code, err := r.runRemoteScript(stepIndex, "prepare", script, r.timeoutSecs)
 		if err != nil {
 			return fmt.Errorf("Could not prepare the new version: %w", err)
@@ -127,11 +132,14 @@ func (r *deployRun) prepareVersion(stepIndex int) error {
 		r.workDir = r.base
 		script := "set -e\n" +
 			lock +
+			deployPermissionsPreamble() +
 			"BASE=" + shQuote(r.base) + "\n" +
+			"STACK=" + shQuote(r.project.Stack) + "\n" +
 			"TMP_SRC=" + shQuote(r.tmpDir+"/src") + "\n" +
-			"mkdir -p \"$BASE\"\n" +
+			"ensure_deploy_dir \"$BASE\"\n" +
 			"cp -a \"$TMP_SRC\"/. \"$BASE\"/\n" +
-			"rm -rf \"$BASE/.git\"\n"
+			"rm -rf \"$BASE/.git\"\n" +
+			"apply_app_ownership \"$BASE\" \"$STACK\"\n"
 		_, code, err := r.runRemoteScript(stepIndex, "prepare", script, r.timeoutSecs)
 		if err != nil {
 			return fmt.Errorf("Could not prepare the deployment folder: %w", err)

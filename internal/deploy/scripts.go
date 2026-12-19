@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"fmt"
+	"path"
 	"strings"
 )
 
@@ -18,22 +19,77 @@ export DEPLOY_ENV=production
 }
 
 func deployLockPreamble(lockPath string) string {
-	return fmt.Sprintf(`LOCK_PATH=%s
+	return fmt.Sprintf(`LOCK_NAME=%s
+LOCK_ROOT="${XDG_RUNTIME_DIR:-$HOME/.cache}/decora-deploy"
+if ! mkdir -p "$LOCK_ROOT" 2>/dev/null; then
+  LOCK_ROOT="${TMPDIR:-/tmp}/decora-deploy-$(id -u)"
+  if ! mkdir -p "$LOCK_ROOT" 2>/dev/null; then
+    echo 'Decora could not create a private deploy lock folder for this user.' >&2
+    exit 1
+  fi
+fi
+LOCK_PATH="$LOCK_ROOT/$LOCK_NAME"
 if command -v flock >/dev/null 2>&1; then
+  if ! (exec 9>"$LOCK_PATH") 2>/dev/null; then
+    echo "Decora cannot open its deploy lock at $LOCK_PATH. Check ownership of $LOCK_ROOT for user $(id -un)." >&2
+    exit 1
+  fi
   exec 9>"$LOCK_PATH"
   if ! flock -n 9; then
-    echo 'Another deploy is already running for this folder. Try again when it finishes.' >&2
+    echo "Another deploy is already running for this folder. Try again when it finishes. If no deploy is running, remove $LOCK_PATH and retry." >&2
     exit 1
   fi
 else
   LOCK_DIR="${LOCK_PATH}.d"
   if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-    echo 'Another deploy is already running for this folder. Try again when it finishes.' >&2
+    echo "Another deploy is already running for this folder. If no deploy is running, remove $LOCK_DIR and retry." >&2
     exit 1
   fi
   trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT
 fi
-`, shQuote(lockPath))
+`, shQuote(path.Base(lockPath)))
+}
+
+func deployPermissionsPreamble() string {
+	return `DEPLOY_USER=$(id -un)
+WEB_USER="www-data"
+id "$WEB_USER" >/dev/null 2>&1 || WEB_USER="nginx"
+id "$WEB_USER" >/dev/null 2>&1 || WEB_USER="$DEPLOY_USER"
+if [ "$(id -u)" = "0" ]; then SUDO=""; elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then SUDO="sudo -n"; else SUDO=""; fi
+ensure_deploy_dir() {
+  target="$1"
+  if ! mkdir -p "$target" 2>/dev/null; then
+    if [ -n "$SUDO" ] || [ "$(id -u)" = "0" ]; then
+      $SUDO mkdir -p "$target" || {
+        echo "Decora could not create $target even with sudo. Ask an administrator to create it and grant $DEPLOY_USER write access." >&2
+        exit 1
+      }
+    else
+      echo "Decora cannot create $target as $DEPLOY_USER (permission denied). Connect with root/sudo or grant write permission to $DEPLOY_USER." >&2
+      exit 1
+    fi
+  fi
+}
+apply_app_ownership() {
+  base="$1"
+  stack="$2"
+  if [ -n "$SUDO" ] || [ "$(id -u)" = "0" ]; then
+    $SUDO chown -R "$DEPLOY_USER":"$WEB_USER" "$base" 2>/dev/null || $SUDO chown -R "$DEPLOY_USER" "$base" 2>/dev/null || true
+    if [ "$stack" = "laravel" ]; then
+      for dir in "$base/shared/storage" "$base/shared/storage/framework" "$base/shared/storage/framework/cache" "$base/shared/storage/framework/sessions" "$base/shared/storage/framework/views" "$base/shared/storage/logs"; do
+        if [ -d "$dir" ]; then
+          $SUDO chown -R "$DEPLOY_USER":"$WEB_USER" "$dir" 2>/dev/null || true
+          $SUDO chmod -R ug+rwX,o+rX "$dir" 2>/dev/null || true
+        fi
+      done
+    else
+      $SUDO chmod -R a+rX,o-w "$base" 2>/dev/null || true
+    fi
+  else
+    chmod -R u+rwX,go+rX "$base" 2>/dev/null || true
+  fi
+}
+`
 }
 
 func deployExtractHelpers() string {

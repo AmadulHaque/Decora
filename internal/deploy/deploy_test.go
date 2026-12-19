@@ -810,3 +810,31 @@ func TestDeployLockAttachesToRunningJob(t *testing.T) {
 		t.Fatalf("lock attach job = %+v", job)
 	}
 }
+
+func TestDeployLockIsPerUserAndPrepareCreatesFoldersWithOwnership(t *testing.T) {
+	lock := deployLockPreamble(lockPathFor("/var/www", "demo"))
+	for _, want := range []string{"LOCK_ROOT=\"${XDG_RUNTIME_DIR:-$HOME/.cache}/decora-deploy\"", "decora-deploy-$(id -u)", "LOCK_NAME='decora-deploy-", "Another deploy is already running", "remove $LOCK_PATH"} {
+		if !strings.Contains(lock, want) {
+			t.Errorf("lock preamble missing %q:\n%s", want, lock)
+		}
+	}
+	if strings.Contains(lock, "LOCK_PATH='/tmp/decora-deploy-") {
+		t.Fatalf("lock must not use shared sticky /tmp path:\n%s", lock)
+	}
+	perm := deployPermissionsPreamble()
+	for _, want := range []string{"DEPLOY_USER=$(id -un)", "WEB_USER=\"www-data\"", "ensure_deploy_dir", "$SUDO mkdir -p", "apply_app_ownership", "chown -R \"$DEPLOY_USER\":\"$WEB_USER\"", "ug+rwX,o+rX"} {
+		if !strings.Contains(perm, want) {
+			t.Errorf("permission preamble missing %q:\n%s", want, perm)
+		}
+	}
+	// Smooth deploy prepare script embeds the permission helpers (source-level sanity).
+	raw, err := os.ReadFile("steps.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"deployPermissionsPreamble()", "ensure_deploy_dir", "apply_app_ownership"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("steps.go prepare script missing %q", want)
+		}
+	}
+}
