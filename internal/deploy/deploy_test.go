@@ -838,3 +838,43 @@ func TestDeployLockIsPerUserAndPrepareCreatesFoldersWithOwnership(t *testing.T) 
 		}
 	}
 }
+
+func TestPreflightMissingPermissionsAndFixScript(t *testing.T) {
+	out := strings.Join([]string{
+		"USER\tdeploy",
+		"SUDO\t0\tnone",
+		"BASE_DIR\tmissing-no-access\t/var/www/demo",
+		"NGINX\tactive\tnginx running",
+		"NGINX_CONFIG\tdenied\tnginx config directory is not writable by deploy",
+		"NGINX_RELOAD\tdenied\tnginx reload requires root or sudoers permission",
+		"OWNERSHIP\twarning\townership cannot be changed without root/sudo",
+	}, "\n")
+	pre := parsePreflight(out, "", "/var/www", "demo")
+	if pre.User != "deploy" || pre.CanApply {
+		t.Fatalf("preflight user/apply = %q/%v", pre.User, pre.CanApply)
+	}
+	if len(pre.Missing) < 3 {
+		t.Fatalf("missing list = %+v", pre.Missing)
+	}
+	for _, want := range []string{"Cannot create or write /var/www/demo as deploy", "Cannot write nginx site configuration", "Cannot reload nginx", "No root or passwordless sudo"} {
+		found := false
+		for _, m := range pre.Missing {
+			if strings.Contains(m, want) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("missing permissions list missing %q: %+v", want, pre.Missing)
+		}
+	}
+	for _, want := range []string{"mkdir -p '/var/www/demo/releases' '/var/www/demo/shared/storage'", "chown -R 'deploy:www-data' '/var/www/demo'", "/etc/sudoers.d/decora-deploy-deploy", "systemctl reload nginx"} {
+		if !strings.Contains(pre.FixScript, want) {
+			t.Errorf("fix script missing %q:\n%s", want, pre.FixScript)
+		}
+	}
+	okOut := "USER\tdeploy\nSUDO\t1\tpasswordless sudo\nBASE_DIR\tsudo-creatable\t/var/www/demo\nNGINX\tactive\tnginx running\nNGINX_CONFIG\tok\twritable\nNGINX_RELOAD\tok\tok\nOWNERSHIP\tok\tsudo\n"
+	ok := parsePreflight(okOut, "", "/var/www", "demo")
+	if !ok.CanApply || len(ok.Missing) != 0 || !strings.Contains(ok.Summary, "All deploy permissions look good") {
+		t.Fatalf("clean preflight = %+v", ok)
+	}
+}
