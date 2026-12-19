@@ -365,8 +365,10 @@ func encodeEnabledServices(list []string) string {
 	return string(raw)
 }
 
-func errFinanceUnavailable() error {
-	return fmt.Errorf("Finance is not available in the public Decora build")
+// financeUnavailable is a silent no-op in the public build (Finance is omitted
+// from the UI and service list; no banner or error message is shown).
+func financeUnavailable() error {
+	return nil
 }
 
 func validService(id string) bool {
@@ -421,7 +423,7 @@ func (a *App) GetVersion() string {
 func (a *App) GetAccounts(includeArchived bool) ([]accounts.Account, error) {
 	if !financeEnabled() {
 		var zero []accounts.Account
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.accounts.List(context.Background(), includeArchived)
 }
@@ -429,7 +431,7 @@ func (a *App) GetAccounts(includeArchived bool) ([]accounts.Account, error) {
 func (a *App) GetAccountViews(includeArchived bool) ([]ledger.AccountView, error) {
 	if !financeEnabled() {
 		var zero []ledger.AccountView
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	ctx := context.Background()
 	list, err := a.accounts.List(ctx, includeArchived)
@@ -460,7 +462,7 @@ func (a *App) GetAccountViews(includeArchived bool) ([]ledger.AccountView, error
 func (a *App) CreateAccount(in accounts.Input) (accounts.Account, error) {
 	if !financeEnabled() {
 		var zero accounts.Account
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.accounts.Create(context.Background(), in)
 }
@@ -468,21 +470,21 @@ func (a *App) CreateAccount(in accounts.Input) (accounts.Account, error) {
 func (a *App) UpdateAccount(id string, in accounts.Input) (accounts.Account, error) {
 	if !financeEnabled() {
 		var zero accounts.Account
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.accounts.Update(context.Background(), id, in)
 }
 
 func (a *App) SetAccountArchived(id string, archived bool) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.accounts.SetArchived(context.Background(), id, archived)
 }
 
 func (a *App) DeleteAccount(id string) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.accounts.Delete(context.Background(), id)
 }
@@ -490,7 +492,7 @@ func (a *App) DeleteAccount(id string) error {
 func (a *App) GetCategories(kind string) ([]categories.Category, error) {
 	if !financeEnabled() {
 		var zero []categories.Category
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.categories.List(context.Background(), kind)
 }
@@ -498,21 +500,21 @@ func (a *App) GetCategories(kind string) ([]categories.Category, error) {
 func (a *App) CreateCategory(in categories.Input) (categories.Category, error) {
 	if !financeEnabled() {
 		var zero categories.Category
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.categories.Create(context.Background(), in)
 }
 
 func (a *App) DeleteCategory(id string) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.categories.Delete(context.Background(), id)
 }
 
 func (a *App) ArchiveCategory(id string) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.categories.SetArchived(context.Background(), id, true)
 }
@@ -520,7 +522,7 @@ func (a *App) ArchiveCategory(id string) error {
 func (a *App) CreateTransaction(in ledger.Input) (ledger.Transaction, error) {
 	if !financeEnabled() {
 		var zero ledger.Transaction
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.ledger.Create(context.Background(), in)
 }
@@ -528,49 +530,49 @@ func (a *App) CreateTransaction(in ledger.Input) (ledger.Transaction, error) {
 func (a *App) UpdateTransaction(id string, in ledger.Input) (ledger.Transaction, error) {
 	if !financeEnabled() {
 		var zero ledger.Transaction
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.ledger.Update(context.Background(), id, in)
 }
 
 func (a *App) DeleteTransaction(id string) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.ledger.Delete(context.Background(), id)
 }
 
 func (a *App) DeleteTransactions(ids []string) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.ledger.DeleteMany(context.Background(), ids)
 }
 
 func (a *App) RestoreTransaction(id string) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.ledger.Restore(context.Background(), id)
 }
 
 func (a *App) RestoreTransactions(ids []string) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.ledger.RestoreMany(context.Background(), ids)
 }
 
 func (a *App) PurgeTransaction(id string) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.ledger.Purge(context.Background(), id)
 }
 
 func (a *App) PurgeTransactions(ids []string) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.ledger.PurgeMany(context.Background(), ids)
 }
@@ -578,7 +580,7 @@ func (a *App) PurgeTransactions(ids []string) error {
 func (a *App) GetTransactions(f ledger.Filter) ([]ledger.Transaction, error) {
 	if !financeEnabled() {
 		var zero []ledger.Transaction
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.ledger.List(context.Background(), f)
 }
@@ -586,7 +588,7 @@ func (a *App) GetTransactions(f ledger.Filter) ([]ledger.Transaction, error) {
 func (a *App) GetDashboard() (ledger.Dashboard, error) {
 	if !financeEnabled() {
 		var zero ledger.Dashboard
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.ledger.Dashboard(context.Background())
 }
@@ -596,7 +598,7 @@ func (a *App) GetDashboard() (ledger.Dashboard, error) {
 func (a *App) FinanceDashboard(q ledger.DashboardQuery) (ledger.PeriodDashboard, error) {
 	if !financeEnabled() {
 		var zero ledger.PeriodDashboard
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.ledger.DashboardFor(context.Background(), q)
 }
@@ -612,7 +614,7 @@ func (a *App) FinanceToday() string {
 func (a *App) GetCashFlow(months int) ([]ledger.CashFlowPoint, error) {
 	if !financeEnabled() {
 		var zero []ledger.CashFlowPoint
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.ledger.CashFlow(context.Background(), months)
 }
@@ -620,7 +622,7 @@ func (a *App) GetCashFlow(months int) ([]ledger.CashFlowPoint, error) {
 func (a *App) GetMonthlySummary(year, month int) (ledger.Summary, error) {
 	if !financeEnabled() {
 		var zero ledger.Summary
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.ledger.MonthlySummary(context.Background(), year, time.Month(month))
 }
@@ -628,7 +630,7 @@ func (a *App) GetMonthlySummary(year, month int) (ledger.Summary, error) {
 func (a *App) GetAccountSummary(year, month int) ([]ledger.AccountSummary, error) {
 	if !financeEnabled() {
 		var zero []ledger.AccountSummary
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.ledger.AccountSummary(context.Background(), year, time.Month(month))
 }
@@ -1194,7 +1196,7 @@ func (a *App) NotesSyncTestConnection() (string, error) {
 func (a *App) FinanceStatus() (finsync.Status, error) {
 	if !financeEnabled() {
 		var zero finsync.Status
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.finsync.Status(context.Background())
 }
@@ -1202,7 +1204,7 @@ func (a *App) FinanceStatus() (finsync.Status, error) {
 func (a *App) FinanceConfigure(clientID, clientSecret, sheetName string) (finsync.Status, error) {
 	if !financeEnabled() {
 		var zero finsync.Status
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.finsync.Configure(context.Background(), clientID, clientSecret, sheetName)
 }
@@ -1210,7 +1212,7 @@ func (a *App) FinanceConfigure(clientID, clientSecret, sheetName string) (finsyn
 func (a *App) FinanceConnect() (finsync.Status, error) {
 	if !financeEnabled() {
 		var zero finsync.Status
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.finsync.Connect(context.Background())
 }
@@ -1218,7 +1220,7 @@ func (a *App) FinanceConnect() (finsync.Status, error) {
 func (a *App) FinanceDisconnect() (finsync.Status, error) {
 	if !financeEnabled() {
 		var zero finsync.Status
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.finsync.DisconnectGoogle(context.Background())
 }
@@ -1226,7 +1228,7 @@ func (a *App) FinanceDisconnect() (finsync.Status, error) {
 func (a *App) FinanceTestConnection() (string, error) {
 	if !financeEnabled() {
 		var zero string
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.finsync.TestConnection(context.Background())
 }
@@ -1234,7 +1236,7 @@ func (a *App) FinanceTestConnection() (string, error) {
 func (a *App) FinanceSyncNow() (finsync.Status, error) {
 	if !financeEnabled() {
 		var zero finsync.Status
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.finsync.RunOnce(context.Background())
 }
@@ -1242,7 +1244,7 @@ func (a *App) FinanceSyncNow() (finsync.Status, error) {
 func (a *App) FinanceSetStorage(mode string) (finsync.Status, error) {
 	if !financeEnabled() {
 		var zero finsync.Status
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.finsync.SetStorage(context.Background(), mode)
 }
@@ -1250,7 +1252,7 @@ func (a *App) FinanceSetStorage(mode string) (finsync.Status, error) {
 func (a *App) FinanceSyncLog() ([]finsync.LogEntry, error) {
 	if !financeEnabled() {
 		var zero []finsync.LogEntry
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.finsync.Log(context.Background())
 }
@@ -1687,7 +1689,7 @@ func (a *App) PickBackupFolder() (string, error) {
 func (a *App) GetBudgets() ([]budgets.Budget, error) {
 	if !financeEnabled() {
 		var zero []budgets.Budget
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.budgets.List(context.Background())
 }
@@ -1695,7 +1697,7 @@ func (a *App) GetBudgets() ([]budgets.Budget, error) {
 func (a *App) CreateBudget(in budgets.Input) (budgets.Budget, error) {
 	if !financeEnabled() {
 		var zero budgets.Budget
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.budgets.Create(context.Background(), in)
 }
@@ -1703,21 +1705,21 @@ func (a *App) CreateBudget(in budgets.Input) (budgets.Budget, error) {
 func (a *App) UpdateBudget(id string, in budgets.Input) (budgets.Budget, error) {
 	if !financeEnabled() {
 		var zero budgets.Budget
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.budgets.Update(context.Background(), id, in)
 }
 
 func (a *App) DeleteBudget(id string) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.budgets.Delete(context.Background(), id)
 }
 
 func (a *App) RestoreBudget(id string) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.budgets.Restore(context.Background(), id)
 }
@@ -1727,7 +1729,7 @@ func (a *App) RestoreBudget(id string) error {
 func (a *App) GetBills() ([]bills.Bill, error) {
 	if !financeEnabled() {
 		var zero []bills.Bill
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.bills.List(context.Background())
 }
@@ -1735,7 +1737,7 @@ func (a *App) GetBills() ([]bills.Bill, error) {
 func (a *App) CreateBill(in bills.Input) (bills.Bill, error) {
 	if !financeEnabled() {
 		var zero bills.Bill
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.bills.Create(context.Background(), in)
 }
@@ -1743,14 +1745,14 @@ func (a *App) CreateBill(in bills.Input) (bills.Bill, error) {
 func (a *App) UpdateBill(id string, in bills.Input) (bills.Bill, error) {
 	if !financeEnabled() {
 		var zero bills.Bill
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.bills.Update(context.Background(), id, in)
 }
 
 func (a *App) DeleteBill(id string) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.bills.Delete(context.Background(), id)
 }
@@ -1758,7 +1760,7 @@ func (a *App) DeleteBill(id string) error {
 func (a *App) PayBill(id string) (bills.Bill, error) {
 	if !financeEnabled() {
 		var zero bills.Bill
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.bills.Pay(context.Background(), id)
 }
@@ -1768,7 +1770,7 @@ func (a *App) PayBill(id string) (bills.Bill, error) {
 func (a *App) GetGoals() ([]goals.Goal, error) {
 	if !financeEnabled() {
 		var zero []goals.Goal
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.goals.List(context.Background())
 }
@@ -1776,7 +1778,7 @@ func (a *App) GetGoals() ([]goals.Goal, error) {
 func (a *App) GetGoal(id string) (goals.Goal, error) {
 	if !financeEnabled() {
 		var zero goals.Goal
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.goals.Get(context.Background(), id)
 }
@@ -1784,7 +1786,7 @@ func (a *App) GetGoal(id string) (goals.Goal, error) {
 func (a *App) CreateGoal(in goals.Input) (goals.Goal, error) {
 	if !financeEnabled() {
 		var zero goals.Goal
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.goals.Create(context.Background(), in)
 }
@@ -1792,14 +1794,14 @@ func (a *App) CreateGoal(in goals.Input) (goals.Goal, error) {
 func (a *App) UpdateGoal(id string, in goals.Input) (goals.Goal, error) {
 	if !financeEnabled() {
 		var zero goals.Goal
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.goals.Update(context.Background(), id, in)
 }
 
 func (a *App) DeleteGoal(id string) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.goals.Delete(context.Background(), id)
 }
@@ -1807,7 +1809,7 @@ func (a *App) DeleteGoal(id string) error {
 func (a *App) AddGoalContribution(in goals.ContributionInput) (goals.Goal, error) {
 	if !financeEnabled() {
 		var zero goals.Goal
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.goals.AddContribution(context.Background(), in)
 }
@@ -1815,7 +1817,7 @@ func (a *App) AddGoalContribution(in goals.ContributionInput) (goals.Goal, error
 func (a *App) WithdrawGoalContribution(id string) (goals.Goal, error) {
 	if !financeEnabled() {
 		var zero goals.Goal
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.goals.WithdrawContribution(context.Background(), id)
 }
@@ -1825,7 +1827,7 @@ func (a *App) WithdrawGoalContribution(id string) (goals.Goal, error) {
 func (a *App) GetLoans() ([]loans.Loan, error) {
 	if !financeEnabled() {
 		var zero []loans.Loan
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.loans.List(context.Background())
 }
@@ -1833,7 +1835,7 @@ func (a *App) GetLoans() ([]loans.Loan, error) {
 func (a *App) GetLoan(id string) (loans.Detail, error) {
 	if !financeEnabled() {
 		var zero loans.Detail
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.loans.Get(context.Background(), id)
 }
@@ -1841,7 +1843,7 @@ func (a *App) GetLoan(id string) (loans.Detail, error) {
 func (a *App) GetPeople(search string) ([]loans.Person, error) {
 	if !financeEnabled() {
 		var zero []loans.Person
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.loans.ListPeople(context.Background(), search)
 }
@@ -1849,7 +1851,7 @@ func (a *App) GetPeople(search string) ([]loans.Person, error) {
 func (a *App) CreatePerson(name, phone, note string) (loans.Person, error) {
 	if !financeEnabled() {
 		var zero loans.Person
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.loans.CreatePerson(context.Background(), name, phone, note)
 }
@@ -1857,7 +1859,7 @@ func (a *App) CreatePerson(name, phone, note string) (loans.Person, error) {
 func (a *App) CreateLoan(in loans.Input) (loans.Loan, error) {
 	if !financeEnabled() {
 		var zero loans.Loan
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.loans.Create(context.Background(), in)
 }
@@ -1865,7 +1867,7 @@ func (a *App) CreateLoan(in loans.Input) (loans.Loan, error) {
 func (a *App) UpdateLoan(id string, in loans.Input) (loans.Loan, error) {
 	if !financeEnabled() {
 		var zero loans.Loan
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.loans.Update(context.Background(), id, in)
 }
@@ -1873,21 +1875,21 @@ func (a *App) UpdateLoan(id string, in loans.Input) (loans.Loan, error) {
 func (a *App) AddLoanPayment(in loans.PaymentInput) (loans.Loan, error) {
 	if !financeEnabled() {
 		var zero loans.Loan
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.loans.AddPayment(context.Background(), in)
 }
 
 func (a *App) WriteOffLoan(id, reason string) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.loans.WriteOff(context.Background(), id, reason)
 }
 
 func (a *App) DeleteLoan(id string) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.loans.Delete(context.Background(), id)
 }
@@ -1897,7 +1899,7 @@ func (a *App) DeleteLoan(id string) error {
 func (a *App) GetTasks() ([]tasks.Task, error) {
 	if !financeEnabled() {
 		var zero []tasks.Task
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.tasks.List(context.Background())
 }
@@ -1905,21 +1907,21 @@ func (a *App) GetTasks() ([]tasks.Task, error) {
 func (a *App) CreateTask(title string) (tasks.Task, error) {
 	if !financeEnabled() {
 		var zero tasks.Task
-		return zero, errFinanceUnavailable()
+		return zero, financeUnavailable()
 	}
 	return a.tasks.Create(context.Background(), title)
 }
 
 func (a *App) SetTaskDone(id string, done bool) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.tasks.SetDone(context.Background(), id, done)
 }
 
 func (a *App) DeleteTask(id string) error {
 	if !financeEnabled() {
-		return errFinanceUnavailable()
+		return financeUnavailable()
 	}
 	return a.tasks.Delete(context.Background(), id)
 }

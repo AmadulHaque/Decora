@@ -497,8 +497,11 @@ func TestPublicEditionExcludesFinance(t *testing.T) {
 	if settings["enabled_services"] != `["servers","databases","notes"]` {
 		t.Errorf("public enabled services = %q", settings["enabled_services"])
 	}
-	if _, err := app.GetAccounts(false); err == nil || !strings.Contains(err.Error(), "public Decora") {
-		t.Errorf("expected finance API to be unavailable, got %v", err)
+	if accounts, err := app.GetAccounts(false); err != nil || len(accounts) != 0 {
+		t.Errorf("expected Finance API to be silent/no-op in public build, got accounts=%v err=%v", accounts, err)
+	}
+	if data, err := app.GetDashboard(); err != nil || data.TotalBalance != 0 {
+		t.Errorf("expected empty dashboard without error in public build, got %+v err=%v", data, err)
 	}
 	if _, err := app.GetServers(); err != nil {
 		t.Errorf("servers API should work in public build: %v", err)

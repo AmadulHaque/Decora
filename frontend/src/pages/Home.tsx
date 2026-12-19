@@ -14,6 +14,7 @@ import { Icon, Money } from "../components/ui";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { useCachedQuery } from "../lib/cache";
 import { SERVICE_META, type ServiceId } from "../lib/services";
+import { HAS_FINANCE } from "../lib/edition";
 import { toast } from "../lib/toast";
 import ServerForm from "../components/ServerForm";
 import DatabaseForm from "../components/DatabaseForm";
@@ -56,14 +57,17 @@ export default function Home(props: {
   onOpenSettings: () => void;
 }) {
   const { t, bengaliNumerals } = props.i18n;
+  const enabledSet = useMemo(() => new Set(props.enabledServices), [props.enabledServices]);
+  const financeAvailable = HAS_FINANCE && enabledSet.has("finance");
   const dashboard = useCachedQuery<DashboardData>(
     "home:dashboard",
     () => api.getDashboard(),
     props.refreshKey,
+    financeAvailable,
   );
   const data = dashboard.data ?? null;
   const [actionError, setActionError] = useState("");
-  const error = actionError || dashboard.error;
+  const error = actionError || (financeAvailable ? dashboard.error : "");
   const [serverFilter, setServerFilter] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
@@ -89,7 +93,6 @@ export default function Home(props: {
   const [dropRow, setDropRow] = useState<string | null>(null);
   const [dropGroup, setDropGroup] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement | null>(null);
-  const enabledSet = useMemo(() => new Set(props.enabledServices), [props.enabledServices]);
   const disabledServices = SERVICE_META.filter(
     (service) => !enabledSet.has(service.id),
   );
@@ -624,7 +627,8 @@ export default function Home(props: {
             </div>
           </section>
 
-          {/* Finance */}
+          {/* Finance (personal build only; omitted entirely in public build) */}
+          {HAS_FINANCE && (
           <section
             id="home-finance"
             className={`home-section ${enabledSet.has("finance") ? "" : "service-off"} ${
@@ -698,6 +702,7 @@ export default function Home(props: {
               ))}
             </div>
           </section>
+          )}
 
           {/* Notes */}
           <section
