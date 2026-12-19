@@ -114,6 +114,7 @@ type SavedDatabasesAPI interface {
 
 type DatabaseStudioAPI interface {
 	Query(ctx context.Context, id, database, schema, statement string) (dbstudio.QueryResult, error)
+	QueryReadOnly(ctx context.Context, id, database, schema, statement string) (dbstudio.QueryResult, error)
 	Info(ctx context.Context, id string) (dbstudio.Info, error)
 	Tables(ctx context.Context, id, database, schema string) ([]dbstudio.TableInfo, error)
 }
@@ -548,11 +549,18 @@ func (s *Service) buildTools() map[string]*Tool {
 				if command == "" {
 					return Preview{}, errors.New("command is required")
 				}
+				if err := validateTerminalCredentialCommand(command); err != nil {
+					return Preview{}, err
+				}
 				risk, destructive := commandRisk(command)
 				return simplePreview("Run command", "```sh\n"+command+"\n```", risk, destructive), nil
 			},
 			func(ctx context.Context, serverID string, args map[string]any) (any, error) {
-				return s.deps.Terminal.Exec(ctx, serverID, argString(args, "command"))
+				command := argString(args, "command")
+				if err := validateTerminalCredentialCommand(command); err != nil {
+					return nil, err
+				}
+				return s.deps.Terminal.Exec(ctx, serverID, command)
 			},
 		))
 	}
@@ -622,11 +630,26 @@ func (s *Service) buildTools() map[string]*Tool {
 	}
 
 	if s.deps.Files != nil {
-		addRead("files_list", "files", "List folder contents on the server.", objectSchema(map[string]any{"dir": strProp("Absolute folder path")}, "dir"), func(ctx context.Context, serverID string, args map[string]any) (any, error) {
-			return s.deps.Files.Files(ctx, serverID, argString(args, "dir"))
+		addRead("files_list", "files", "List folder contents on the server (credential files are hidden).", objectSchema(map[string]any{"dir": strProp("Absolute folder path")}, "dir"), func(ctx context.Context, serverID string, args map[string]any) (any, error) {
+			entries, err := s.deps.Files.Files(ctx, serverID, argString(args, "dir"))
+			if err != nil {
+				return nil, err
+			}
+			out := make([]remote.FileEntry, 0, len(entries))
+			for _, entry := range entries {
+				if isSensitiveCredentialPath(entry.Path) || isSensitiveCredentialPath(entry.Name) {
+					continue
+				}
+				out = append(out, entry)
+			}
+			return out, nil
 		})
-		addRead("files_read", "files", "Read a text file from the server (secrets are redacted).", objectSchema(map[string]any{"path": strProp("Absolute file path")}, "path"), func(ctx context.Context, serverID string, args map[string]any) (any, error) {
-			return s.deps.Files.ReadFile(ctx, serverID, argString(args, "path"))
+		addRead("files_read", "files", "Read a text file from the server (secrets are redacted; .env and database credential files are blocked).", objectSchema(map[string]any{"path": strProp("Absolute file path")}, "path"), func(ctx context.Context, serverID string, args map[string]any) (any, error) {
+			filePath := argString(args, "path")
+			if isSensitiveCredentialPath(filePath) {
+				return nil, errors.New("reading .env, database credential files and private keys is blocked for Decora Chat. Ask the owner to review the file in Files or use the opt-in Database module")
+			}
+			return s.deps.Files.ReadFile(ctx, serverID, filePath)
 		})
 		add(mutating(&Tool{
 			Name: "files_write", Module: "files",
@@ -733,10 +756,16 @@ func (s *Service) buildTools() map[string]*Tool {
 			Params:      objectSchema(map[string]any{"old_path": strProp("Current absolute path"), "new_path": strProp("New absolute path")}, "old_path", "new_path"),
 		}, AccessWrite, RiskMedium, false,
 			func(ctx context.Context, serverID string, args map[string]any) (Preview, error) {
+				if isSensitiveCredentialPath(argString(args, "old_path")) {
+					return Preview{}, errors.New("renaming .env, database credential files or private keys is blocked for Decora Chat")
+				}
 				before, _ := json.Marshal(map[string]any{"old": argString(args, "old_path"), "new": argString(args, "new_path")})
 				return Preview{Title: "Rename file", Summary: "Move " + argString(args, "old_path") + " to " + argString(args, "new_path") + ".", Risk: RiskMedium, Before: string(before)}, nil
 			},
 			func(ctx context.Context, serverID string, args map[string]any) (any, error) {
+				if isSensitiveCredentialPath(argString(args, "old_path")) {
+					return nil, errors.New("renaming .env, database credential files or private keys is blocked for Decora Chat")
+				}
 				if err := s.deps.Files.RenameFile(ctx, serverID, argString(args, "old_path"), argString(args, "new_path")); err != nil {
 					return nil, err
 				}
@@ -1110,46 +1139,73 @@ func (s *Service) buildTools() map[string]*Tool {
 			}
 			return map[string]any{"databases": out, "note": "Only databases explicitly opted in by the owner are accessible."}, nil
 		})
-		addRead("database_tables", "databases", "List tables for an opt-in saved database.", objectSchema(map[string]any{"database": strProp("Saved database id"), "database_name": strProp("Database name override"), "schema": strProp("Schema")}, "database"), func(ctx context.Context, serverID string, args map[string]any) (any, error) {
+		addRead("database_tables", "databases", "List tables for an opted-in saved database. The database override field is not accepted.", objectSchema(map[string]any{"database": strProp("Saved database id"), "schema": strProp("Schema")}, "database"), func(ctx context.Context, serverID string, args map[string]any) (any, error) {
+			if err := validateNoDatabaseOverride(args); err != nil {
+				return nil, err
+			}
 			db, err := s.allowedDatabase(ctx, serverID, argString(args, "database"))
 			if err != nil {
 				return nil, err
 			}
-			dbName := firstNonEmpty(argString(args, "database_name"), db.DatabaseName)
-			return s.deps.Studio.Tables(ctx, db.ID, dbName, argString(args, "schema"))
+			settings, err := s.Settings(ctx, serverID)
+			if err != nil {
+				return nil, err
+			}
+			tables, err := s.deps.Studio.Tables(ctx, db.ID, db.DatabaseName, argString(args, "schema"))
+			if err != nil {
+				return nil, err
+			}
+			out := make([]dbstudio.TableInfo, 0, len(tables))
+			for _, table := range tables {
+				if tableReferencedByBlocklist(settings.SensitiveBlocklist, table.Schema, table.Name) {
+					continue
+				}
+				out = append(out, table)
+			}
+			return out, nil
 		})
-		addRead("database_query", "databases", "Run a read-only SQL query (SELECT/SHOW/EXPLAIN/WITH) on an opt-in saved database.", objectSchema(map[string]any{
-			"database": strProp("Saved database id"), "database_name": strProp("Optional database name override"),
-			"schema": strProp("Optional schema"), "statement": strProp("Read-only SQL"),
+		addRead("database_query", "databases", "Run a validated read-only SQL query on an opted-in saved database. Only the saved database is accessible.", objectSchema(map[string]any{
+			"database": strProp("Saved database id"), "schema": strProp("Optional schema"), "statement": strProp("Read-only SQL"),
 		}, "database", "statement"), func(ctx context.Context, serverID string, args map[string]any) (any, error) {
+			if err := validateNoDatabaseOverride(args); err != nil {
+				return nil, err
+			}
 			statement := argString(args, "statement")
-			if !isReadOnlySQL(statement) {
-				return nil, errors.New("database_query only accepts read-only SQL; use database_execute for writes with approval")
+			if err := validateReadOnlySQL(statement); err != nil {
+				return nil, fmt.Errorf("database_query only accepts validated read-only SQL: %w", err)
 			}
 			db, err := s.allowedDatabase(ctx, serverID, argString(args, "database"))
 			if err != nil {
 				return nil, err
 			}
-			return s.deps.Studio.Query(ctx, db.ID, firstNonEmpty(argString(args, "database_name"), db.DatabaseName), argString(args, "schema"), statement)
+			settings, err := s.Settings(ctx, serverID)
+			if err != nil {
+				return nil, err
+			}
+			if err := validateSensitiveSQL(statement, settings.SensitiveBlocklist); err != nil {
+				return nil, err
+			}
+			return s.deps.Studio.QueryReadOnly(ctx, db.ID, db.DatabaseName, argString(args, "schema"), statement)
 		})
 		add(mutating(&Tool{
 			Name: "database_execute", Module: "databases",
-			Description: "Execute a non-read SQL statement on an opt-in saved database. Requires write or delete permission and approval.",
+			Description: "Execute a single non-read SQL statement on an opted-in saved database. Requires approval, write/delete permission and typed DELETE confirmation for destructive statements.",
 			Params: objectSchema(map[string]any{
-				"database": strProp("Saved database id"), "database_name": strProp("Optional database name override"),
-				"schema": strProp("Optional schema"), "statement": strProp("SQL statement"),
+				"database": strProp("Saved database id"), "schema": strProp("Optional schema"), "statement": strProp("Single SQL write statement"),
 			}, "database", "statement"),
 			DynamicAccess: func(args map[string]any) (string, bool) {
-				statement := strings.ToUpper(strings.TrimSpace(argString(args, "statement")))
-				for _, prefix := range []string{"DROP", "DELETE", "TRUNCATE", "ALTER", "GRANT", "REVOKE"} {
-					if strings.HasPrefix(statement, prefix) {
-						return AccessDelete, prefix != "ALTER" && prefix != "GRANT" && prefix != "REVOKE" || prefix == "DROP" || prefix == "DELETE" || prefix == "TRUNCATE"
-					}
+				analysis := analyzeWriteSQL(argString(args, "statement"))
+				access := AccessWrite
+				if analysis.DeletePerm {
+					access = AccessDelete
 				}
-				return AccessWrite, false
+				return access, analysis.Destructive
 			},
 		}, AccessWrite, RiskHigh, false,
 			func(ctx context.Context, serverID string, args map[string]any) (Preview, error) {
+				if err := validateNoDatabaseOverride(args); err != nil {
+					return Preview{}, err
+				}
 				db, err := s.allowedDatabase(ctx, serverID, argString(args, "database"))
 				if err != nil {
 					return Preview{}, err
@@ -1158,18 +1214,82 @@ func (s *Service) buildTools() map[string]*Tool {
 				if statement == "" {
 					return Preview{}, errors.New("statement is required")
 				}
-				if isReadOnlySQL(statement) {
+				if err := validateSingleStatement(statement); err != nil {
+					return Preview{}, err
+				}
+				if validateReadOnlySQL(statement) == nil {
 					return Preview{}, errors.New("read-only statements should use database_query")
 				}
-				_, destructive := sqlWriteRisk(statement)
-				return simplePreview("Execute SQL on "+db.Name, "```sql\n"+statement+"\n```", map[bool]string{true: RiskCritical, false: RiskHigh}[destructive], destructive), nil
+				settings, err := s.Settings(ctx, serverID)
+				if err != nil {
+					return Preview{}, err
+				}
+				if err := validateSensitiveSQL(statement, settings.SensitiveBlocklist); err != nil {
+					return Preview{}, err
+				}
+				analysis := analyzeWriteSQL(statement)
+				estimate, estimated := s.estimateAffectedRows(ctx, db, argString(args, "schema"), statement)
+				backupJob := s.findDatabaseBackupJob(ctx, serverID, db)
+				summary := "Execute SQL on **" + db.Name + "** (database `" + db.DatabaseName + "`):\n\n```sql\n" + statement + "\n```"
+				if estimated {
+					summary += fmt.Sprintf("\n\nEstimated affected rows: **~%d**.", estimate)
+				}
+				if backupJob != nil {
+					summary += "\n\nPre-write backup job **" + backupJob.Name + "** will be triggered before execution."
+				} else {
+					summary += "\n\n**No rollback snapshot/backup is available for database writes.** Review carefully before approving."
+				}
+				if analysis.Destructive && (analysis.Kind == "UPDATE" || analysis.Kind == "DELETE") {
+					summary += "\n\nThis " + analysis.Kind + " has no WHERE clause, so it may affect every row. Typing DELETE is required to approve."
+				}
+				risk := analysis.Risk
+				if risk == "" {
+					risk = RiskHigh
+				}
+				beforeJSON, _ := json.Marshal(map[string]any{
+					"database": db.ID, "databaseName": db.DatabaseName, "statement": statement,
+					"estimatedRows": estimate, "estimated": estimated, "backupJob": backupJob,
+				})
+				return Preview{Title: "Execute SQL on " + db.Name, Summary: summary, Risk: risk, Destructive: analysis.Destructive, Before: string(beforeJSON)}, nil
 			},
 			func(ctx context.Context, serverID string, args map[string]any) (any, error) {
+				if err := validateNoDatabaseOverride(args); err != nil {
+					return nil, err
+				}
 				db, err := s.allowedDatabase(ctx, serverID, argString(args, "database"))
 				if err != nil {
 					return nil, err
 				}
-				return s.deps.Studio.Query(ctx, db.ID, firstNonEmpty(argString(args, "database_name"), db.DatabaseName), argString(args, "schema"), argString(args, "statement"))
+				statement := argString(args, "statement")
+				if err := validateSingleStatement(statement); err != nil {
+					return nil, err
+				}
+				if validateReadOnlySQL(statement) == nil {
+					return nil, errors.New("read-only statements should use database_query")
+				}
+				settings, err := s.Settings(ctx, serverID)
+				if err != nil {
+					return nil, err
+				}
+				if err := validateSensitiveSQL(statement, settings.SensitiveBlocklist); err != nil {
+					return nil, err
+				}
+				backupNote := ""
+				if job := s.findDatabaseBackupJob(ctx, serverID, db); job != nil && s.deps.Backups != nil {
+					run, backupErr := s.deps.Backups.RunNow(ctx, job.ID)
+					if backupErr != nil {
+						return nil, fmt.Errorf("pre-write backup could not start; write aborted: %w", backupErr)
+					}
+					backupNote = " Pre-write backup started (job " + job.Name + ", run " + run.ID + ")."
+				}
+				result, err := s.deps.Studio.Query(ctx, db.ID, db.DatabaseName, argString(args, "schema"), statement)
+				if err != nil {
+					return nil, err
+				}
+				if backupNote != "" {
+					result.Message = strings.TrimSpace(result.Message + backupNote)
+				}
+				return result, nil
 			},
 		))
 	}
@@ -1445,23 +1565,12 @@ func commandRisk(command string) (string, bool) {
 }
 
 func isReadOnlySQL(statement string) bool {
-	s := strings.ToUpper(strings.TrimSpace(statement))
-	for _, prefix := range []string{"SELECT", "SHOW", "DESCRIBE", "DESC", "EXPLAIN", "WITH", "PRAGMA"} {
-		if strings.HasPrefix(s, prefix) {
-			return true
-		}
-	}
-	return false
+	return validateReadOnlySQL(statement) == nil
 }
 
 func sqlWriteRisk(statement string) (string, bool) {
-	s := strings.ToUpper(strings.TrimSpace(statement))
-	for _, prefix := range []string{"DROP", "DELETE", "TRUNCATE"} {
-		if strings.HasPrefix(s, prefix) {
-			return RiskCritical, true
-		}
-	}
-	return RiskHigh, false
+	analysis := analyzeWriteSQL(statement)
+	return analysis.Risk, analysis.Destructive
 }
 
 func firstNonEmpty(values ...string) string {

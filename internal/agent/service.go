@@ -192,18 +192,18 @@ func (s *Service) ListModels(ctx context.Context, providerID string) (ModelsResu
 func (s *Service) defaultSettings(serverID string) ServerSettings {
 	return ServerSettings{
 		ServerID: serverID, Provider: "anthropic", Model: "claude-sonnet-4-5", Effort: "medium",
-		TokenCap: 200000, CostCapUSD: 5, Permissions: Permissions{}, DatabaseAllowlist: []string{},
+		TokenCap: 200000, CostCapUSD: 5, Permissions: Permissions{}, DatabaseAllowlist: []string{}, SensitiveBlocklist: []string{},
 	}
 }
 
 func (s *Service) Settings(ctx context.Context, serverID string) (ServerSettings, error) {
 	out := s.defaultSettings(serverID)
-	var provider, model, effort, permsJSON, allowJSON, updated string
+	var provider, model, effort, permsJSON, allowJSON, blockJSON, updated string
 	var tokenCap int
 	var costCap float64
 	err := s.db.QueryRowContext(ctx, `SELECT provider, model, effort, max_tokens, max_cost_usd,
-		permissions, database_allowlist, updated_at FROM agent_server_settings WHERE server_id = ?`, serverID).
-		Scan(&provider, &model, &effort, &tokenCap, &costCap, &permsJSON, &allowJSON, &updated)
+		permissions, database_allowlist, sensitive_blocklist, updated_at FROM agent_server_settings WHERE server_id = ?`, serverID).
+		Scan(&provider, &model, &effort, &tokenCap, &costCap, &permsJSON, &allowJSON, &blockJSON, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, nil
 	}
@@ -223,6 +223,13 @@ func (s *Service) Settings(ctx context.Context, serverID string) (ServerSettings
 	}
 	if out.DatabaseAllowlist == nil {
 		out.DatabaseAllowlist = []string{}
+	}
+	if blockJSON != "" {
+		_ = json.Unmarshal([]byte(blockJSON), &out.SensitiveBlocklist)
+	}
+	out.SensitiveBlocklist = normalizeSensitiveBlocklist(out.SensitiveBlocklist)
+	if out.SensitiveBlocklist == nil {
+		out.SensitiveBlocklist = []string{}
 	}
 	return out, nil
 }
@@ -274,16 +281,18 @@ func (s *Service) SaveSettings(ctx context.Context, serverID string, in ServerSe
 			allow = append(allow, id)
 		}
 	}
+	blocklist := normalizeSensitiveBlocklist(in.SensitiveBlocklist)
 	permsJSON, _ := json.Marshal(perms)
 	allowJSON, _ := json.Marshal(allow)
+	blockJSON, _ := json.Marshal(blocklist)
 	now := s.now().UTC().Format(time.RFC3339)
 	_, err := s.db.ExecContext(ctx, `INSERT INTO agent_server_settings
-		(server_id, provider, model, effort, max_tokens, max_cost_usd, permissions, database_allowlist, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		(server_id, provider, model, effort, max_tokens, max_cost_usd, permissions, database_allowlist, sensitive_blocklist, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(server_id) DO UPDATE SET provider=excluded.provider, model=excluded.model, effort=excluded.effort,
 		max_tokens=excluded.max_tokens, max_cost_usd=excluded.max_cost_usd, permissions=excluded.permissions,
-		database_allowlist=excluded.database_allowlist, updated_at=excluded.updated_at`,
-		serverID, spec.ID, model, effort, in.TokenCap, in.CostCapUSD, string(permsJSON), string(allowJSON), now)
+		database_allowlist=excluded.database_allowlist, sensitive_blocklist=excluded.sensitive_blocklist, updated_at=excluded.updated_at`,
+		serverID, spec.ID, model, effort, in.TokenCap, in.CostCapUSD, string(permsJSON), string(allowJSON), string(blockJSON), now)
 	if err != nil {
 		return ServerSettings{}, err
 	}
@@ -767,11 +776,11 @@ func (s *Service) insertAudit(ctx context.Context, e AuditEvent) {
 	}
 	_, _ = s.db.ExecContext(ctx, `INSERT INTO agent_audit
 		(id, server_id, conversation_id, action_id, kind, module, tool, summary, reason, decision, risk,
-		 before_data, after_data, result, error, health, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 before_data, after_data, result, error, health, statement, rows_count, duration_ms, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		e.ID, e.ServerID, e.ConversationID, e.ActionID, e.Kind, e.Module, e.Tool, RedactSecrets(e.Summary),
 		RedactSecrets(e.Reason), e.Decision, e.Risk, RedactSecrets(e.BeforeData), RedactSecrets(e.AfterData),
-		RedactSecrets(e.Result), RedactSecrets(e.Error), e.Health, e.CreatedAt)
+		RedactSecrets(e.Result), RedactSecrets(e.Error), e.Health, RedactSecrets(e.Statement), e.Rows, e.DurationMs, e.CreatedAt)
 }
 
 func prepareAttachments(providerID, model string, raw []AttachmentInput) ([]chatAttachment, []string, error) {
@@ -780,9 +789,6 @@ func prepareAttachments(providerID, model string, raw []AttachmentInput) ([]chat
 	}
 	if len(raw) > 4 {
 		return nil, nil, errors.New("attach at most 4 files or images")
-	}
-	if !modelSupportsImages(providerID, model) {
-		return nil, nil, errors.New("this model does not support file or image attachments; choose a vision-capable model")
 	}
 	out := make([]chatAttachment, 0, len(raw))
 	names := make([]string, 0, len(raw))
@@ -798,6 +804,9 @@ func prepareAttachments(providerID, model string, raw []AttachmentInput) ([]chat
 		mimeType := strings.ToLower(strings.TrimSpace(item.Mime))
 		switch kind {
 		case "image":
+			if !modelSupportsImages(providerID, model) {
+				return nil, nil, errors.New("this model does not support images; attach a text file (.txt/.md/.json/.csv/.log) or choose a vision-capable model")
+			}
 			allowed := map[string]bool{"image/png": true, "image/jpeg": true, "image/webp": true, "image/gif": true}
 			data := strings.TrimSpace(item.Data)
 			if idx := strings.Index(data, ";base64,"); idx >= 0 && strings.HasPrefix(data, "data:") {
@@ -1097,12 +1106,43 @@ func (s *Service) handleToolCall(ctx context.Context, serverID, conversationID s
 		*pendingCreated = true
 		return "", preview.Title, true
 	}
+	started := time.Now()
 	result, err := tool.Execute(ctx, serverID, args)
+	elapsedMs := time.Since(started).Milliseconds()
+	if !tool.Mutating {
+		s.insertReadAudit(ctx, serverID, conversationID, tool, args, result, err, elapsedMs)
+	}
 	if err != nil {
 		return wrapUntrusted("tool error", err.Error()), "", false
 	}
-	raw, _ := json.Marshal(result)
-	return wrapUntrusted(tool.Name+" result", string(raw)), "", false
+	raw := providerSafeToolJSON(result, settings.SensitiveBlocklist)
+	return wrapUntrusted(tool.Name+" result", raw), "", false
+}
+
+func (s *Service) insertReadAudit(ctx context.Context, serverID, conversationID string, tool *Tool, args map[string]any, result any, execErr error, elapsedMs int64) {
+	if tool == nil || tool.Mutating {
+		return
+	}
+	statement := ""
+	summary := "Read " + tool.Name
+	if tool.Name == "database_query" {
+		statement = summarizeSQLStatement(argString(args, "statement"), 180)
+		summary = "SQL query: " + statement
+	}
+	rows := readResultRows(result)
+	decision := "completed"
+	errText := ""
+	statusSummary := fmt.Sprintf("%d row(s) · %dms", rows, elapsedMs)
+	if execErr != nil {
+		decision = "failed"
+		errText = RedactSecrets(execErr.Error())
+		statusSummary = fmt.Sprintf("failed · %dms", elapsedMs)
+	}
+	s.insertAudit(ctx, AuditEvent{
+		ServerID: serverID, ConversationID: conversationID, Kind: "read", Module: tool.Module, Tool: tool.Name,
+		Summary: summary, Reason: argString(args, "reason"), Decision: decision,
+		Result: statusSummary, Statement: statement, Rows: rows, DurationMs: elapsedMs, Error: errText,
+	})
 }
 
 func toolRisk(tool *Tool, args map[string]any) string {
@@ -1320,7 +1360,7 @@ func (s *Service) AuditPage(ctx context.Context, serverID string, limit, offset 
 	}
 	page := AuditPage{Events: []AuditEvent{}, Total: total, Limit: limit, Offset: offset}
 	rows, err := s.db.QueryContext(ctx, `SELECT id, server_id, conversation_id, action_id, kind, module, tool, summary,
-		reason, decision, risk, before_data, after_data, result, error, health, created_at
+		reason, decision, risk, before_data, after_data, result, error, health, statement, rows_count, duration_ms, created_at
 		FROM agent_audit WHERE server_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?`, serverID, limit, offset)
 	if err != nil {
 		return AuditPage{}, err
@@ -1329,7 +1369,8 @@ func (s *Service) AuditPage(ctx context.Context, serverID string, limit, offset 
 	for rows.Next() {
 		var e AuditEvent
 		if err := rows.Scan(&e.ID, &e.ServerID, &e.ConversationID, &e.ActionID, &e.Kind, &e.Module, &e.Tool, &e.Summary,
-			&e.Reason, &e.Decision, &e.Risk, &e.BeforeData, &e.AfterData, &e.Result, &e.Error, &e.Health, &e.CreatedAt); err != nil {
+			&e.Reason, &e.Decision, &e.Risk, &e.BeforeData, &e.AfterData, &e.Result, &e.Error, &e.Health,
+			&e.Statement, &e.Rows, &e.DurationMs, &e.CreatedAt); err != nil {
 			return AuditPage{}, err
 		}
 		e.Summary = RedactSecrets(e.Summary)

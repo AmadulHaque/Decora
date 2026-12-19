@@ -2,6 +2,7 @@ package dbstudio_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,5 +146,42 @@ func TestReturnsRowsHeuristic(t *testing.T) {
 	}
 	if _, err := svc.Query(context.Background(), id, "", "main", "SELECT * FROM notes"); err != nil {
 		t.Fatalf("select: %v", err)
+	}
+}
+
+func TestSQLiteReadOnlyQueryGuardAndRowCap(t *testing.T) {
+	svc, id, cleanup := setupSQLite(t)
+	defer cleanup()
+	ctx := context.Background()
+	if err := svc.CreateTable(ctx, id, "", "main", "items", []dbstudio.ColumnInput{
+		{Name: "id", Type: "INTEGER"},
+		{Name: "name", Type: "TEXT"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 250; i++ {
+		if _, err := svc.Query(ctx, id, "", "main", fmt.Sprintf("INSERT INTO items (id, name) VALUES (%d, 'item')", i)); err != nil {
+			t.Fatalf("insert %d: %v", i, err)
+		}
+	}
+	result, err := svc.QueryReadOnly(ctx, id, "", "main", "SELECT id FROM items")
+	if err != nil {
+		t.Fatalf("read-only select: %v", err)
+	}
+	if len(result.Rows) != 200 {
+		t.Errorf("read-only rows = %d, want hard cap %d", len(result.Rows), 200)
+	}
+	if !strings.Contains(result.Message, "limit 200") {
+		t.Errorf("read-only message = %q, want limit marker", result.Message)
+	}
+	count, err := svc.QueryReadOnly(ctx, id, "", "main", "SELECT COUNT(*) FROM items")
+	if err != nil || len(count.Rows) != 1 || count.Rows[0][0] != "250" {
+		t.Errorf("read-only count = %+v err=%v", count, err)
+	}
+	if _, err := svc.QueryReadOnly(ctx, id, "", "main", "DELETE FROM items"); err == nil {
+		t.Error("read-only query executed a DELETE")
+	}
+	if _, err := svc.QueryReadOnly(ctx, id, "", "main", "CREATE TABLE hacked (id INTEGER)"); err == nil {
+		t.Error("read-only query executed a CREATE TABLE")
 	}
 }

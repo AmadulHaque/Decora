@@ -9,6 +9,12 @@ import (
 )
 
 const maxRows = 1000
+const readOnlyMaxRows = 200
+const readOnlyTimeout = 8 * time.Second
+
+type queryExecutor interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
 
 // Query runs a user-supplied SQL statement against the saved connection.
 func (s *Service) Query(ctx context.Context, id, database, schema, statement string) (QueryResult, error) {
@@ -26,6 +32,77 @@ func (s *Service) Query(ctx context.Context, id, database, schema, statement str
 		}
 	}
 	return runStatement(ctx, h.db, statement, maxRows)
+}
+
+// QueryReadOnly executes a read-only SQL statement inside a read-only
+// transaction/session where supported, with a statement timeout and a hard
+// row cap so an expensive query cannot stall production.
+func (s *Service) QueryReadOnly(ctx context.Context, id, database, schema, statement string) (QueryResult, error) {
+	if strings.TrimSpace(statement) == "" {
+		return QueryResult{}, fmt.Errorf("query is empty")
+	}
+	qctx, cancel := context.WithTimeout(ctx, readOnlyTimeout)
+	defer cancel()
+	h, err := s.open(qctx, id, database)
+	if err != nil {
+		return QueryResult{}, err
+	}
+	defer h.cleanup()
+	start := time.Now()
+	switch h.engine {
+	case "postgresql":
+		tx, err := h.db.BeginTx(qctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return QueryResult{}, fmt.Errorf("start read-only transaction: %w", err)
+		}
+		defer tx.Rollback()
+		if schema != "" {
+			if _, err := tx.ExecContext(qctx, "SET LOCAL search_path TO "+quoteIdent(h.engine, schema)); err != nil {
+				return QueryResult{}, fmt.Errorf("set schema: %w", err)
+			}
+		}
+		_, _ = tx.ExecContext(qctx, "SET LOCAL statement_timeout = 8000")
+		result, err := runQueryOn(qctx, tx, statement, readOnlyMaxRows)
+		result.DurationMs = time.Since(start).Milliseconds()
+		if err != nil {
+			if qctx.Err() == context.DeadlineExceeded {
+				return result, fmt.Errorf("query timed out after %s (read-only limit)", readOnlyTimeout)
+			}
+			return result, err
+		}
+		return result, nil
+	case "mysql":
+		tx, err := h.db.BeginTx(qctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return QueryResult{}, fmt.Errorf("start read-only transaction: %w", err)
+		}
+		defer tx.Rollback()
+		_, _ = tx.ExecContext(qctx, "SET SESSION MAX_EXECUTION_TIME=8000")
+		result, err := runQueryOn(qctx, tx, statement, readOnlyMaxRows)
+		result.DurationMs = time.Since(start).Milliseconds()
+		if err != nil {
+			if qctx.Err() == context.DeadlineExceeded {
+				return result, fmt.Errorf("query timed out after %s (read-only limit)", readOnlyTimeout)
+			}
+			return result, err
+		}
+		return result, nil
+	case "sqlite":
+		if _, err := h.db.ExecContext(qctx, "PRAGMA query_only = ON"); err != nil {
+			return QueryResult{}, fmt.Errorf("enable sqlite read-only mode: %w", err)
+		}
+		result, err := runQueryOn(qctx, h.db, statement, readOnlyMaxRows)
+		result.DurationMs = time.Since(start).Milliseconds()
+		if err != nil {
+			if qctx.Err() == context.DeadlineExceeded {
+				return result, fmt.Errorf("query timed out after %s (read-only limit)", readOnlyTimeout)
+			}
+			return result, err
+		}
+		return result, nil
+	default:
+		return QueryResult{}, fmt.Errorf("read-only queries are not supported for engine %s", h.engine)
+	}
 }
 
 // TableData returns a preview of a table.
@@ -72,6 +149,10 @@ func runStatement(ctx context.Context, db *sql.DB, statement string, limit int) 
 }
 
 func runQuery(ctx context.Context, db *sql.DB, statement string, limit int) (QueryResult, error) {
+	return runQueryOn(ctx, db, statement, limit)
+}
+
+func runQueryOn(ctx context.Context, db queryExecutor, statement string, limit int) (QueryResult, error) {
 	rows, err := db.QueryContext(ctx, statement)
 	if err != nil {
 		return QueryResult{Columns: []string{}, Rows: [][]any{}}, err

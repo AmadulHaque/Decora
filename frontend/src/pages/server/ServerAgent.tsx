@@ -251,6 +251,8 @@ export default function ServerAgent(props: { serverId: string }) {
   const [tokenCap, setTokenCap] = useState("200000");
   const [costCap, setCostCap] = useState("5");
   const [savingSettings, setSavingSettings] = useState(false);
+  const [sensitiveDraft, setSensitiveDraft] = useState("");
+  const [allWarning, setAllWarning] = useState(false);
 
   const [auditEvents, setAuditEvents] = useState<AgentAuditEvent[]>([]);
   const [auditPage, setAuditPage] = useState(1);
@@ -279,6 +281,7 @@ export default function ServerAgent(props: { serverId: string }) {
         setAllowDraft([...next.settings.databaseAllowlist]);
         setTokenCap(String(next.settings.tokenCap));
         setCostCap(String(next.settings.costCapUsd));
+        setSensitiveDraft((next.settings.sensitiveBlocklist ?? []).join("\n"));
       }
       if (!options?.preserveHistory) {
         setConversationList(next.conversations ?? []);
@@ -544,6 +547,7 @@ export default function ServerAgent(props: { serverId: string }) {
         costCapUsd: state.settings.costCapUsd,
         permissions: state.settings.permissions,
         databaseAllowlist: state.settings.databaseAllowlist,
+        sensitiveBlocklist: state.settings.sensitiveBlocklist ?? [],
       };
       try {
         await api.agentSaveSettings(props.serverId, input);
@@ -636,6 +640,10 @@ export default function ServerAgent(props: { serverId: string }) {
         costCapUsd: Math.max(0, Number(costCap) || 0),
         permissions,
         databaseAllowlist: allowDraft,
+        sensitiveBlocklist: sensitiveDraft
+          .split(/[\n,;]+/)
+          .map((entry) => entry.trim())
+          .filter(Boolean),
       });
       await reloadState({ preserveActive: true, preserveHistory: true });
       setState((prev) => (prev ? { ...prev, settings: next } : prev));
@@ -706,6 +714,7 @@ export default function ServerAgent(props: { serverId: string }) {
 
   function applyPreset(preset: Preset) {
     if (!state) return;
+    setAllWarning(preset === "all");
     const next: AgentPermissions = {};
     for (const module of state.modules) {
       next[module.id] = {
@@ -750,10 +759,6 @@ export default function ServerAgent(props: { serverId: string }) {
 
   async function attachFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
-    if (!modelSupportsImages) {
-      toast("Choose a model that supports images/files to attach", { tone: "error" });
-      return;
-    }
     const next = [...attachments];
     for (const file of Array.from(files)) {
       if (next.length >= 4) {
@@ -761,6 +766,13 @@ export default function ServerAgent(props: { serverId: string }) {
         break;
       }
       if (file.type.startsWith("image/")) {
+        if (!modelSupportsImages) {
+          toast(
+            "This model does not support images. Attach a text file (.txt, .md, .json, .csv, .log) or choose a vision-capable model.",
+            { tone: "error" },
+          );
+          continue;
+        }
         if (!IMAGE_MIMES.includes(file.type)) {
           toast("Only PNG, JPEG, WebP or GIF images can be attached", { tone: "error" });
           continue;
@@ -1111,6 +1123,23 @@ export default function ServerAgent(props: { serverId: string }) {
                         </div>
                       </section>
 
+                      {allWarning && (
+                        <div className="agent-preset-warning" role="alert">
+                          <span className="agent-preset-warning-icon">
+                            <Icon name="warning" size={15} />
+                          </span>
+                          <div>
+                            <strong>All permissions enabled together</strong>
+                            <span>
+                              All grants <strong>Terminal + Files + Databases</strong> permissions at
+                              the same time. Decora Chat can run shell commands, read/edit files and
+                              query opted-in databases (with approvals). Enable this only for a server
+                              and chat you fully trust.
+                            </span>
+                          </div>
+                        </div>
+                      )}
+
                       <div className="agent-perm-grid">
                         {state.modules.map((module) => {
                           const perm = { ...emptyPermission(), ...(permDraft[module.id] ?? {}) };
@@ -1169,6 +1198,33 @@ export default function ServerAgent(props: { serverId: string }) {
                               </label>
                             ))
                           )}
+                        </div>
+                      </section>
+
+                      <section className="svc-card agent-blocklist-card">
+                        <div className="svc-card-head">
+                          <Icon name="lock" size={14} />
+                          <span className="svc-card-title">Sensitive tables &amp; columns blocklist</span>
+                          <div className="ws-grow" />
+                          <span className="text-faint text-small">Never read by Decora Chat</span>
+                        </div>
+                        <div className="agent-blocklist-body">
+                          <label className="field">
+                            <span>Blocked tables / columns</span>
+                            <textarea
+                              rows={3}
+                              value={sensitiveDraft}
+                              placeholder={"users.password\nsessions.token\naudit_logs"}
+                              aria-label="Sensitive table and column blocklist"
+                              onChange={(event) => setSensitiveDraft(event.target.value)}
+                            />
+                          </label>
+                          <p className="agent-blocklist-help">
+                            One per line: <code>table</code>, <code>table.column</code> or{" "}
+                            <code>schema.table.column</code>. Queries touching these are refused,
+                            database_tables hides blocked tables, and common password/token/secret/
+                            hash/phone/email columns are always masked in provider results.
+                          </p>
                         </div>
                       </section>
                     </div>
@@ -1523,7 +1579,11 @@ export default function ServerAgent(props: { serverId: string }) {
                                 {event.module ? moduleLabel(event.module) : ""}
                                 {event.tool ? ` · ${event.tool}` : ""}
                                 {event.reason ? ` · Why: ${event.reason}` : ""}
+                                {(event.rows || event.durationMs) ? ` · ${event.rows ?? 0} row(s) · ${event.durationMs ?? 0}ms` : ""}
                               </div>
+                              {event.statement && (
+                                <div className="agent-audit-statement mono">{event.statement}</div>
+                              )}
                               {(event.result || event.error || event.health) && (
                                 <div className="agent-audit-result">
                                   {event.result && <span>Result: {event.result}</span>}
@@ -1771,27 +1831,27 @@ export default function ServerAgent(props: { serverId: string }) {
                     }}
                   />
                   <div className="agent-composer-bar">
-                    {modelSupportsImages && (
-                      <>
-                        <input
-                          ref={fileInputRef}
-                          type="file"
-                          hidden
-                          multiple
-                          accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.json,.csv,.log,.yml,.yaml,.xml,text/plain,application/json"
-                          onChange={(event) => void attachFiles(event.target.files)}
-                        />
-                        <button
-                          type="button"
-                          className="agent-attach-btn"
-                          title="Attach image or text file"
-                          aria-label="Attach file or image"
-                          onClick={() => fileInputRef.current?.click()}
-                        >
-                          <Icon name="plus" size={17} />
-                        </button>
-                      </>
-                    )}
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      hidden
+                      multiple
+                      accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.json,.csv,.log,.yml,.yaml,.xml,text/plain,application/json"
+                      onChange={(event) => void attachFiles(event.target.files)}
+                    />
+                    <button
+                      type="button"
+                      className="agent-attach-btn"
+                      title={
+                        modelSupportsImages
+                          ? "Attach file or image"
+                          : "Attach text file (images need a vision-capable model)"
+                      }
+                      aria-label="Attach file or image"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <Icon name="plus" size={17} />
+                    </button>
                     <div className="ws-grow" />
 
                     <div className="agent-model-anchor" ref={modelAnchorRef}>
@@ -2030,7 +2090,18 @@ function ActionCard(props: {
           <strong>Why needed:</strong> {action.reason}
         </p>
       )}
-      {action.preview && <p className="agent-action-preview">{action.preview}</p>}
+      {action.preview && (
+        <div
+          className="agent-markdown agent-action-preview-md"
+          dangerouslySetInnerHTML={{ __html: renderMarkdown(action.preview, { agent: true }) }}
+        />
+      )}
+      {pending && !action.rollbackSupported && (
+        <div className="agent-no-rollback-warning" role="note">
+          <Icon name="warning" size={13} />
+          <span>No rollback snapshot is available for this action — review carefully before approving.</span>
+        </div>
+      )}
       {!pending && (
         <div className="agent-action-result">
           <div

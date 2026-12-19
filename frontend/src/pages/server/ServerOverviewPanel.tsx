@@ -177,7 +177,7 @@ export default function ServerOverviewPanel(props: {
   const healthDetail =
     issues.length > 0 ? issues.join(" · ") : "All resources within normal range";
 
-  const resolveGroup = (group: { label: string; names: readonly string[]; icon: string }) => {
+  const resolveGroup = (group: { label: string; names: readonly string[]; icon: string; section?: string }) => {
     const found = overview.services.filter((service) => group.names.includes(service.name));
     const active = found.filter((service) => service.active);
     return {
@@ -200,9 +200,32 @@ export default function ServerOverviewPanel(props: {
     { label: "Firewall", names: ["ufw", "firewalld", "nftables"], icon: "shield" },
   ].map(resolveGroup);
   const daemonGroups = [
-    { label: "SSH", names: ["ssh", "sshd"], icon: "key" },
-    { label: "Cron", names: ["cron"], icon: "clock" },
+    { label: "SSH", names: ["ssh", "sshd"], icon: "key", section: "sshkeys" },
+    { label: "Cron", names: ["cron"], icon: "clock", section: "cron" },
   ].map(resolveGroup);
+  const primarySection: Record<string, string> = {
+    "Web server": "web",
+    Database: "databases",
+    Docker: "docker",
+    Firewall: "firewall",
+  };
+  const overviewModules = [
+    { id: "quick", label: "Quick actions", icon: "bolt" },
+    { id: "terminal", label: "Terminal", icon: "terminal" },
+    { id: "sshkeys", label: "SSH keys", icon: "key" },
+    { id: "files", label: "Files", icon: "folder" },
+    { id: "docker", label: "Docker", icon: "docker" },
+    { id: "web", label: "Web server", icon: "globe" },
+    { id: "deploy", label: "Deploy", icon: "upload" },
+    { id: "backups", label: "Backups", icon: "shield" },
+    { id: "databases", label: "Databases", icon: "database" },
+    { id: "runtimes", label: "Runtimes", icon: "code" },
+    { id: "pm2", label: "PM2", icon: "bolt" },
+    { id: "cron", label: "Cron jobs", icon: "clock" },
+    { id: "processes", label: "Processes", icon: "activity" },
+    { id: "users", label: "Users", icon: "users" },
+    { id: "firewall", label: "Firewall", icon: "shield" },
+  ];
   const installedPrimary = primaryGroups.filter((group) => group.found.length > 0);
   const runningPrimary = primaryGroups.filter((group) => group.active).length;
 
@@ -218,7 +241,7 @@ export default function ServerOverviewPanel(props: {
         return matched ? matched[1] : item.local;
       }),
     ),
-  );
+  ).sort((a, b) => Number(a) - Number(b));
   const nginxProcesses = (procQuery.data?.processes ?? []).filter(
     (proc) => /nginx/i.test(proc.name) || /nginx/i.test(proc.command),
   );
@@ -450,6 +473,7 @@ export default function ServerOverviewPanel(props: {
             <div className="service-grid srv-service-grid">
               {primaryGroups.map((group) => {
                 const isWeb = group.label === "Web server";
+                const targetSection = primarySection[group.label] || "overview";
                 const hasNginx = isWeb && (Boolean(nginxWeb) || group.found.some((svc) => svc.name === "nginx"));
                 const cardBody = (
                   <>
@@ -488,41 +512,36 @@ export default function ServerOverviewPanel(props: {
                         </div>
                       </div>
                     )}
-                    {isWeb && (
-                      <span className="srv-card-arrow" aria-hidden="true">
-                        <Icon name="chevronRight" size={12} />
-                      </span>
-                    )}
+                    <span className="srv-card-arrow" aria-hidden="true">
+                      <Icon name="chevronRight" size={12} />
+                    </span>
                   </>
                 );
-                if (isWeb) {
-                  return (
-                    <button
-                      type="button"
-                      className={`service-card srv-service-card srv-service-button ${group.active ? "active" : ""}`}
-                      key={group.label}
-                      title="Open Web server"
-                      aria-label="Open Web server"
-                      onClick={() => props.onOpenSection?.("web")}
-                    >
-                      {cardBody}
-                    </button>
-                  );
-                }
                 return (
-                  <div
-                    className={`service-card srv-service-card ${group.active ? "active" : ""}`}
+                  <button
+                    type="button"
+                    className={`service-card srv-service-card srv-service-button ${group.active ? "active" : ""}`}
                     key={group.label}
+                    title={`Open ${group.label}`}
+                    aria-label={`Open ${group.label}`}
+                    onClick={() => props.onOpenSection?.(targetSection)}
                   >
                     {cardBody}
-                  </div>
+                  </button>
                 );
               })}
             </div>
             {daemonGroups.some((group) => group.found.length > 0) && (
               <div className="srv-daemons">
                 {daemonGroups.map((group) => (
-                  <span className="srv-daemon" key={group.label} title={group.detail}>
+                  <button
+                    type="button"
+                    className="srv-daemon srv-daemon-button"
+                    key={group.label}
+                    title={`Open ${group.label === "SSH" ? "SSH keys" : "Cron jobs"} — ${group.detail}`}
+                    aria-label={`Open ${group.label}${group.label === "SSH" ? " keys" : " jobs"}`}
+                    onClick={() => props.onOpenSection?.(group.section || "overview")}
+                  >
                     <Icon name={group.icon} size={12} />
                     {group.label}
                     <span
@@ -533,7 +552,8 @@ export default function ServerOverviewPanel(props: {
                     <span className="srv-daemon-state">
                       {group.active ? "running" : group.found.length > 0 ? "stopped" : "missing"}
                     </span>
-                  </span>
+                    <Icon name="chevronRight" size={10} className="srv-daemon-chevron" />
+                  </button>
                 ))}
               </div>
             )}
@@ -690,6 +710,36 @@ export default function ServerOverviewPanel(props: {
           </section>
         </aside>
       </div>
+
+      <section className="srv-panel srv-modules-panel">
+        <div className="srv-panel-head">
+          <div>
+            <div className="srv-panel-title">
+              <Icon name="grid" size={15} /> Modules
+            </div>
+            <div className="srv-panel-sub">Jump straight to any server module</div>
+          </div>
+          <span className="srv-panel-count">{overviewModules.length}</span>
+        </div>
+        <div className="srv-module-grid">
+          {overviewModules.map((module) => (
+            <button
+              type="button"
+              className="srv-module-card"
+              key={module.id}
+              title={`Open ${module.label}`}
+              aria-label={`Open ${module.label} module`}
+              onClick={() => props.onOpenSection?.(module.id)}
+            >
+              <span className="srv-module-icon">
+                <Icon name={module.icon} size={15} />
+              </span>
+              <span className="srv-module-name">{module.label}</span>
+              <Icon name="chevronRight" size={12} className="srv-module-chevron" />
+            </button>
+          ))}
+        </div>
+      </section>
     </div>
     {healthKind && (
       <HealthDetailDialog

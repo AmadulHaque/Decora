@@ -101,25 +101,27 @@ type ModelsResult struct {
 }
 
 type ServerSettings struct {
-	ServerID          string      `json:"serverId"`
-	Provider          string      `json:"provider"`
-	Model             string      `json:"model"`
-	Effort            string      `json:"effort"`
-	TokenCap          int         `json:"tokenCap"`
-	CostCapUSD        float64     `json:"costCapUsd"`
-	Permissions       Permissions `json:"permissions"`
-	DatabaseAllowlist []string    `json:"databaseAllowlist"`
-	UpdatedAt         string      `json:"updatedAt,omitempty"`
+	ServerID           string      `json:"serverId"`
+	Provider           string      `json:"provider"`
+	Model              string      `json:"model"`
+	Effort             string      `json:"effort"`
+	TokenCap           int         `json:"tokenCap"`
+	CostCapUSD         float64     `json:"costCapUsd"`
+	Permissions        Permissions `json:"permissions"`
+	DatabaseAllowlist  []string    `json:"databaseAllowlist"`
+	SensitiveBlocklist []string    `json:"sensitiveBlocklist"`
+	UpdatedAt          string      `json:"updatedAt,omitempty"`
 }
 
 type ServerSettingsInput struct {
-	Provider          string      `json:"provider"`
-	Model             string      `json:"model"`
-	Effort            string      `json:"effort"`
-	TokenCap          int         `json:"tokenCap"`
-	CostCapUSD        float64     `json:"costCapUsd"`
-	Permissions       Permissions `json:"permissions"`
-	DatabaseAllowlist []string    `json:"databaseAllowlist"`
+	Provider           string      `json:"provider"`
+	Model              string      `json:"model"`
+	Effort             string      `json:"effort"`
+	TokenCap           int         `json:"tokenCap"`
+	CostCapUSD         float64     `json:"costCapUsd"`
+	Permissions        Permissions `json:"permissions"`
+	DatabaseAllowlist  []string    `json:"databaseAllowlist"`
+	SensitiveBlocklist []string    `json:"sensitiveBlocklist"`
 }
 
 type DatabaseChoice struct {
@@ -234,6 +236,9 @@ type AuditEvent struct {
 	Result         string `json:"result,omitempty"`
 	Error          string `json:"error,omitempty"`
 	Health         string `json:"health,omitempty"`
+	Statement      string `json:"statement,omitempty"`
+	Rows           int    `json:"rows"`
+	DurationMs     int64  `json:"durationMs"`
 	CreatedAt      string `json:"createdAt"`
 }
 

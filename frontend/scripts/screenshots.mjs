@@ -416,6 +416,8 @@ function mockBackend({ theme, brandName, edition }) {
       { name: "docker", active: true },
       { name: "ufw", active: true },
       { name: "redis-server", active: false },
+      { name: "ssh", active: true },
+      { name: "cron", active: true },
     ],
   };
 
@@ -1593,7 +1595,7 @@ function mockBackend({ theme, brandName, edition }) {
   ].map(([id, label, kind, description, baseUrl, custom, requiresKey]) => ({
     id, label, kind, description, custom, requiresKey, baseUrl, defaultBaseUrl: baseUrl,
     defaultModels: mockAgentModelsFor(id), models: mockAgentModelsFor(id),
-    configured: id === "anthropic", keyStored: id === "anthropic",
+    configured: id === "anthropic" || id === "deepseek", keyStored: id === "anthropic" || id === "deepseek",
   }));
   const mockAgentSettings = {
     serverId: "srv-1", provider: "anthropic", model: "claude-sonnet-4-5", effort: "medium",
@@ -1607,7 +1609,8 @@ function mockBackend({ theme, brandName, edition }) {
       quick_actions: { read: true, write: false, deploy: false, delete: false },
       processes: { read: true, write: true, deploy: false, delete: false },
     },
-    databaseAllowlist: ["db-1"], updatedAt: "2026-12-18T09:00:00Z",
+    databaseAllowlist: ["db-1"], sensitiveBlocklist: ["users.password", "audit_logs"],
+    updatedAt: "2026-12-18T09:00:00Z",
   };
   let mockAgentMessages = [
     { id: "msg-1", conversationId: "conv-1", role: "user", content: "Why is the queue worker stopped? Check its config and old log file.", tokensIn: 0, tokensOut: 0, costUsd: 0, model: "", createdAt: "2026-12-18T09:10:00Z" },
@@ -1640,8 +1643,17 @@ function mockBackend({ theme, brandName, edition }) {
       healthStatus: "healthy · load 0.42 · memory 1.2 GB · CPU 12.5%", status: "succeeded",
       rollbackSupported: false, createdAt: "2026-12-18T08:40:00Z", completedAt: "2026-12-18T08:40:04Z",
     },
+    {
+      id: "act-4", conversationId: "conv-1", serverId: "srv-1", tool: "database_execute", module: "databases", access: "write",
+      title: "Update user roles in appdb", reason: "Promote the requested operations account to admin as requested.",
+      arguments: JSON.stringify({ database: "db-1", statement: "UPDATE users SET role = 'admin'", reason: "Promote the requested operations account to admin as requested." }),
+      preview: "Execute SQL on **Prod PG** (database `appdb`):\n\n```sql\nUPDATE users SET role = 'admin'\n```\n\nEstimated affected rows: **~42**.\n\n**No rollback snapshot/backup is available for database writes.** Review carefully before approving.\n\nThis UPDATE has no WHERE clause, so it may affect every row. Typing DELETE is required to approve.",
+      diff: "", risk: "critical", destructive: true, status: "pending",
+      rollbackSupported: false, createdAt: "2026-12-18T09:10:08Z",
+    },
   ];
   let mockAgentAudit = [
+    { id: "aud-read-1", serverId: "srv-1", conversationId: "conv-1", kind: "read", module: "databases", tool: "database_query", summary: "SQL query: SELECT id, email FROM users", decision: "completed", statement: "SELECT id, email FROM users", rows: 12, durationMs: 18, result: "12 row(s) · 18ms", createdAt: "2026-12-18T09:12:00Z" },
     { id: "aud-1", serverId: "srv-1", conversationId: "conv-1", actionId: "act-1", kind: "approval", module: "files", tool: "files_write", summary: "Approval requested: Update .env queue config", reason: "Queue worker is stopped because REDIS_QUEUE is missing.", decision: "pending", risk: "medium", createdAt: "2026-12-18T09:10:06Z" },
     { id: "aud-2", serverId: "srv-1", conversationId: "conv-1", actionId: "act-3", kind: "action", module: "processes", tool: "service_action", summary: "Restart queue worker", reason: "Apply the environment change", decision: "succeeded", risk: "medium", result: "Restarted queue-worker", health: "healthy · load 0.42 · memory 1.2 GB · CPU 12.5%", beforeData: "queue-worker: inactive", afterData: "queue-worker: active", createdAt: "2026-12-18T08:40:04Z" },
     { id: "aud-3", serverId: "srv-1", conversationId: "conv-1", kind: "permission", module: "firewall", tool: "firewall_action", summary: "Denied firewall_action: requires write permission", reason: "Open port 6379", decision: "denied", risk: "high", createdAt: "2026-12-18T08:20:00Z" },
@@ -1792,6 +1804,7 @@ function mockBackend({ theme, brandName, edition }) {
         ...mockAgentSettings,
         permissions: Object.fromEntries(Object.entries(mockAgentSettings.permissions).map(([k, v]) => [k, { ...v }])),
         databaseAllowlist: [...mockAgentSettings.databaseAllowlist],
+        sensitiveBlocklist: [...(mockAgentSettings.sensitiveBlocklist || [])],
       },
       modules: [
         ["overview", "Overview", "Server health, load, disks and system details."],
@@ -1825,7 +1838,7 @@ function mockBackend({ theme, brandName, edition }) {
     mockAgentAudit.unshift({ id: "aud-" + (mockAgentAudit.length + 1), serverId: "srv-1", conversationId: "conv-1", createdAt: new Date().toISOString(), ...event });
   }
   const httpGo = {
-    GetVersion: async () => "0.3.4",
+    GetVersion: async () => "0.3.5",
     GetSettings: async () => settings,
     SetSetting: async (k, v) => { settings[k] = v; },
     GetDashboard: async () => {
@@ -4425,7 +4438,8 @@ function mockBackend({ theme, brandName, edition }) {
         serverId, provider: input.provider, model: input.model || "", effort: input.effort || "medium",
         tokenCap: Number(input.tokenCap) || 0, costCapUsd: Number(input.costCapUsd) || 0,
         permissions: Object.fromEntries(Object.entries(input.permissions || {}).map(([k, v]) => [k, { ...v }])),
-        databaseAllowlist: [...(input.databaseAllowlist || [])], updatedAt: new Date().toISOString(),
+        databaseAllowlist: [...(input.databaseAllowlist || [])],
+        sensitiveBlocklist: [...(input.sensitiveBlocklist || [])], updatedAt: new Date().toISOString(),
       });
       return { ...mockAgentSettings, permissions: { ...mockAgentSettings.permissions } };
     },
@@ -6502,8 +6516,8 @@ async function captureAgent(page, theme) {
   if ((await page.locator(".agent-action-card.status-succeeded").count()) !== 0) {
     throw new Error("completed actions must be collapsed into chips, not full cards");
   }
-  if ((await page.locator(".agent-action-card").count()) !== 2) {
-    throw new Error(`expected only 2 pending approval cards, got ${await page.locator(".agent-action-card").count()}`);
+  if ((await page.locator(".agent-action-card").count()) !== 3) {
+    throw new Error(`expected only 3 pending approval cards, got ${await page.locator(".agent-action-card").count()}`);
   }
   const chipsInitial = await page.locator(".agent-recent-row .agent-action-chip").count();
   if (chipsInitial < 1) throw new Error("recent action chips row missing");
@@ -6548,6 +6562,26 @@ async function captureAgent(page, theme) {
   await confirmInput.fill("");
   await page.waitForTimeout(100);
   await shot(page, `agent-destructive-confirm-${theme}`);
+
+  // Database write approval: no-rollback warning, affected-row estimate and typed confirm.
+  const dbCard = page.locator(".agent-action-card.pending").filter({ hasText: "Update user roles in appdb" });
+  const dbCardText = await dbCard.innerText();
+  for (const want of ["No rollback snapshot/backup is available", "Estimated affected rows", "no WHERE clause"]) {
+    if (!dbCardText.includes(want)) {
+      throw new Error(`database approval card missing ${want}: ${dbCardText.slice(0, 400)}`);
+    }
+  }
+  if ((await dbCard.locator(".agent-no-rollback-warning").count()) !== 1) {
+    throw new Error("database approval card missing no-rollback warning banner");
+  }
+  if (!(await dbCard.getByRole("button", { name: "Approve destructive action" }).isDisabled())) {
+    throw new Error("database UPDATE without WHERE must require typed DELETE before approval");
+  }
+  await dbCard.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(140);
+  await shot(page, `agent-db-approval-warning-${theme}`);
+  await envCard.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(100);
 
   // Approve action: result streams into the chat as a rendered markdown message.
   const userCountBeforeAction = await page.locator(".agent-msg-row.user").count();
@@ -6707,6 +6741,76 @@ async function captureAgent(page, theme) {
   await clearToasts();
   await shot(page, `agent-chat-reply-${theme}`);
 
+  // Non-vision model: plus stays visible; .md file attaches and sends; image gets a clear message.
+  await page.locator(".agent-model-trigger").click();
+  await page.waitForSelector(".agent-model-popover", { timeout: 3000 });
+  await page.getByLabel("Provider").selectOption("deepseek");
+  await page.waitForFunction(
+    () => [...document.querySelectorAll(".agent-model-option")].some((el) => el.textContent?.includes("DeepSeek Chat")),
+    null,
+    { timeout: 4000 },
+  );
+  await page.locator(".agent-model-option").filter({ hasText: "DeepSeek Chat" }).click();
+  await page.waitForSelector(".agent-model-popover", { state: "detached", timeout: 3000 });
+  await page.waitForFunction(
+    () => document.querySelector(".agent-main-sub")?.textContent?.includes("DeepSeek Chat"),
+    null,
+    { timeout: 4000 },
+  );
+  if ((await page.locator(".agent-attach-btn").count()) !== 1) {
+    throw new Error("plus attach button must stay visible on non-vision models");
+  }
+  const nonVisionInput = page.locator('.agent-composer-shell input[type="file"]');
+  await nonVisionInput.setInputFiles({
+    name: "photo.png",
+    mimeType: "image/png",
+    buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  });
+  await page.waitForSelector(".toast", { timeout: 3000 });
+  const visionToast = (await page.locator(".toast").innerText()).toLowerCase();
+  if (!visionToast.includes("does not support images") || !visionToast.includes("text file")) {
+    throw new Error(`non-vision image rejection message unclear: ${visionToast}`);
+  }
+  if ((await page.locator(".agent-attachment-row").innerText().catch(() => "")).includes("photo.png")) {
+    throw new Error("non-vision image should not be added as an attachment chip");
+  }
+  await clearToasts();
+  await nonVisionInput.setInputFiles({
+    name: "readme.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from("# Deployment notes\npassword=topsecret\nsafe markdown line"),
+  });
+  await page.waitForSelector(".agent-attachment-chip", { timeout: 3000 });
+  if (!(await page.locator(".agent-attachment-row").innerText()).includes("readme.md")) {
+    throw new Error("non-vision model did not attach the .md text file");
+  }
+  await page.waitForTimeout(150);
+  await shot(page, `agent-nonvision-file-${theme}`);
+  const nonVisionBefore = await page.locator(".agent-msg-row.user").count();
+  await composer.fill("Read the attached markdown file");
+  await composer.press("Enter");
+  await page.waitForSelector(".agent-markdown.is-streaming", { timeout: 4000 });
+  await page.waitForFunction(
+    () => window.__lastAgentSend && window.__lastAgentSend.attachments?.length === 1,
+    null,
+    { timeout: 5000 },
+  );
+  await page.waitForSelector(".agent-markdown.is-streaming", { state: "detached", timeout: 8000 });
+  await page.waitForFunction(
+    (count) => document.querySelectorAll(".agent-msg-row.user").length > count,
+    nonVisionBefore,
+    { timeout: 5000 },
+  );
+  const nonVisionPayload = await page.evaluate(() => window.__lastAgentSend);
+  if (
+    !nonVisionPayload ||
+    nonVisionPayload.attachments[0].name !== "readme.md" ||
+    nonVisionPayload.attachments[0].kind !== "file"
+  ) {
+    throw new Error(`non-vision text attachment send mismatch: ${JSON.stringify(nonVisionPayload).slice(0, 300)}`);
+  }
+  await clearToasts();
+
   // New chat centered empty state.
   await page.locator(".agent-new-btn").click();
   await page.waitForSelector(".agent-empty-state", { timeout: 3000 });
@@ -6803,13 +6907,48 @@ async function captureAgent(page, theme) {
   ) {
     throw new Error("All preset should enable every permission across all modules");
   }
+  const allWarning = page.locator(".agent-preset-warning");
+  await allWarning.waitFor({ timeout: 3000 });
+  const allWarningText = await allWarning.innerText();
+  for (const want of ["Terminal + Files + Databases", "run shell commands", "read/edit files", "query opted-in databases"]) {
+    if (!allWarningText.includes(want)) {
+      throw new Error(`All preset warning missing ${want}: ${allWarningText}`);
+    }
+  }
+  await page.locator(".agent-settings-content").evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await page.waitForTimeout(150);
+  await shot(page, `agent-all-warning-${theme}`);
   await presetRow.getByRole("button", { name: "Read+Write", exact: true }).click();
+  if ((await page.locator(".agent-preset-warning").count()) !== 0) {
+    throw new Error("All warning should clear when leaving the All preset");
+  }
   if (!(await page.getByLabel("Allow Decora Chat database Prod PG").isChecked())) {
     throw new Error("database opt-in should show the allowlisted database checked");
   }
+  const blocklistInput = page.getByLabel("Sensitive table and column blocklist");
+  await blocklistInput.waitFor({ timeout: 3000 });
+  if (!(await blocklistInput.inputValue()).includes("users.password")) {
+    throw new Error("sensitive blocklist did not load saved entries");
+  }
+  await blocklistInput.fill("users.password\nsecrets_table\nsessions.token");
+  await blocklistInput.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(160);
+  await shot(page, `agent-sensitive-blocklist-${theme}`);
   await page.getByRole("button", { name: "Save permissions" }).click();
   await page.waitForSelector(".toast", { timeout: 4000 });
   await clearToasts();
+  const savedBlocklist = await page.evaluate(() => window.go.main.App.AgentState("srv-1")).then((state) => state.settings.sensitiveBlocklist);
+  for (const entry of ["users.password", "secrets_table", "sessions.token"]) {
+    if (!savedBlocklist.includes(entry)) {
+      throw new Error(`sensitive blocklist entry was not saved: ${JSON.stringify(savedBlocklist)}`);
+    }
+  }
+  await page.locator(".agent-settings-content").evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await page.waitForTimeout(120);
   await assertNoOverflow("Decora Chat permissions");
   await shot(page, `agent-permissions-${theme}`);
 
@@ -6934,6 +7073,70 @@ async function captureOverviewShots(page, theme) {
   await page.waitForSelector(".srv-disk-button", { timeout: 6000 });
   await page.waitForTimeout(200);
   await shot(page, `overview-${theme}`);
+
+  // Every Overview card must navigate to its module page.
+  const sidebar = page.locator(".tab-host:not(.is-hidden) .service-sidebar");
+  const returnOverview = async () => {
+    await sidebar.getByRole("button", { name: "Overview", exact: true }).click();
+    await page.waitForSelector(".srv-modules-panel", { timeout: 5000 });
+    await page.waitForSelector(".srv-metric-button", { timeout: 5000 });
+  };
+  await page.waitForSelector(".srv-modules-panel", { timeout: 5000 });
+  if ((await page.locator(".srv-module-card").count()) !== 15) {
+    throw new Error(`expected 15 Overview module cards, got ${await page.locator(".srv-module-card").count()}`);
+  }
+  await page.locator(".srv-modules-panel").evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(180);
+  await shot(page, `overview-modules-${theme}`);
+  await page.locator(".srv-dash").evaluate((el) => {
+    const scroll = el.closest(".content-scroll");
+    if (scroll) scroll.scrollTop = 0;
+  });
+  await page.waitForTimeout(120);
+
+  const serviceTargets = [
+    ["Web server", ".wsp-prereq-chip"],
+    ["Database", ".svc-subbar"],
+    ["Docker", ".docker-tabs"],
+    ["Firewall", ".fw-table tbody tr"],
+  ];
+  for (const [label, ready] of serviceTargets) {
+    await page.getByRole("button", { name: `Open ${label}`, exact: true }).click();
+    await page.waitForSelector(ready, { timeout: 6000 });
+    await returnOverview();
+  }
+  if ((await page.locator(".srv-daemon-button").count()) !== 2) {
+    throw new Error(`expected SSH and Cron overview daemon buttons, got ${await page.locator(".srv-daemon-button").count()}`);
+  }
+  await page.getByRole("button", { name: "Open SSH keys", exact: true }).click();
+  await page.waitForSelector(".key-server-panel", { timeout: 6000 });
+  await returnOverview();
+  await page.getByRole("button", { name: "Open Cron jobs", exact: true }).click();
+  await page.waitForSelector(".svc-subbar", { timeout: 6000 });
+  await returnOverview();
+
+  const moduleTargets = [
+    ["Quick actions", ".qa-hero"],
+    ["Terminal", ".terminal .xterm"],
+    ["SSH keys", ".key-server-panel"],
+    ["Files", ".fm-table tbody tr"],
+    ["Docker", ".docker-tabs"],
+    ["Web server", ".wsp-prereq-chip"],
+    ["Deploy", ".dep-page .dep-project-grid"],
+    ["Backups", ".server-backups-embedded .bkp-job-list"],
+    ["Databases", ".svc-subbar"],
+    ["Runtimes", ".svc-row"],
+    ["PM2", ".pm2-table tbody tr"],
+    ["Cron jobs", ".svc-subbar"],
+    ["Processes", ".processes-table tbody tr"],
+    ["Users", ".users-table tbody tr"],
+    ["Firewall", ".fw-table tbody tr"],
+  ];
+  for (const [label, ready] of moduleTargets) {
+    await page.getByRole("button", { name: `Open ${label} module`, exact: true }).click();
+    await page.waitForSelector(ready, { timeout: 7000 });
+    await returnOverview();
+  }
 
   const openHealth = async (kind, text) => {
     await page.locator(".srv-metric-button").filter({ hasText: text }).click();
@@ -7818,7 +8021,7 @@ async function run(theme) {
   await serverNav.getByRole("button", { name: "Overview", exact: true }).click();
   await page.waitForSelector(".srv-dash", { timeout: 5000 });
   await page.waitForSelector(".srv-service-button", { timeout: 5000 });
-  await page.locator(".srv-service-button").click();
+  await page.getByRole("button", { name: "Open Web server", exact: true }).click();
   await page.waitForSelector(".wsp-prereq-chip", { timeout: 5000 });
   await serverNav.getByRole("button", { name: "Overview", exact: true }).click();
   await page.waitForSelector(".srv-dash", { timeout: 5000 });

@@ -2073,6 +2073,7 @@ export interface AgentServerSettings {
   costCapUsd: number;
   permissions: AgentPermissions;
   databaseAllowlist: string[];
+  sensitiveBlocklist: string[];
   updatedAt?: string;
 }
 
@@ -2084,6 +2085,7 @@ export interface AgentServerSettingsInput {
   costCapUsd: number;
   permissions: AgentPermissions;
   databaseAllowlist: string[];
+  sensitiveBlocklist: string[];
 }
 
 export interface AgentDatabaseChoice {
@@ -2198,6 +2200,9 @@ export interface AgentAuditEvent {
   result?: string;
   error?: string;
   health?: string;
+  statement?: string;
+  rows?: number;
+  durationMs?: number;
   createdAt: string;
 }
 

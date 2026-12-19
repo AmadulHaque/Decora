@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 
+	"decora/internal/backups"
 	"decora/internal/databases"
 	"decora/internal/dbstudio"
 	"decora/internal/remote"
@@ -156,18 +157,97 @@ type fakeDBs struct {
 func (f fakeDBs) List(ctx context.Context) ([]databases.Database, error) { return f.list, nil }
 
 type fakeStudio struct {
-	queries []string
+	queries         []string
+	readOnlyQueries []string
+	callLog         []string
+	tables          []dbstudio.TableInfo
+	queryResult     *dbstudio.QueryResult
+	readOnlyResult  *dbstudio.QueryResult
+	estimateResult  *dbstudio.QueryResult
+	queryErr        error
+	readOnlyErr     error
 }
 
 func (f *fakeStudio) Query(ctx context.Context, id, database, schema, statement string) (dbstudio.QueryResult, error) {
 	f.queries = append(f.queries, statement)
-	return dbstudio.QueryResult{Columns: []string{"ok"}, Rows: [][]any{{1}}, RowsAffected: 1}, nil
+	f.callLog = append(f.callLog, "write|"+id+"|"+database+"|"+schema+"|"+statement)
+	if f.queryErr != nil {
+		return dbstudio.QueryResult{}, f.queryErr
+	}
+	if f.queryResult != nil {
+		return *f.queryResult, nil
+	}
+	return dbstudio.QueryResult{Columns: []string{}, Rows: [][]any{}, RowsAffected: 1, Message: "Query OK, 1 row affected"}, nil
+}
+func (f *fakeStudio) QueryReadOnly(ctx context.Context, id, database, schema, statement string) (dbstudio.QueryResult, error) {
+	f.readOnlyQueries = append(f.readOnlyQueries, statement)
+	f.callLog = append(f.callLog, "readonly|"+id+"|"+database+"|"+schema+"|"+statement)
+	if f.readOnlyErr != nil {
+		return dbstudio.QueryResult{}, f.readOnlyErr
+	}
+	if strings.Contains(strings.ToUpper(statement), "COUNT(*)") && f.estimateResult != nil {
+		return *f.estimateResult, nil
+	}
+	if f.readOnlyResult != nil {
+		return *f.readOnlyResult, nil
+	}
+	return dbstudio.QueryResult{Columns: []string{"id", "email", "password"}, Rows: [][]any{{"1", "owner@example.com", "hunter2"}}, Message: "1 rows"}, nil
 }
 func (f *fakeStudio) Info(ctx context.Context, id string) (dbstudio.Info, error) {
 	return dbstudio.Info{Engine: "postgresql"}, nil
 }
 func (f *fakeStudio) Tables(ctx context.Context, id, database, schema string) ([]dbstudio.TableInfo, error) {
-	return []dbstudio.TableInfo{{Name: "users"}}, nil
+	f.callLog = append(f.callLog, "tables|"+id+"|"+database+"|"+schema)
+	if f.tables != nil {
+		return f.tables, nil
+	}
+	return []dbstudio.TableInfo{
+		{Schema: "public", Name: "users"},
+		{Schema: "public", Name: "secrets_table"},
+		{Schema: "public", Name: "audit_logs"},
+	}, nil
+}
+
+type fakeTerminal struct{ commands []string }
+
+func (f *fakeTerminal) Section(ctx context.Context, serverID, section string) (string, error) {
+	return "section " + section, nil
+}
+func (f *fakeTerminal) Exec(ctx context.Context, serverID, command string) (remote.TerminalResult, error) {
+	f.commands = append(f.commands, command)
+	return remote.TerminalResult{Output: "ok", Cwd: "/root", ExitCode: 0}, nil
+}
+
+type fakeBackups struct {
+	jobs      []backups.Job
+	runNow    []string
+	runErr    error
+	runResult backups.Run
+}
+
+func (f *fakeBackups) ListJobs(ctx context.Context) ([]backups.Job, error) { return f.jobs, nil }
+func (f *fakeBackups) History(ctx context.Context, filter backups.HistoryFilter) (backups.HistoryResult, error) {
+	return backups.HistoryResult{Runs: []backups.Run{}, Total: 0}, nil
+}
+func (f *fakeBackups) RunNow(ctx context.Context, jobID string) (backups.Run, error) {
+	f.runNow = append(f.runNow, jobID)
+	if f.runErr != nil {
+		return backups.Run{}, f.runErr
+	}
+	if f.runResult.ID != "" {
+		return f.runResult, nil
+	}
+	return backups.Run{ID: "run-pre-write-1", JobID: jobID, Status: "running"}, nil
+}
+func (f *fakeBackups) SetJobEnabled(ctx context.Context, id string, enabled bool) (backups.Job, error) {
+	return backups.Job{ID: id, Enabled: enabled}, nil
+}
+func (f *fakeBackups) DeleteJob(ctx context.Context, id string) error { return nil }
+func (f *fakeBackups) StartRestore(ctx context.Context, runID string, input backups.RestoreInput) (backups.Restore, error) {
+	return backups.Restore{}, nil
+}
+func (f *fakeBackups) ListRestores(ctx context.Context, runID string) ([]backups.Restore, error) {
+	return []backups.Restore{}, nil
 }
 
 func newAgentTest(t *testing.T) (*Service, *store.Store, *fakeSecrets, *fakeFiles) {
@@ -183,7 +263,10 @@ func newAgentTest(t *testing.T) (*Service, *store.Store, *fakeSecrets, *fakeFile
 		t.Fatal(err)
 	}
 	files := newFakeFiles(map[string]string{
-		"/etc/app.conf": "port=8080\npassword=hunter2\nmode=prod\n",
+		"/etc/app.conf":                    "port=8080\npassword=hunter2\nmode=prod\n",
+		"/var/www/app/.env":                "APP_ENV=production\nDB_PASSWORD=supersecret\n",
+		"/var/www/app/config/database.php": "<?php $password = 'db-secret';",
+		"/var/www/app/notes.txt":           "safe notes",
 	})
 	deps := Deps{
 		Overview:  fakeOverview{load: "0.42 0.31 0.22"},
@@ -890,5 +973,437 @@ func TestActionResultMessageIsRenderedMarkdown(t *testing.T) {
 	failed := formatActionResultMarkdown("Broken", "files", ActionFailed, "", "permission denied\nsecond line", "")
 	if !strings.Contains(failed, "### Action failed") || !strings.Contains(failed, "What went wrong") {
 		t.Errorf("failure markdown missing:\n%s", failed)
+	}
+}
+
+func saveSecuritySettings(t *testing.T, svc *Service, perms Permissions, allow, blocklist []string) {
+	t.Helper()
+	if _, err := svc.SaveSettings(context.Background(), "srv-1", ServerSettingsInput{
+		Provider: "custom", Model: "test-model", Effort: "medium", TokenCap: 200000, CostCapUSD: 5,
+		Permissions: perms, DatabaseAllowlist: allow, SensitiveBlocklist: blocklist,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLValidatorBlocksReadOnlyBypasses(t *testing.T) {
+	blocked := []string{
+		"WITH t AS (DELETE FROM users RETURNING *) SELECT * FROM t",
+		"WITH t AS (UPDATE users SET admin = true RETURNING *) SELECT * FROM t",
+		"WITH t AS (INSERT INTO audit_logs VALUES (1)) SELECT * FROM t",
+		"SELECT * INTO backup_users FROM users",
+		"SELECT * FROM users INTO OUTFILE '/tmp/users.txt'",
+		"SELECT * FROM users INTO DUMPFILE '/tmp/users.bin'",
+		"SELECT 1; DELETE FROM users",
+		"SELECT 1; SELECT 2",
+		"EXPLAIN ANALYZE SELECT * FROM users",
+		"EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM users",
+		"EXPLAIN ANALYZE DELETE FROM users",
+		"EXPLAIN DELETE FROM users",
+		"PRAGMA journal_mode = WAL",
+		"PRAGMA journal_mode(WAL)",
+		"PRAGMA writable_schema = ON",
+		"PRAGMA user_version = 1",
+		"UPDATE users SET admin = true",
+		"DELETE FROM users",
+		"SELECT * FROM users FOR UPDATE",
+		"SELECT * FROM users FOR SHARE",
+		"BEGIN; SELECT 1; COMMIT",
+		"SELECT 1 /* unterminated",
+	}
+	for _, statement := range blocked {
+		if err := validateReadOnlySQL(statement); err == nil {
+			t.Errorf("expected read-only validator to block %q", statement)
+		}
+		if isReadOnlySQL(statement) {
+			t.Errorf("isReadOnlySQL accepted %q", statement)
+		}
+	}
+	allowed := []string{
+		"SELECT * FROM users",
+		"SELECT id, name FROM users WHERE name = 'delete from users; update x'",
+		"SELECT 'SELECT 1; DELETE FROM users' AS example",
+		"WITH recent AS (SELECT id FROM users WHERE active = true) SELECT id FROM recent",
+		"EXPLAIN SELECT * FROM users",
+		"EXPLAIN (FORMAT JSON) SELECT * FROM users",
+		"PRAGMA table_info(users)",
+		"PRAGMA main.table_info('users')",
+		"SHOW TABLES",
+		"DESCRIBE users",
+		"SELECT 1;",
+		"SELECT 1 -- trailing comment",
+	}
+	for _, statement := range allowed {
+		if err := validateReadOnlySQL(statement); err != nil {
+			t.Errorf("expected read-only SQL allowed %q: %v", statement, err)
+		}
+	}
+}
+
+func TestDatabaseAllowlistOverrideAndSensitiveBlocklist(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, _ := newAgentTest(t)
+	studio := svc.deps.Studio.(*fakeStudio)
+	perms := Permissions{"databases": {Read: true, Write: true, Delete: true}}
+	saveSecuritySettings(t, svc, perms, []string{"db-1"}, []string{"audit_logs", "users.password", "users.email"})
+	settings, err := svc.Settings(ctx, "srv-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(settings.SensitiveBlocklist) != 3 {
+		t.Fatalf("blocklist = %+v", settings.SensitiveBlocklist)
+	}
+	tools := svc.tools
+
+	for _, name := range []string{"database_tables", "database_query"} {
+		_, err := tools[name].Execute(ctx, "srv-1", map[string]any{
+			"database": "db-1", "database_name": "other_db", "statement": "SELECT id FROM users",
+		})
+		if err == nil || !strings.Contains(strings.ToLower(err.Error()), "override") {
+			t.Errorf("%s accepted database_name override: %v", name, err)
+		}
+	}
+	if len(studio.callLog) != 0 {
+		t.Fatalf("override attempt reached database studio: %+v", studio.callLog)
+	}
+	if _, err := tools["database_execute"].Preview(ctx, "srv-1", map[string]any{
+		"database": "db-1", "database_name": "other_db", "statement": "UPDATE users SET role='admin' WHERE id=1", "reason": "test",
+	}); err == nil || !strings.Contains(strings.ToLower(err.Error()), "override") {
+		t.Errorf("database_execute accepted override: %v", err)
+	}
+
+	// Sensitive table hidden in database_tables, and column/table queries blocked.
+	rowsAny, err := tools["database_tables"].Execute(ctx, "srv-1", map[string]any{"database": "db-1"})
+	if err != nil {
+		t.Fatalf("database_tables: %v", err)
+	}
+	tables := rowsAny.([]dbstudio.TableInfo)
+	for _, table := range tables {
+		if table.Name == "audit_logs" || table.Name == "users" {
+			t.Errorf("sensitive table not filtered from database_tables: %+v", tables)
+		}
+	}
+	for _, statement := range []string{
+		"SELECT password FROM users",
+		"SELECT email FROM users",
+		"SELECT * FROM users",
+		"SELECT id FROM audit_logs",
+		"SELECT id FROM users WHERE id = 1",
+	} {
+		studio.readOnlyQueries = nil
+		if _, err := tools["database_query"].Execute(ctx, "srv-1", map[string]any{"database": "db-1", "statement": statement}); err == nil && statement != "SELECT id FROM users WHERE id = 1" {
+			t.Errorf("blocked sensitive SQL accepted: %q", statement)
+		}
+		if release := strings.Contains(statement, "users.password") || strings.Contains(statement, "audit_logs") || strings.HasPrefix(statement, "SELECT * FROM users") || (strings.HasPrefix(statement, "SELECT id FROM users WHERE") && false); release {
+			// unreachable placeholder
+		}
+	}
+	// Explicit non-sensitive column query is allowed and strictly uses db.DatabaseName.
+	studio.readOnlyQueries = nil
+	if _, err := tools["database_query"].Execute(ctx, "srv-1", map[string]any{"database": "db-1", "statement": "SELECT id FROM users"}); err != nil {
+		t.Errorf("safe explicit column query rejected: %v", err)
+	}
+	if len(studio.callLog) == 0 || !strings.Contains(studio.callLog[len(studio.callLog)-1], "readonly|db-1|appdb|") {
+		t.Errorf("database_query did not use saved database name via QueryReadOnly: %+v", studio.callLog)
+	}
+	if len(studio.queries) != 0 {
+		t.Errorf("database_query used non-read-only Query: %+v", studio.queries)
+	}
+
+	// SaveSettings normalizes entries and drops invalid ones.
+	saveSecuritySettings(t, svc, perms, []string{"db-1"}, []string{" Users.Password ", "users.password", "bad entry!", "schema.table.col", ""})
+	settings, _ = svc.Settings(ctx, "srv-1")
+	if len(settings.SensitiveBlocklist) != 2 || settings.SensitiveBlocklist[0] != "users.password" || settings.SensitiveBlocklist[1] != "schema.table.col" {
+		t.Fatalf("normalized blocklist = %+v", settings.SensitiveBlocklist)
+	}
+}
+
+func TestDatabaseQueryMasksProviderCopyAndLogsReadAudit(t *testing.T) {
+	ctx := context.Background()
+	sp := newScriptedProvider(t,
+		openaiToolCallResponse("database_query", `{"database":"db-1","statement":"SELECT id, email, password, notes, big FROM users"}`),
+		openaiTextResponse("Summarized safely", 5, 2),
+	)
+	svc, _, _, _ := setupCustomAgent(t, sp, Permissions{"databases": {Read: true}, "files": {Read: true}}, []string{"db-1"})
+	studio := svc.deps.Studio.(*fakeStudio)
+	rows := make([][]any, 0, 40)
+	for i := 1; i <= 40; i++ {
+		rows = append(rows, []any{
+			fmt.Sprintf("%d", i),
+			fmt.Sprintf("user%d@example.com", i),
+			fmt.Sprintf("hunter2-secret-%d", i),
+			fmt.Sprintf("row-%d-marker", i),
+			strings.Repeat("x", 700),
+		})
+	}
+	studio.readOnlyResult = &dbstudio.QueryResult{
+		Columns: []string{"id", "email", "password", "notes", "big"},
+		Rows:    rows, Message: "40 rows", DurationMs: 12,
+	}
+	detail, err := svc.SendMessage(ctx, "srv-1", "", "Read users", nil)
+	if err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	request := sp.requestText()
+	if !strings.Contains(request, "[masked]") {
+		t.Error("provider request did not contain masked sensitive columns")
+	}
+	for _, forbidden := range []string{"hunter2-secret-1", "user1@example.com", "row-40-marker", "user40@example.com"} {
+		if strings.Contains(request, forbidden) {
+			t.Errorf("provider request leaked %q", forbidden)
+		}
+	}
+	if !strings.Contains(request, "provider copy limited to") {
+		t.Errorf("provider copy did not report row/byte truncation: %s", request[max(0, len(request)-500):])
+	}
+	// The provider payload (tool message) must remain under the byte cap plus wrapper overhead.
+	if len(sp.requests) > 1 && len(sp.requests[1]) > 20000 {
+		t.Errorf("provider request grew beyond cap: %d bytes", len(sp.requests[1]))
+	}
+
+	page, err := svc.AuditPage(ctx, "srv-1", 50, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundSQL := false
+	for _, event := range page.Events {
+		if event.Kind == "read" && event.Tool == "database_query" {
+			foundSQL = true
+			if event.ServerID != "srv-1" || event.Decision != "completed" || event.Rows != 40 || !strings.Contains(event.Statement, "SELECT id, email, password") || event.DurationMs < 0 {
+				t.Errorf("database read audit incomplete: %+v", event)
+			}
+			if !strings.Contains(event.Result, "40 row") || !strings.Contains(event.Result, "ms") {
+				t.Errorf("database read audit result missing rows/time: %+v", event)
+			}
+		}
+	}
+	if !foundSQL {
+		t.Fatalf("no database_query read audit event; events=%+v", page.Events)
+	}
+	if len(detail.Messages) == 0 {
+		t.Fatal("conversation missing messages")
+	}
+
+	// A generic read tool also writes a read audit event.
+	settings, _ := svc.Settings(ctx, "srv-1")
+	pending := false
+	if _, _, _, err := func() (string, string, bool, error) {
+		raw, title, pend := svc.handleToolCall(ctx, "srv-1", "conv-read", settings, chatToolCall{Name: "files_list", Arguments: `{"dir":"/var/www/app"}`}, &pending)
+		return raw, title, pend, nil
+	}(); err != nil {
+		t.Fatal(err)
+	}
+	page, _ = svc.AuditPage(ctx, "srv-1", 50, 0)
+	foundRead := false
+	for _, event := range page.Events {
+		if event.Kind == "read" && event.Tool == "files_list" {
+			foundRead = true
+			if event.Decision != "completed" {
+				t.Errorf("files_list read audit decision = %q", event.Decision)
+			}
+		}
+	}
+	if !foundRead {
+		t.Errorf("generic read tool did not write read audit; events=%+v", page.Events)
+	}
+}
+
+func TestDatabaseWritePreviewSafetyAndBackupHook(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, _ := newAgentTest(t)
+	studio := svc.deps.Studio.(*fakeStudio)
+	studio.estimateResult = &dbstudio.QueryResult{Columns: []string{"count"}, Rows: [][]any{{"42"}}, Message: "1 rows"}
+	saveSecuritySettings(t, svc, Permissions{"databases": {Read: true, Write: true, Delete: true}}, []string{"db-1"}, nil)
+	tools := svc.tools
+
+	noWhere, err := tools["database_execute"].Preview(ctx, "srv-1", map[string]any{
+		"database": "db-1", "statement": "UPDATE users SET role = 'admin'", "reason": "fix roles",
+	})
+	if err != nil {
+		t.Fatalf("preview UPDATE no WHERE: %v", err)
+	}
+	if !noWhere.Destructive || noWhere.Risk != RiskCritical {
+		t.Errorf("UPDATE without WHERE should be destructive critical: %+v", noWhere)
+	}
+	for _, want := range []string{"No rollback snapshot/backup is available", "Estimated affected rows: **~42**", "no WHERE clause", "Typing DELETE is required"} {
+		if !strings.Contains(noWhere.Summary, want) {
+			t.Errorf("preview missing %q:\n%s", want, noWhere.Summary)
+		}
+	}
+	withWhere, err := tools["database_execute"].Preview(ctx, "srv-1", map[string]any{
+		"database": "db-1", "statement": "DELETE FROM users WHERE id = 1", "reason": "remove one",
+	})
+	if err != nil {
+		t.Fatalf("preview DELETE WHERE: %v", err)
+	}
+	if withWhere.Destructive || withWhere.Risk != RiskHigh {
+		t.Errorf("DELETE with WHERE should be high non-destructive typed confirm: %+v", withWhere)
+	}
+	access, destructiveHint := tools["database_execute"].DynamicAccess(map[string]any{"statement": "UPDATE users SET role='admin'"})
+	if access != AccessWrite || !destructiveHint {
+		t.Errorf("UPDATE no WHERE dynamic access = %s/%v", access, destructiveHint)
+	}
+	access, destructiveHint = tools["database_execute"].DynamicAccess(map[string]any{"statement": "DELETE FROM users"})
+	if access != AccessDelete || !destructiveHint {
+		t.Errorf("DELETE no WHERE dynamic access = %s/%v", access, destructiveHint)
+	}
+
+	// With a matching backup job, preview mentions the pre-write hook and execute triggers it.
+	backups := &fakeBackups{jobs: []backups.Job{{
+		ID: "job-db-1", Name: "Nightly Prod PG", Type: "database", ServerID: "srv-1", Enabled: true,
+		DatabaseRef: &backups.DatabaseRef{DatabaseID: "db-1", Engine: "postgresql", Database: "appdb"},
+	}}}
+	svc.deps.Backups = backups
+	backupPreview, err := tools["database_execute"].Preview(ctx, "srv-1", map[string]any{
+		"database": "db-1", "statement": "UPDATE users SET role = 'admin' WHERE id = 1", "reason": "fix one row",
+	})
+	if err != nil {
+		t.Fatalf("preview with backup: %v", err)
+	}
+	if !strings.Contains(backupPreview.Summary, "Pre-write backup job **Nightly Prod PG** will be triggered") || strings.Contains(backupPreview.Summary, "No rollback snapshot/backup is available") {
+		t.Errorf("backup preview wrong:\n%s", backupPreview.Summary)
+	}
+	studio.queryResult = &dbstudio.QueryResult{Columns: []string{}, Rows: [][]any{}, RowsAffected: 1, Message: "Query OK, 1 rows affected"}
+	result, err := tools["database_execute"].Execute(ctx, "srv-1", map[string]any{
+		"database": "db-1", "statement": "UPDATE users SET role = 'admin' WHERE id = 1", "reason": "fix one row",
+	})
+	if err != nil {
+		t.Fatalf("execute with backup: %v", err)
+	}
+	if len(backups.runNow) != 1 || backups.runNow[0] != "job-db-1" {
+		t.Errorf("pre-write backup hook not triggered: %+v", backups.runNow)
+	}
+	if !strings.Contains(result.(dbstudio.QueryResult).Message, "Pre-write backup started") {
+		t.Errorf("execution result missing backup note: %+v", result)
+	}
+	backups.runErr = fmt.Errorf("backup service offline")
+	beforeQueries := len(studio.queries)
+	if _, err := tools["database_execute"].Execute(ctx, "srv-1", map[string]any{
+		"database": "db-1", "statement": "UPDATE users SET role = 'admin' WHERE id = 1", "reason": "fix one row",
+	}); err == nil || !strings.Contains(err.Error(), "pre-write backup") {
+		t.Errorf("expected backup failure to abort write, got %v", err)
+	}
+	if len(studio.queries) != beforeQueries {
+		t.Error("write proceeded despite failed pre-write backup")
+	}
+
+	// Approval flow: destructive UPDATE without WHERE requires DELETE typed confirmation.
+	saveSecuritySettings(t, svc, Permissions{"databases": {Read: true, Write: true, Delete: true}}, []string{"db-1"}, nil)
+	toolSvc, st, _, _ := newAgentTest(t)
+	studio2 := toolSvc.deps.Studio.(*fakeStudio)
+	studio2.estimateResult = &dbstudio.QueryResult{Columns: []string{"count"}, Rows: [][]any{{"10"}}, Message: "1"}
+	sp := newScriptedProvider(t,
+		openaiToolCallResponse("database_execute", `{"database":"db-1","statement":"UPDATE users SET role = 'admin'","reason":"set admin role"}`),
+		openaiTextResponse("Approval needed", 1, 1),
+	)
+	if _, err := toolSvc.SaveProvider(ctx, "custom", "", sp.server.URL); err != nil {
+		t.Fatal(err)
+	}
+	saveSecuritySettings(t, toolSvc, Permissions{"databases": {Read: true, Write: true, Delete: true}}, []string{"db-1"}, nil)
+	detail, err := toolSvc.SendMessage(ctx, "srv-1", "", "Make everyone admin", nil)
+	if err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	if len(detail.Actions) != 1 || !detail.Actions[0].Destructive || detail.Actions[0].RollbackSupport || !strings.Contains(detail.Actions[0].Preview, "No rollback snapshot/backup is available") {
+		t.Fatalf("action card wrong: %+v", detail.Actions)
+	}
+	if _, err := toolSvc.ResolveAction(ctx, "srv-1", detail.Actions[0].ID, true, ""); err == nil || !strings.Contains(err.Error(), "DELETE") {
+		t.Errorf("destructive UPDATE approved without DELETE: %v", err)
+	}
+	_, _ = st.DB.Exec(`UPDATE agent_actions SET status='pending' WHERE id = ?`, detail.Actions[0].ID)
+	if _, err := toolSvc.ResolveAction(ctx, "srv-1", detail.Actions[0].ID, true, "DELETE"); err != nil {
+		// permission was temporarily denied? pending reset above; if error is expected none
+		t.Fatalf("approve with DELETE: %v", err)
+	}
+}
+
+func TestFilesAndTerminalCredentialBypassBlocked(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, files := newAgentTest(t)
+	term := &fakeTerminal{}
+	svc.deps.Terminal = term
+	svc.tools = svc.buildTools()
+	files.files["/var/www/app/config/database.php"] = "<?php $password = 'db-secret';"
+	files.files["/var/www/app/.env"] = "DB_PASSWORD=supersecret\n"
+	files.files["/var/www/app/notes.txt"] = "safe notes"
+	tools := svc.tools
+
+	for _, path := range []string{"/var/www/app/.env", "/var/www/app/config/database.php", "/root/.pgpass"} {
+		if _, err := tools["files_read"].Execute(ctx, "srv-1", map[string]any{"path": path}); err == nil {
+			t.Errorf("files_read allowed credential path %s", path)
+		}
+	}
+	listed, err := tools["files_list"].Execute(ctx, "srv-1", map[string]any{"dir": "/var/www/app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range listed.([]remote.FileEntry) {
+		if entry.Name == ".env" || strings.Contains(entry.Path, ".env") || strings.Contains(entry.Path, "database.php") {
+			t.Errorf("files_list exposed credential entry: %+v", entry)
+		}
+	}
+	if _, err := tools["files_read"].Execute(ctx, "srv-1", map[string]any{"path": "/var/www/app/notes.txt"}); err != nil {
+		t.Errorf("safe notes read blocked: %v", err)
+	}
+	if _, err := tools["files_rename"].Preview(ctx, "srv-1", map[string]any{"old_path": "/var/www/app/.env", "new_path": "/var/www/app/backup.txt", "reason": "x"}); err == nil {
+		t.Error("files_rename allowed moving .env (read bypass)")
+	}
+	if _, err := tools["files_rename"].Execute(ctx, "srv-1", map[string]any{"old_path": "/var/www/app/.env", "new_path": "/var/www/app/backup.txt"}); err == nil {
+		t.Error("files_rename execute allowed .env")
+	}
+	if _, err := tools["files_read"].Execute(ctx, "srv-1", map[string]any{"path": "/etc/app.conf"}); err != nil {
+		t.Errorf("generic config file should remain readable: %v", err)
+	}
+
+	blockedCommands := []string{
+		"cat /var/www/app/.env",
+		"grep PASSWORD .env",
+		"cat /var/www/app/config/database.php",
+		"cat ~/.pgpass",
+		"printenv",
+		"env | grep DB_PASSWORD",
+	}
+	for _, command := range blockedCommands {
+		if _, err := tools["terminal_exec"].Preview(ctx, "srv-1", map[string]any{"command": command, "reason": "x"}); err == nil {
+			t.Errorf("terminal_exec preview allowed %q", command)
+		}
+		if _, err := tools["terminal_exec"].Execute(ctx, "srv-1", map[string]any{"command": command}); err == nil {
+			t.Errorf("terminal_exec execute allowed %q", command)
+		}
+	}
+	if len(term.commands) != 0 {
+		t.Errorf("blocked commands reached terminal: %+v", term.commands)
+	}
+	if _, err := tools["terminal_exec"].Preview(ctx, "srv-1", map[string]any{"command": "uname -a", "reason": "inspect kernel"}); err != nil {
+		t.Errorf("safe terminal command should preview: %v", err)
+	}
+}
+
+func TestNonVisionModelAcceptsTextAttachmentAndRejectsImage(t *testing.T) {
+	ctx := context.Background()
+	sp := newScriptedProvider(t, openaiTextResponse("Read the file.", 10, 5))
+	svc, _, _, _ := setupCustomAgent(t, sp, Permissions{"overview": {Read: true}}, nil)
+	// test-model is not a vision model.
+	_, err := svc.SendMessage(ctx, "srv-1", "", "Check this text file", []AttachmentInput{
+		{Kind: "file", Name: "notes.txt", Mime: "text/plain", Data: "password=top-secret\nsafe line"},
+	})
+	if err != nil {
+		t.Fatalf("non-vision text attachment failed: %v", err)
+	}
+	request := sp.requestText()
+	if !strings.Contains(request, "Attached file notes.txt") || !strings.Contains(request, "safe line") {
+		t.Error("text attachment was not sent as context on non-vision model")
+	}
+	if strings.Contains(request, "top-secret") {
+		t.Error("text attachment secret was not redacted")
+	}
+	if strings.Contains(request, "image_url") {
+		t.Error("text-only attachment should not create an image part")
+	}
+	_, err = svc.SendMessage(ctx, "srv-1", "", "Check image", []AttachmentInput{
+		{Kind: "image", Name: "screen.png", Mime: "image/png", Data: base64.StdEncoding.EncodeToString([]byte("png"))},
+	})
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "does not support images") {
+		t.Fatalf("expected clear vision image error, got %v", err)
 	}
 }
