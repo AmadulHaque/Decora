@@ -109,6 +109,7 @@ import type {
   DeployTemplateResult,
   DeployKeyResult,
   DeployHome,
+  DeployPreflight,
   DeployProject,
   DeployJob,
   DeployRecord,
@@ -710,6 +711,11 @@ export const api = {
 
   deployStatus: (serverId: string) => call<DeployStatus>("DeployStatus", serverId),
   deployHome: (serverId: string) => call<DeployHome>("DeployHome", serverId),
+  deployPreflight: (serverId: string, project: DeployProject) =>
+    call<DeployPreflight>("DeployPreflight", serverId, project),
+  deployApplyPermissionFix: (serverId: string, project: DeployProject) =>
+    call<string>("DeployApplyPermissionFix", serverId, project),
+
   deployRepositoryScan: (repository: string, branch = "") =>
     call<DeployRepoScan>("DeployRepositoryScan", repository, branch),
   saveDeployProject: (project: DeployProject) =>

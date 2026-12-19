@@ -1541,6 +1541,25 @@ export interface DeployJob {
   alreadyRunning?: boolean;
 }
 
+export interface DeployPermissionCheck {
+  id: string;
+  label: string;
+  status: "ok" | "missing" | "warning" | string;
+  detail: string;
+}
+
+export interface DeployPreflight {
+  serverId: string;
+  targetPath: string;
+  rootFolder: string;
+  user: string;
+  checks: DeployPermissionCheck[];
+  missing: string[];
+  fixScript: string;
+  canApply: boolean;
+  summary: string;
+}
+
 export interface DeployHome {
   projects: DeployProject[];
   github: GitHubStatus;

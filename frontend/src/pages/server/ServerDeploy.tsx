@@ -4,6 +4,7 @@ import { api, errorMessage } from "../../lib/api";
 import { useCachedQuery } from "../../lib/cache";
 import { toast } from "../../lib/toast";
 import type {
+  DeployPreflight,
   DeployHome,
   DeployJob,
   DeployKeyResult,
@@ -173,6 +174,8 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
   const [statuses, setStatuses] = useState<Record<string, DeployServiceStatus>>({});
   const [expandedServiceId, setExpandedServiceId] = useState("");
   const [busy, setBusy] = useState("");
+  const [preflight, setPreflight] = useState<DeployPreflight | null>(null);
+  const [preflightBusy, setPreflightBusy] = useState(false);
   const [activeJob, setActiveJob] = useState<DeployJob | null>(null);
   const [currentJob, setCurrentJob] = useState<DeployJob | null>(null);
   const currentJobIdRef = useRef("");
@@ -876,7 +879,16 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
     if (busy === "start" || busy === "redeploy") return;
     setBusy("start");
     try {
-      const job = await api.startDeploy(projectFromFlow(flow));
+      const project = projectFromFlow(flow);
+      setPreflightBusy(true);
+      const pre = await api.deployPreflight(serverId, project);
+      setPreflight(pre);
+      setPreflightBusy(false);
+      if ((pre.missing ?? []).length > 0) {
+        toast("Fix the missing deploy permissions before continuing.", { tone: "error" });
+        return;
+      }
+      const job = await api.startDeploy(project);
       currentJobIdRef.current = job.id;
       setCurrentJob(job);
       setActiveJob(job);
@@ -889,7 +901,56 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
     } catch (error) {
       toast(errorMessage(error), { tone: "error" });
     } finally {
+      setPreflightBusy(false);
       setBusy("");
+    }
+  }
+
+  async function recheckPreflight() {
+    setPreflightBusy(true);
+    try {
+      const pre = await api.deployPreflight(serverId, projectFromFlow(flow));
+      setPreflight(pre);
+      if ((pre.missing ?? []).length === 0) {
+        toast("Deploy permissions are ready.");
+      }
+      return pre;
+    } catch (error) {
+      toast(errorMessage(error), { tone: "error" });
+      return null;
+    } finally {
+      setPreflightBusy(false);
+    }
+  }
+
+  async function applyPreflightFix() {
+    setPreflightBusy(true);
+    try {
+      await api.deployApplyPermissionFix(serverId, projectFromFlow(flow));
+      const pre = await api.deployPreflight(serverId, projectFromFlow(flow));
+      setPreflight(pre);
+      if ((pre.missing ?? []).length === 0) {
+        toast("Permissions fixed. Continuing deployment…");
+        setPreflightBusy(false);
+        await startDeployment();
+      } else {
+        toast("Some permissions still need an administrator.", { tone: "error" });
+      }
+    } catch (error) {
+      toast(errorMessage(error), { tone: "error" });
+    } finally {
+      setPreflightBusy(false);
+    }
+  }
+
+  async function copyPreflightFix() {
+    const text = preflight?.fixScript ?? "";
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Fix commands copied");
+    } catch {
+      toast("Could not copy the fix commands", { tone: "error" });
     }
   }
 
@@ -2418,6 +2479,42 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
             )}
 
             {stepIndex === 7 && renderReview()}
+
+            {stepIndex === 7 && preflight && (preflight.missing ?? []).length > 0 && (
+              <section className="dep-preflight-panel" role="alert">
+                <div className="dep-preflight-head">
+                  <span className="dep-preflight-icon"><Icon name="warning" size={16} /></span>
+                  <div>
+                    <strong>Missing permissions</strong>
+                    <span>{preflight.summary || "Decora needs permission fixes before deploying."}</span>
+                  </div>
+                </div>
+                <ul className="dep-preflight-missing">
+                  {(preflight.missing ?? []).map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+                <div className="dep-preflight-actions">
+                  <button type="button" className="dep-chip-btn" onClick={() => void recheckPreflight()} disabled={preflightBusy}>
+                    {preflightBusy ? <Spinner size={11} /> : <Icon name="refresh" size={12} />} Re-check
+                  </button>
+                  <button type="button" className="dep-chip-btn" onClick={() => void copyPreflightFix()}>
+                    <Icon name="copy" size={12} /> Copy fix commands
+                  </button>
+                  {preflight.canApply && (
+                    <button type="button" className="dep-primary-btn" onClick={() => void applyPreflightFix()} disabled={preflightBusy}>
+                      {preflightBusy ? <Spinner size={12} /> : <Icon name="shield" size={13} />} Apply fix &amp; continue
+                    </button>
+                  )}
+                </div>
+                <pre className="dep-preflight-script">{preflight.fixScript}</pre>
+                {!preflight.canApply && (
+                  <p className="dep-quiet">
+                    This connection has no root or passwordless sudo. Copy these commands, run them as an administrator, then press Re-check.
+                  </p>
+                )}
+              </section>
+            )}
           </div>
 
           <footer className="dep-stage-footer">

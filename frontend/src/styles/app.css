@@ -22238,3 +22238,22 @@ textarea.svc-raw-input {
 
 .agent-action-result-md > :first-child,
 .agent-markdown > :first-child { margin-top: 0; }
+
+.dep-preflight-panel {
+  margin: 12px 16px 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--warning) 40%, var(--border));
+  border-radius: 12px;
+  background: var(--warning-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dep-preflight-head { display: flex; align-items: center; gap: 9px; }
+.dep-preflight-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--surface); color: var(--warning); flex: none; }
+.dep-preflight-head > div { display: flex; flex-direction: column; gap: 2px; }
+.dep-preflight-head strong { font-size: var(--fs-sm); color: var(--text); }
+.dep-preflight-head span { font-size: var(--fs-xs); color: var(--text-muted); }
+.dep-preflight-missing { margin: 0; padding-left: 18px; color: var(--text); font-size: var(--fs-xs); line-height: 1.5; }
+.dep-preflight-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.dep-preflight-script { margin: 0; max-height: 170px; overflow: auto; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-muted); font-family: var(--font-mono); font-size: 10.5px; line-height: 1.45; white-space: pre-wrap; }
