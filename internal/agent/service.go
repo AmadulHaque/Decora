@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -159,7 +160,7 @@ func (s *Service) providerStatuses(ctx context.Context) ([]ProviderStatus, error
 		out = append(out, ProviderStatus{
 			ID: spec.ID, Label: spec.Label, Kind: spec.Kind, Description: spec.Description,
 			Configured: configured, KeyStored: keyStored, Custom: spec.Custom, RequiresKey: spec.RequiresKey,
-			BaseURL: base, DefaultBaseURL: normalizeBase(spec.BaseURL), DefaultModels: append([]ModelOption{}, spec.Models...),
+			BaseURL: base, DefaultBaseURL: normalizeBase(spec.BaseURL), DefaultModels: enrichModels(spec.ID, spec.Models),
 		})
 	}
 	return out, nil
@@ -174,18 +175,18 @@ func (s *Service) ListModels(ctx context.Context, providerID string) (ModelsResu
 	key, keyStored := s.getProviderKey(spec.ID)
 	if spec.RequiresKey && !keyStored {
 		if len(spec.Models) > 0 {
-			return ModelsResult{Provider: spec.ID, Models: append([]ModelOption{}, spec.Models...), Warning: "No API key saved yet — showing built-in model list. Save a key to load the provider's live models."}, nil
+			return ModelsResult{Provider: spec.ID, Models: enrichModels(spec.ID, spec.Models), Warning: "No API key saved yet — showing built-in model list. Save a key to load the provider's live models."}, nil
 		}
 		return ModelsResult{Provider: spec.ID, Models: []ModelOption{}, Warning: "Save the API key and base URL to load models."}, nil
 	}
 	models, err := s.client.ListModels(ctx, spec, base, key)
 	if err != nil {
 		if len(spec.Models) > 0 {
-			return ModelsResult{Provider: spec.ID, Models: append([]ModelOption{}, spec.Models...), Warning: RedactSecrets(err.Error()) + " Showing built-in models."}, nil
+			return ModelsResult{Provider: spec.ID, Models: enrichModels(spec.ID, spec.Models), Warning: RedactSecrets(err.Error()) + " Showing built-in models."}, nil
 		}
 		return ModelsResult{Provider: spec.ID, Models: []ModelOption{}, Warning: RedactSecrets(err.Error())}, nil
 	}
-	return ModelsResult{Provider: spec.ID, Models: models}, nil
+	return ModelsResult{Provider: spec.ID, Models: enrichModels(spec.ID, models)}, nil
 }
 
 func (s *Service) defaultSettings(serverID string) ServerSettings {
@@ -621,10 +622,70 @@ func (s *Service) insertAudit(ctx context.Context, e AuditEvent) {
 		RedactSecrets(e.Result), RedactSecrets(e.Error), e.Health, e.CreatedAt)
 }
 
-func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, text string) (ConversationDetail, error) {
+func prepareAttachments(providerID, model string, raw []AttachmentInput) ([]chatAttachment, []string, error) {
+	if len(raw) == 0 {
+		return nil, nil, nil
+	}
+	if len(raw) > 4 {
+		return nil, nil, errors.New("attach at most 4 files or images")
+	}
+	if !modelSupportsImages(providerID, model) {
+		return nil, nil, errors.New("this model does not support file or image attachments; choose a vision-capable model")
+	}
+	out := make([]chatAttachment, 0, len(raw))
+	names := make([]string, 0, len(raw))
+	for _, item := range raw {
+		kind := strings.ToLower(strings.TrimSpace(item.Kind))
+		name := strings.TrimSpace(item.Name)
+		if name == "" {
+			name = "attachment"
+		}
+		if len(name) > 120 {
+			name = name[:120]
+		}
+		mimeType := strings.ToLower(strings.TrimSpace(item.Mime))
+		switch kind {
+		case "image":
+			allowed := map[string]bool{"image/png": true, "image/jpeg": true, "image/webp": true, "image/gif": true}
+			data := strings.TrimSpace(item.Data)
+			if idx := strings.Index(data, ";base64,"); idx >= 0 && strings.HasPrefix(data, "data:") {
+				if mimeType == "" {
+					mimeType = strings.ToLower(strings.TrimPrefix(data[:idx], "data:"))
+				}
+				data = data[idx+len(";base64,"):]
+			}
+			if !allowed[mimeType] {
+				return nil, nil, errors.New("only PNG, JPEG, WebP or GIF images can be attached")
+			}
+			decoded, err := base64.StdEncoding.DecodeString(data)
+			if err != nil || len(decoded) == 0 {
+				return nil, nil, errors.New("the attached image is not valid")
+			}
+			if len(decoded) > 5<<20 {
+				return nil, nil, errors.New("each attached image must be 5 MB or smaller")
+			}
+			out = append(out, chatAttachment{Kind: "image", Name: name, Mime: mimeType, Data: base64.StdEncoding.EncodeToString(decoded)})
+			names = append(names, "image: "+name)
+		case "file", "text":
+			if len(item.Data) > 200_000 {
+				return nil, nil, errors.New("each attached text file must be 200 KB or smaller")
+			}
+			if mimeType == "" {
+				mimeType = "text/plain"
+			}
+			out = append(out, chatAttachment{Kind: "file", Name: name, Mime: mimeType, Data: RedactSecrets(item.Data)})
+			names = append(names, "file: "+name)
+		default:
+			return nil, nil, errors.New("attachment kind must be image or file")
+		}
+	}
+	return out, names, nil
+}
+
+func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, text string, attachments []AttachmentInput) (ConversationDetail, error) {
 	text = strings.TrimSpace(text)
-	if text == "" {
-		return ConversationDetail{}, errors.New("type a message")
+	if text == "" && len(attachments) == 0 {
+		return ConversationDetail{}, errors.New("type a message or attach a file")
 	}
 	var serverCount int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM servers WHERE id = ?`, serverID).Scan(&serverCount); err != nil {
@@ -657,6 +718,10 @@ func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, tex
 	if model == "" {
 		return ConversationDetail{}, errors.New("choose a model in Agent Connect")
 	}
+	chatAttachments, attachmentNames, err := prepareAttachments(spec.ID, model, attachments)
+	if err != nil {
+		return ConversationDetail{}, err
+	}
 	usage, err := s.usageFor(ctx, serverID, settings)
 	if err != nil {
 		return ConversationDetail{}, err
@@ -665,9 +730,20 @@ func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, tex
 		s.insertAudit(ctx, AuditEvent{ServerID: serverID, Kind: "cap_blocked", Summary: "Monthly token/cost cap reached", Decision: "blocked"})
 		return ConversationDetail{}, errors.New("monthly Agent Connect token/cost cap reached. Raise the cap in Permissions or wait for next month")
 	}
+	storedContent := safeText
+	if len(attachmentNames) > 0 {
+		if storedContent != "" {
+			storedContent += "\n\n"
+		}
+		storedContent += "Attached: " + strings.Join(attachmentNames, ", ")
+	}
+	titleSeed := safeText
+	if titleSeed == "" && len(attachmentNames) > 0 {
+		titleSeed = attachmentNames[0]
+	}
 	conversation, err := s.conversationSummary(ctx, conversationID)
 	if conversationID == "" || errors.Is(err, sql.ErrNoRows) {
-		conversation, err = s.createConversation(ctx, serverID, safeText)
+		conversation, err = s.createConversation(ctx, serverID, titleSeed)
 		if err != nil {
 			return ConversationDetail{}, err
 		}
@@ -678,7 +754,7 @@ func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, tex
 	}
 	now := s.now().UTC().Format(time.RFC3339)
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO agent_messages (id, conversation_id, server_id, role, content, created_at)
-		VALUES (?, ?, ?, 'user', ?, ?)`, uuid.NewString(), conversation.ID, serverID, safeText, now); err != nil {
+		VALUES (?, ?, ?, 'user', ?, ?)`, uuid.NewString(), conversation.ID, serverID, storedContent, now); err != nil {
 		return ConversationDetail{}, err
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE agent_conversations SET updated_at = ? WHERE id = ?`, now, conversation.ID); err != nil {
@@ -696,6 +772,9 @@ func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, tex
 	}
 	for _, m := range stored[start:] {
 		history = append(history, chatMessage{Role: m.Role, Content: m.Content})
+	}
+	if len(chatAttachments) > 0 && len(history) > 0 && history[len(history)-1].Role == "user" {
+		history[len(history)-1].Attachments = chatAttachments
 	}
 	system := agentSystemPrompt(settings.Effort, settings.Permissions, settings.DatabaseAllowlist)
 	if recent := s.recentActionContext(ctx, serverID); recent != "" {

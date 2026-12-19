@@ -44,4 +44,23 @@ describe("renderMarkdown", () => {
     expect(unsafe).not.toContain("javascript:");
     expect(unsafe).toContain('href="#"');
   });
+
+  it("renders agent tables and styled code blocks", () => {
+    const html = renderMarkdown(
+      "| Service | State |\n| --- | --- |\n| nginx | **running** |\n| redis | stopped |\n\n```bash\nsystemctl status nginx\n```",
+      { agent: true },
+    );
+    expect(html).toContain('class="md-table-wrap"');
+    expect(html).toContain("<th>Service</th>");
+    expect(html).toContain("<strong>running</strong>");
+    expect(html).toContain('class="md-code-block"');
+    expect(html).toContain("<span>bash</span>");
+    expect(html).not.toContain("**running**");
+  });
+
+  it("agent markdown still escapes raw HTML", () => {
+    const html = renderMarkdown("| A |\n| --- |\n| <img src=x onerror=alert(1)> |", { agent: true });
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
+  });
 });

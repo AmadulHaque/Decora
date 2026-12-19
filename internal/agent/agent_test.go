@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -410,7 +411,7 @@ func newScriptedProvider(t *testing.T, responses ...string) *scriptedProvider {
 	sp.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/models":
-			_, _ = w.Write([]byte(`{"data":[{"id":"test-model"}]}`))
+			_, _ = w.Write([]byte(`{"data":[{"id":"test-model"},{"id":"gpt-4o"}]}`))
 		case "/chat/completions":
 			body, _ := io.ReadAll(r.Body)
 			sp.mu.Lock()
@@ -483,7 +484,7 @@ func TestAgentApprovalSnapshotRollbackHealthAndAudit(t *testing.T) {
 	)
 	svc, st, files, _ := setupCustomAgent(t, sp, Permissions{"files": {Read: true, Write: true, Delete: true}}, nil)
 
-	detail, err := svc.SendMessage(ctx, "srv-1", "", "Change the app port in /etc/app.conf to 9090. password=hunter2")
+	detail, err := svc.SendMessage(ctx, "srv-1", "", "Change the app port in /etc/app.conf to 9090. password=hunter2", nil)
 	if err != nil {
 		t.Fatalf("send: %v", err)
 	}
@@ -556,6 +557,57 @@ func TestAgentApprovalSnapshotRollbackHealthAndAudit(t *testing.T) {
 	}
 }
 
+func TestAttachmentsAndModelImageCapability(t *testing.T) {
+	ctx := context.Background()
+	sp := newScriptedProvider(t, openaiTextResponse("I reviewed the attachments.", 20, 5))
+	svc, _, _, _ := setupCustomAgent(t, sp, Permissions{"overview": {Read: true}}, nil)
+	// switch to a vision-capable model id
+	if _, err := svc.SaveSettings(ctx, "srv-1", ServerSettingsInput{
+		Provider: "custom", Model: "gpt-4o", Effort: "medium", TokenCap: 200000, CostCapUSD: 5,
+		Permissions: Permissions{"overview": {Read: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	models, err := svc.ListModels(ctx, "custom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundVision := false
+	for _, m := range models.Models {
+		if m.ID == "gpt-4o" && m.SupportsImages {
+			foundVision = true
+		}
+	}
+	if !foundVision {
+		t.Errorf("custom gpt-style model should be image-capable: %+v", models.Models)
+	}
+	image := base64.StdEncoding.EncodeToString([]byte("fake-png-bytes"))
+	_, err = svc.SendMessage(ctx, "srv-1", "", "Review these", []AttachmentInput{
+		{Kind: "image", Name: "screen.png", Mime: "image/png", Data: image},
+		{Kind: "file", Name: "notes.txt", Mime: "text/plain", Data: "password=top-secret\nsafe line"},
+	})
+	if err != nil {
+		t.Fatalf("send with attachments: %v", err)
+	}
+	req := sp.requestText()
+	if !strings.Contains(req, "image_url") || !strings.Contains(req, image) {
+		t.Error("image attachment was not sent to the vision model")
+	}
+	if !strings.Contains(req, "Attached file notes.txt") || strings.Contains(req, "top-secret") {
+		t.Error("text attachment was not sent or was not redacted")
+	}
+	if !strings.Contains(req, "safe line") {
+		t.Error("text attachment content missing")
+	}
+	// Non-vision model must reject attachments.
+	svcNonVision, _, _, _ := setupCustomAgent(t, newScriptedProvider(t, openaiTextResponse("no", 1, 1)), Permissions{"overview": {Read: true}}, nil)
+	if _, err := svcNonVision.SendMessage(ctx, "srv-1", "", "Attach", []AttachmentInput{
+		{Kind: "image", Name: "screen.png", Mime: "image/png", Data: image},
+	}); err == nil || !strings.Contains(err.Error(), "does not support") {
+		t.Fatalf("expected non-vision attachment rejection, got %v", err)
+	}
+}
+
 func TestPermissionGateDeniedAndDatabaseOptIn(t *testing.T) {
 	ctx := context.Background()
 	args, _ := json.Marshal(map[string]any{"path": "/etc/app.conf", "reason": "Read config"})
@@ -564,7 +616,7 @@ func TestPermissionGateDeniedAndDatabaseOptIn(t *testing.T) {
 		openaiTextResponse("Access denied by permissions.", 5, 5),
 	)
 	svc, st, _, _ := setupCustomAgent(t, sp, Permissions{}, nil)
-	_, err := svc.SendMessage(ctx, "srv-1", "", "Read the config file")
+	_, err := svc.SendMessage(ctx, "srv-1", "", "Read the config file", nil)
 	if err != nil {
 		t.Fatalf("send: %v", err)
 	}
@@ -601,7 +653,7 @@ func TestDestructiveDeleteNeedsExtraConfirm(t *testing.T) {
 	args, _ := json.Marshal(map[string]any{"path": "/etc/app.conf", "reason": "Old config should be removed"})
 	sp := newScriptedProvider(t, openaiToolCallResponse("files_delete", string(args)))
 	svc, _, files, _ := setupCustomAgent(t, sp, Permissions{"files": {Read: true, Delete: true}}, nil)
-	detail, err := svc.SendMessage(ctx, "srv-1", "", "Delete /etc/app.conf")
+	detail, err := svc.SendMessage(ctx, "srv-1", "", "Delete /etc/app.conf", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -637,7 +689,7 @@ func TestDryRunPreviewAndTokenCap(t *testing.T) {
 		openaiTextResponse("Preview only.", 8, 8),
 	)
 	svc, st, files, _ := setupCustomAgent(t, sp, Permissions{"files": {Read: true, Write: true}}, nil)
-	detail, err := svc.SendMessage(ctx, "srv-1", "", "Preview changing the port")
+	detail, err := svc.SendMessage(ctx, "srv-1", "", "Preview changing the port", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -659,7 +711,7 @@ func TestDryRunPreviewAndTokenCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SendMessage(ctx, "srv-1", "", "One more question"); err == nil || !strings.Contains(err.Error(), "cap") {
+	if _, err := svc.SendMessage(ctx, "srv-1", "", "One more question", nil); err == nil || !strings.Contains(err.Error(), "cap") {
 		t.Fatalf("expected token cap error, got %v", err)
 	}
 	var blocked int

@@ -69,6 +69,14 @@ type ModelOption struct {
 	Label            string  `json:"label"`
 	InputPerMillion  float64 `json:"inputPerMillion,omitempty"`
 	OutputPerMillion float64 `json:"outputPerMillion,omitempty"`
+	SupportsImages   bool    `json:"supportsImages"`
+}
+
+type AttachmentInput struct {
+	Kind string `json:"kind"` // image or file
+	Name string `json:"name"`
+	Mime string `json:"mime,omitempty"`
+	Data string `json:"data"` // base64 for images, redacted text for files
 }
 
 type ProviderStatus struct {

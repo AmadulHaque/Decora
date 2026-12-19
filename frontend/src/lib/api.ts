@@ -52,6 +52,7 @@ import type {
   AgentServerSettings,
   AgentServerSettingsInput,
   AgentConversationDetail,
+  AgentAttachmentInput,
   AgentAuditEvent,
   SshKeyInfo,
   SshKeyInstallResult,
@@ -756,8 +757,12 @@ export const api = {
     call<AgentServerSettings>("AgentSaveSettings", serverId, input),
   agentGetConversation: (serverId: string, conversationId: string) =>
     call<AgentConversationDetail>("AgentGetConversation", serverId, conversationId),
-  agentSendMessage: (serverId: string, conversationId: string, text: string) =>
-    call<AgentConversationDetail>("AgentSendMessage", serverId, conversationId, text),
+  agentSendMessage: (
+    serverId: string,
+    conversationId: string,
+    text: string,
+    attachments: AgentAttachmentInput[] = [],
+  ) => call<AgentConversationDetail>("AgentSendMessage", serverId, conversationId, text, attachments),
   agentResolveAction: (serverId: string, actionId: string, approve: boolean, confirmText: string) =>
     call<AgentConversationDetail>("AgentResolveAction", serverId, actionId, approve, confirmText),
   agentRollbackAction: (serverId: string, actionId: string) =>

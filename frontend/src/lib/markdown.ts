@@ -24,7 +24,11 @@ function inline(text: string): string {
   return out;
 }
 
-export function renderMarkdown(markdown: string): string {
+export interface MarkdownOptions {
+  agent?: boolean;
+}
+
+export function renderMarkdown(markdown: string, options: MarkdownOptions = {}): string {
   const lines = escapeHtml(markdown).replace(/\r\n?/g, "\n").split("\n");
   const html: string[] = [];
   let i = 0;
@@ -58,8 +62,50 @@ export function renderMarkdown(markdown: string): string {
         i++;
       }
       i++;
+      if (options.agent) {
+        const label = lang ? escapeHtml(lang) : "code";
+        html.push(
+          `<div class="md-code-block"><div class="md-code-head"><span>${label}</span></div><pre><code${lang ? ` class="language-${lang}"` : ""}>${code.join("\n")}</code></pre></div>`,
+        );
+      } else {
+        html.push(
+          `<pre><code${lang ? ` class="language-${lang}"` : ""}>${code.join("\n")}</code></pre>`,
+        );
+      }
+      continue;
+    }
+
+    if (
+      options.agent &&
+      line.includes("|") &&
+      i + 1 < lines.length &&
+      /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(lines[i + 1])
+    ) {
+      const splitRow = (row: string) =>
+        row
+          .trim()
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((cell) => cell.trim());
+      const headers = splitRow(line);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim() !== "" && lines[i].includes("|")) {
+        rows.push(splitRow(lines[i]));
+        i++;
+      }
+      const headHtml = headers.map((cell) => `<th>${inline(cell)}</th>`).join("");
+      const bodyHtml = rows
+        .map(
+          (row) =>
+            `<tr>${headers
+              .map((_, idx) => `<td>${inline(row[idx] || "")}</td>`)
+              .join("")}</tr>`,
+        )
+        .join("");
       html.push(
-        `<pre><code${lang ? ` class="language-${lang}"` : ""}>${code.join("\n")}</code></pre>`,
+        `<div class="md-table-wrap"><table><thead><tr>${headHtml}</tr></thead><tbody>${bodyHtml}</tbody></table></div>`,
       );
       continue;
     }

@@ -1956,6 +1956,14 @@ export interface AgentModelOption {
   label: string;
   inputPerMillion?: number;
   outputPerMillion?: number;
+  supportsImages: boolean;
+}
+
+export interface AgentAttachmentInput {
+  kind: "image" | "file";
+  name: string;
+  mime?: string;
+  data: string;
 }
 
 export interface AgentProviderStatus {

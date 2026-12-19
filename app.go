@@ -2209,8 +2209,8 @@ func (a *App) AgentGetConversation(serverID, conversationID string) (agent.Conve
 	return a.agent.GetConversation(context.Background(), serverID, conversationID)
 }
 
-func (a *App) AgentSendMessage(serverID, conversationID, text string) (agent.ConversationDetail, error) {
-	return a.agent.SendMessage(context.Background(), serverID, conversationID, text)
+func (a *App) AgentSendMessage(serverID, conversationID, text string, attachments []agent.AttachmentInput) (agent.ConversationDetail, error) {
+	return a.agent.SendMessage(context.Background(), serverID, conversationID, text, attachments)
 }
 
 func (a *App) AgentResolveAction(serverID, actionID string, approve bool, confirmText string) (agent.ConversationDetail, error) {
