@@ -26,6 +26,9 @@ func (s *Service) Query(ctx context.Context, id, database, schema, statement str
 		return QueryResult{}, err
 	}
 	defer h.cleanup()
+	if h.readOnly && !isReadOnlyStatement(statement) {
+		return QueryResult{}, fmt.Errorf("This connection is read-only. Only SELECT-style queries are allowed; editing and inserting are disabled.")
+	}
 	if h.engine == "postgresql" && schema != "" {
 		if _, err := h.db.ExecContext(ctx, "SET search_path TO "+quoteIdent(h.engine, schema)); err != nil {
 			return QueryResult{}, fmt.Errorf("set schema: %w", err)
@@ -209,6 +212,23 @@ func returnsRows(statement string) bool {
 		if upper == prefix || strings.HasPrefix(upper, prefix+" ") || strings.HasPrefix(upper, prefix+"\n") {
 			return true
 		}
+	}
+	return false
+}
+
+func isReadOnlyStatement(statement string) bool {
+	trimmed := strings.TrimSpace(statement)
+	if trimmed == "" || strings.Contains(strings.TrimSuffix(trimmed, ";"), ";") {
+		return false
+	}
+	upper := strings.ToUpper(trimmed)
+	for _, prefix := range []string{"SELECT", "WITH", "SHOW", "DESCRIBE", "DESC", "EXPLAIN", "VALUES", "TABLE"} {
+		if upper == prefix || strings.HasPrefix(upper, prefix+" ") || strings.HasPrefix(upper, prefix+"\n") || strings.HasPrefix(upper, prefix+"\t") {
+			return true
+		}
+	}
+	if strings.HasPrefix(upper, "PRAGMA ") {
+		return !strings.Contains(trimmed, "=")
 	}
 	return false
 }

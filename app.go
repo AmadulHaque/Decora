@@ -135,6 +135,9 @@ func (a *App) startup(ctx context.Context) {
 	if err := a.deploy.MigrateSecrets(ctx); err != nil {
 		println("deploy secret migration:", err.Error())
 	}
+	if _, err := a.databases.MigrateSecrets(ctx); err != nil {
+		println("database secret migration:", err.Error())
+	}
 	a.agent.SetStreamSink(func(event string, payload any) {
 		runtime.EventsEmit(ctx, event, payload)
 	})
@@ -1477,6 +1480,30 @@ func (a *App) RunDatabaseQuery(id, database, schema, statement string) (dbstudio
 
 func (a *App) GetDatabaseTableData(id, database, schema, table string, limit int) (dbstudio.QueryResult, error) {
 	return a.studio.TableData(context.Background(), id, database, schema, table, limit)
+}
+
+func (a *App) GetDatabaseTablePage(id, database, schema, table string, limit, offset int) (dbstudio.QueryResult, error) {
+	return a.studio.TablePage(context.Background(), id, database, schema, table, limit, offset)
+}
+
+func (a *App) GetDatabaseTableSchema(id, database, schema, table string) (dbstudio.TableSchema, error) {
+	return a.studio.TableSchema(context.Background(), id, database, schema, table)
+}
+
+func (a *App) UpdateDatabaseRow(id, database string, in dbstudio.RowUpdateInput) (dbstudio.WriteResult, error) {
+	return a.studio.UpdateRow(context.Background(), id, database, in)
+}
+
+func (a *App) InsertDatabaseRow(id, database string, in dbstudio.RowInsertInput) (dbstudio.WriteResult, error) {
+	return a.studio.InsertRow(context.Background(), id, database, in)
+}
+
+func (a *App) TestDatabaseConnection(id string) (dbstudio.TestResult, error) {
+	return a.studio.TestConnection(context.Background(), id)
+}
+
+func (a *App) TestDatabaseDraft(id string, in databases.Input) (dbstudio.TestResult, error) {
+	return a.studio.TestDraft(context.Background(), id, in)
 }
 
 func (a *App) ExportDatabaseCSV(id, database, schema, table string) (string, error) {

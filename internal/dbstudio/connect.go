@@ -67,6 +67,7 @@ type handle struct {
 	db       *sql.DB
 	engine   string
 	database string
+	readOnly bool
 	cleanup  func()
 }
 
@@ -75,26 +76,35 @@ func (s *Service) open(ctx context.Context, id, databaseOverride string) (*handl
 	if err != nil {
 		return nil, err
 	}
-	engine := creds.Engine
+	return s.openCredentials(ctx, creds, databaseOverride)
+}
 
+func (s *Service) openCredentials(ctx context.Context, creds databases.Credentials, databaseOverride string) (*handle, error) {
+	engine := creds.Engine
 	if engine == "sqlite" {
 		dbPath, err := expandHome(creds.FilePath)
 		if err != nil {
 			return nil, err
 		}
 		if _, err := os.Stat(dbPath); err != nil {
-			return nil, fmt.Errorf("sqlite file not found: %s", dbPath)
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("SQLite database file was not found at %s", dbPath)
+			}
+			if errors.Is(err, os.ErrPermission) {
+				return nil, fmt.Errorf("Permission denied opening SQLite file %s", dbPath)
+			}
+			return nil, fmt.Errorf("Could not open SQLite database file %s: %v", dbPath, err)
 		}
 		db, err := sql.Open("sqlite", "file:"+dbPath+"?_pragma=busy_timeout(5000)")
 		if err != nil {
-			return nil, err
+			return nil, friendlyConnectionError(err, creds)
 		}
 		db.SetMaxOpenConns(1)
 		if err := ping(ctx, db); err != nil {
 			db.Close()
-			return nil, err
+			return nil, friendlyConnectionError(err, creds)
 		}
-		return &handle{db: db, engine: engine, database: "main", cleanup: func() { db.Close() }}, nil
+		return &handle{db: db, engine: engine, database: "main", readOnly: creds.ReadOnly, cleanup: func() { db.Close() }}, nil
 	}
 
 	database := creds.DatabaseName
@@ -107,18 +117,19 @@ func (s *Service) open(ctx context.Context, id, databaseOverride string) (*handl
 	if creds.ServerID != "" {
 		client, err := s.remote.Dial(ctx, creds.ServerID)
 		if err != nil {
-			return nil, err
+			return nil, friendlyConnectionError(fmt.Errorf("SSH tunnel failed: %w", err), creds)
 		}
 		proxyAddr, closeProxy, err := sshProxy(client, addr)
 		if err != nil {
 			client.Close()
-			return nil, err
+			return nil, friendlyConnectionError(fmt.Errorf("SSH tunnel failed: %w", err), creds)
 		}
 		addr = proxyAddr
 		cleanup = closeProxy
 	}
 
 	var db *sql.DB
+	var err error
 	switch engine {
 	case "postgresql":
 		u := url.URL{
@@ -150,19 +161,20 @@ func (s *Service) open(ctx context.Context, id, databaseOverride string) (*handl
 	}
 	if err != nil {
 		cleanup()
-		return nil, err
+		return nil, friendlyConnectionError(err, creds)
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	if err := ping(ctx, db); err != nil {
 		db.Close()
 		cleanup()
-		return nil, err
+		return nil, friendlyConnectionError(err, creds)
 	}
 	return &handle{
 		db:       db,
 		engine:   engine,
 		database: database,
+		readOnly: creds.ReadOnly,
 		cleanup: func() {
 			db.Close()
 			cleanup()

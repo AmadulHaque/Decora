@@ -14,6 +14,11 @@ import type {
   DatabaseInput,
   DatabaseInfo,
   DatabaseRecord,
+  DatabaseRowInsertInput,
+  DatabaseRowUpdateInput,
+  DatabaseTableSchema,
+  DatabaseTestResult,
+  DatabaseWriteResult,
   DockerActionInput,
   DockerApp,
   DockerStatus,
@@ -212,6 +217,8 @@ const WRITE_METHODS = new Set([
   "CreateDatabase",
   "UpdateDatabase",
   "DeleteDatabase",
+  "UpdateDatabaseRow",
+  "InsertDatabaseRow",
   "CreateDomain",
   "UpdateDomain",
   "DeleteDomain",
@@ -617,6 +624,30 @@ export const api = {
     table: string,
     limit = 200,
   ) => call<QueryResult>("GetDatabaseTableData", id, database, schema, table, limit),
+  getDatabaseTablePage: (
+    id: string,
+    database: string,
+    schema: string,
+    table: string,
+    limit = 100,
+    offset = 0,
+  ) => call<QueryResult>("GetDatabaseTablePage", id, database, schema, table, limit, offset),
+  getDatabaseTableSchema: (id: string, database: string, schema: string, table: string) =>
+    call<DatabaseTableSchema>("GetDatabaseTableSchema", id, database, schema, table),
+  updateDatabaseRow: (
+    id: string,
+    database: string,
+    input: DatabaseRowUpdateInput,
+  ) => call<DatabaseWriteResult>("UpdateDatabaseRow", id, database, input),
+  insertDatabaseRow: (
+    id: string,
+    database: string,
+    input: DatabaseRowInsertInput,
+  ) => call<DatabaseWriteResult>("InsertDatabaseRow", id, database, input),
+  testDatabaseConnection: (id: string) =>
+    call<DatabaseTestResult>("TestDatabaseConnection", id),
+  testDatabaseDraft: (id: string, input: DatabaseInput) =>
+    call<DatabaseTestResult>("TestDatabaseDraft", id, input),
   exportDatabaseCSV: (id: string, database: string, schema: string, table: string) =>
     call<string>("ExportDatabaseCSV", id, database, schema, table),
   importDatabaseCSV: (
