@@ -9,6 +9,7 @@ import type {
   SystemUser,
   UpdateUserInput,
   UsersStatus,
+  UserFolderPermissions,
 } from "../../lib/types";
 import { EmptyState, Icon, Modal, Spinner } from "../../components/ui";
 import ConfirmDialog from "../../components/ConfirmDialog";
@@ -69,6 +70,7 @@ export default function ServerUsers(props: { serverId: string; reloadKey?: numbe
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
   const [deleteGroup, setDeleteGroup] = useState<SystemGroup | null>(null);
   const [sudoOpen, setSudoOpen] = useState(false);
+  const [permissionUser, setPermissionUser] = useState<SystemUser | null>(null);
 
   const query = useCachedQuery(
     `server:${props.serverId}:users`,
@@ -261,6 +263,15 @@ export default function ServerUsers(props: { serverId: string; reloadKey?: numbe
                         onClick={() => setEditUser(user)}
                       >
                         <Icon name="edit" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-button small"
+                        title="Folder permissions"
+                        aria-label={`Folder permissions for ${user.name}`}
+                        onClick={() => setPermissionUser(user)}
+                      >
+                        <Icon name="folder" size={14} />
                       </button>
                       <button
                         type="button"
@@ -519,6 +530,14 @@ export default function ServerUsers(props: { serverId: string; reloadKey?: numbe
           onClose={() => setDeleteGroup(null)}
         />
       )}
+      {permissionUser && (
+        <UserFolderPermissionsDialog
+          serverId={props.serverId}
+          user={permissionUser.name}
+          onClose={() => setPermissionUser(null)}
+        />
+      )}
+
       {sudoOpen && <SudoRulesDialog serverId={props.serverId} onClose={() => setSudoOpen(false)} />}
     </div>
   );
@@ -1039,6 +1058,175 @@ function SudoRulesDialog(props: { serverId: string; onClose: () => void }) {
       ) : (
         <pre className="code-block ws-log">{text}</pre>
       )}
+    </Modal>
+  );
+}
+
+function UserFolderPermissionsDialog(props: { serverId: string; user: string; onClose: () => void }) {
+  const [data, setData] = useState<UserFolderPermissions | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [folder, setFolder] = useState("/var/www");
+  const [access, setAccess] = useState<"read" | "write" | "owner">("write");
+  const [revoke, setRevoke] = useState(false);
+  const [plan, setPlan] = useState<{ commands: string[]; script: string; applied?: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      setData(await api.userFolderPermissions(props.serverId, props.user));
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.serverId, props.user]);
+
+  async function preview() {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api.applyUserFolderPermission(
+        props.serverId, props.user, folder.trim(), access, revoke, false,
+      );
+      setPlan({ commands: result.commands, script: result.script, applied: false });
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function apply() {
+    if (!plan) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api.applyUserFolderPermission(
+        props.serverId, props.user, folder.trim(), access, revoke, true,
+      );
+      if (!result.applied) {
+        setError(result.error || "The permission change was not applied.");
+        return;
+      }
+      toast(revoke ? "Folder permission revoked" : "Folder permission granted");
+      setPlan(null);
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={`Folder permissions — ${props.user}`}
+      onClose={props.onClose}
+      wide
+      className="folder-perm-modal"
+      footer={
+        <button type="button" className="btn secondary" onClick={props.onClose}>
+          Close
+        </button>
+      }
+    >
+      <div className="folder-perm-dialog">
+        {loading && (
+          <div className="ws-loading">
+            <Spinner size={14} /> Reading folder ownership and groups…
+          </div>
+        )}
+        {error && <div className="form-error">{error}</div>}
+        {data && (
+          <>
+            <section className="folder-perm-summary">
+              <div>
+                <span>Groups</span>
+                <div className="folder-perm-chips">
+                  {data.groups.length === 0 ? <span className="text-faint text-small">No groups</span> : data.groups.map((g) => <span key={g}>{g}</span>)}
+                </div>
+              </div>
+              <div>
+                <span>Sudo</span>
+                <strong>{data.sudo ? "Yes — administrator" : "No sudo access"}</strong>
+              </div>
+              <div>
+                <span>Home / shell</span>
+                <strong className="mono">{data.home || "—"} · {data.shell || "—"}</strong>
+              </div>
+            </section>
+
+            <section className="folder-perm-section">
+              <div className="folder-perm-title">Folders this user owns or can access</div>
+              {data.folders.length === 0 ? (
+                <div className="svc-empty">No owned or accessible folders found under /var/www, /srv, /opt, /home or /var/lib.</div>
+              ) : (
+                <div className="folder-perm-list">
+                  {data.folders.map((item) => (
+                    <button
+                      type="button"
+                      className="folder-perm-row"
+                      key={item.path}
+                      onClick={() => { setFolder(item.path); setPlan(null); }}
+                      title="Use this folder"
+                    >
+                      <span className="folder-perm-path mono">{item.path}</span>
+                      <span className={`folder-perm-access ${item.access}`}>{item.access}</span>
+                      <span className="folder-perm-mode mono">{item.owner}:{item.group} {item.mode}</span>
+                      <span className="text-faint text-small">{item.reason}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="folder-perm-section">
+              <div className="folder-perm-title">Grant or revoke folder permission</div>
+              <div className="folder-perm-form">
+                <label className="field">
+                  <span>Folder path</span>
+                  <input className="mono" value={folder} onChange={(event) => { setFolder(event.target.value); setPlan(null); }} placeholder="/var/www/app/shared" aria-label="Folder path" />
+                </label>
+                <label className="field">
+                  <span>Access</span>
+                  <select value={access} onChange={(event) => { setAccess(event.target.value as "read" | "write" | "owner"); setPlan(null); }} aria-label="Folder access">
+                    <option value="read">Read</option>
+                    <option value="write">Write</option>
+                    <option value="owner">Owner</option>
+                  </select>
+                </label>
+                <label className="folder-perm-revoke">
+                  <input type="checkbox" checked={revoke} onChange={(event) => { setRevoke(event.target.checked); setPlan(null); }} />
+                  Revoke instead of grant
+                </label>
+                <button type="button" className="btn primary small" onClick={() => void preview()} disabled={busy || !folder.trim()}>
+                  {busy ? <Spinner size={11} /> : <Icon name="shield" size={12} />} Show exact commands
+                </button>
+              </div>
+              {plan && (
+                <div className="folder-perm-confirm">
+                  <strong>Confirm {revoke ? "revoke" : "grant"} {access} on {folder}</strong>
+                  <pre className="folder-perm-commands">{plan.commands.join("\n")}</pre>
+                  <span className="text-faint text-small">These exact commands run on the server with sudo/root when available. Nothing runs until you confirm.</span>
+                  <div className="folder-perm-confirm-actions">
+                    <button type="button" className="btn secondary small" onClick={() => setPlan(null)} disabled={busy}>Cancel</button>
+                    <button type="button" className="btn primary small" onClick={() => void apply()} disabled={busy}>
+                      {busy ? <Spinner size={11} /> : <Icon name="check" size={12} />} Apply exact commands
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          </>
+        )}
+      </div>
     </Modal>
   );
 }

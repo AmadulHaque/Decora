@@ -22265,3 +22265,41 @@ textarea.svc-raw-input {
   background: var(--accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
 }
+
+.folder-perm-dialog { display: flex; flex-direction: column; gap: 12px; }
+.folder-perm-summary { display: grid; grid-template-columns: 1.2fr 1fr 1.4fr; gap: 8px; }
+.folder-perm-summary > div { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); min-width: 0; }
+.folder-perm-summary span:first-child { color: var(--text-faint); font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
+.folder-perm-summary strong { font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.folder-perm-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.folder-perm-chips span { padding: 2px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-size: 10px; font-weight: 600; }
+.folder-perm-section { display: flex; flex-direction: column; gap: 6px; }
+.folder-perm-title { font-size: var(--fs-xs); font-weight: 700; color: var(--text); }
+.folder-perm-list { display: flex; flex-direction: column; max-height: 210px; overflow-y: auto; border: 1px solid var(--border); border-radius: 9px; }
+.folder-perm-row { display: grid; grid-template-columns: minmax(0,1.4fr) 66px 150px minmax(0,1fr); align-items: center; gap: 7px; padding: 6px 8px; border: 0; border-top: 1px solid var(--border); background: var(--surface); color: var(--text-muted); font-family: inherit; font-size: 10.5px; text-align: left; cursor: pointer; }
+.folder-perm-row:first-child { border-top: none; }
+.folder-perm-row:hover { background: var(--surface-2); }
+.folder-perm-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.folder-perm-access { padding: 1px 6px; border-radius: 999px; text-align: center; font-size: 9px; font-weight: 700; text-transform: uppercase; }
+.folder-perm-access.owner { background: var(--accent-soft); color: var(--accent-text); }
+.folder-perm-access.write { background: var(--warning-soft); color: var(--warning); }
+.folder-perm-access.read { background: var(--surface-3); color: var(--text-muted); }
+.folder-perm-mode { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+.folder-perm-form { display: grid; grid-template-columns: minmax(0,1.5fr) 130px auto auto; align-items: end; gap: 8px; }
+.folder-perm-revoke { display: inline-flex; align-items: center; gap: 5px; padding-bottom: 7px; font-size: var(--fs-xs); color: var(--text-muted); white-space: nowrap; }
+.folder-perm-confirm { display: flex; flex-direction: column; gap: 6px; padding: 9px 10px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); border-radius: 9px; background: var(--accent-soft); }
+.folder-perm-commands { margin: 0; padding: 7px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); font-family: var(--font-mono); font-size: 10.5px; line-height: 1.5; white-space: pre-wrap; color: var(--text); }
+.folder-perm-confirm-actions { display: flex; justify-content: flex-end; gap: 6px; }
+@media (max-width: 900px) {
+  .folder-perm-summary { grid-template-columns: 1fr; }
+  .folder-perm-form { grid-template-columns: 1fr; align-items: stretch; }
+  .folder-perm-row { grid-template-columns: minmax(0,1fr) 60px 110px; }
+  .folder-perm-row > span:last-child { display: none; }
+}
+
+.dep-access-card { display: flex; flex-direction: column; gap: 8px; }
+.dep-access-url { margin-left: auto; color: var(--accent-text); font-size: 11px; }
+.dep-access-live { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding: 7px 9px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); font-size: var(--fs-xs); }
+.dep-access-form { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
+.dep-access-form .field { width: 150px; }
+.dep-access-form .dep-access-domain { width: 220px; }
