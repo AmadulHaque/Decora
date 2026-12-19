@@ -1094,6 +1094,14 @@ func (a *App) Pm2Action(serverID string, in remote.Pm2ActionInput) (remote.Syste
 
 // ---- Users & groups ----
 
+func (a *App) UserFolderPermissions(serverID, user string) (remote.UserFolderPermissions, error) {
+	return a.remote.UserFolderPermissions(context.Background(), serverID, user)
+}
+
+func (a *App) ApplyUserFolderPermission(serverID, user, folder, access string, revoke, confirm bool) (remote.FolderPermissionResult, error) {
+	return a.remote.ApplyUserFolderPermission(context.Background(), serverID, user, folder, access, revoke, confirm)
+}
+
 func (a *App) UsersStatus(serverID string) (remote.UsersStatus, error) {
 	return a.remote.UsersStatus(context.Background(), serverID)
 }

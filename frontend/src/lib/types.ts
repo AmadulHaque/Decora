@@ -2266,3 +2266,35 @@ export interface AgentState {
   usage: AgentUsageSummary;
   pendingActions: number;
 }
+
+export interface UserFolderAccess {
+  path: string;
+  owner: string;
+  group: string;
+  mode: string;
+  access: string;
+  reason: string;
+}
+
+export interface UserFolderPermissions {
+  user: string;
+  groups: string[];
+  sudo: boolean;
+  sudoRules?: string;
+  home?: string;
+  shell?: string;
+  folders: UserFolderAccess[];
+  writablePaths: string[];
+}
+
+export interface FolderPermissionResult {
+  user: string;
+  folder: string;
+  access: string;
+  revoke: boolean;
+  applied: boolean;
+  commands: string[];
+  script: string;
+  output?: string;
+  error?: string;
+}

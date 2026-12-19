@@ -18,6 +18,8 @@ import type {
   DockerApp,
   DockerStatus,
   FileEntry,
+  FolderPermissionResult,
+  UserFolderPermissions,
   FinanceDashboardInput,
   PeriodDashboard,
   FirewallActionInput,
@@ -522,6 +524,10 @@ export const api = {
     call<UsersStatus>("UsersStatus", serverId),
   sudoRules: (serverId: string) =>
     call<string>("SudoRules", serverId),
+  userFolderPermissions: (serverId: string, user: string) =>
+    call<UserFolderPermissions>("UserFolderPermissions", serverId, user),
+  applyUserFolderPermission: (serverId: string, user: string, folder: string, access: string, revoke: boolean, confirm: boolean) =>
+    call<FolderPermissionResult>("ApplyUserFolderPermission", serverId, user, folder, access, revoke, confirm),
   userSessions: (serverId: string) =>
     call<SessionInfo[]>("UserSessions", serverId),
   createUser: (serverId: string, input: CreateUserInput) =>
