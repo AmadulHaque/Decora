@@ -142,6 +142,20 @@ else
   echo 'Static files are ready.'
 fi
 `,
+	"docker": `if ! command -v docker >/dev/null 2>&1; then
+  echo 'Docker is required on the server for Docker deploys.' >&2
+  exit 1
+fi
+if [ -f docker-compose.yml ] || [ -f compose.yml ]; then
+  docker compose build
+elif [ -f Dockerfile ]; then
+  docker build -t "$APP_NAME:latest" .
+else
+  echo 'No docker-compose.yml or Dockerfile found.' >&2
+  exit 1
+fi
+echo 'Docker image build is ready.'
+`,
 }
 
 func GenerateTemplate(in DeployTemplateInput) (DeployTemplateResult, error) {

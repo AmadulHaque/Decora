@@ -99,6 +99,7 @@ func TestScanZipDetectsAllStacks(t *testing.T) {
 		"python":    {"app/requirements.txt": "fastapi\nuvicorn\n"},
 		"php":       {"app/index.php": "<?php echo 'hi';"},
 		"static":    {"site/index.html": "<html><body>Hi</body></html>"},
+		"docker":    {"app/docker-compose.yml": "services: {}\n", "app/Dockerfile": "FROM scratch\n"},
 	}
 	for expected, files := range cases {
 		path := makeZip(t, files)
@@ -188,6 +189,7 @@ func TestGenerateTemplatesForAllStacks(t *testing.T) {
 		"python":    "pip install",
 		"php":       "composer install",
 		"static":    "Static files",
+		"docker":    "docker compose build",
 	}
 	for _, spec := range Stacks {
 		for _, mode := range []string{"simple", "managed"} {
@@ -884,6 +886,46 @@ func TestApplyPreflightScriptRequiresRootOrSudo(t *testing.T) {
 	for _, want := range []string{`if [ "$(id -u)" = "0" ]`, "sudo -n true", "sudo -n bash -c", "no root or passwordless sudo", "Copy the fix commands"} {
 		if !strings.Contains(script, want) {
 			t.Errorf("apply script missing %q:\n%s", want, script)
+		}
+	}
+}
+
+func TestDockerStackAndHelpers(t *testing.T) {
+	project, err := normalizeProject(DeployProject{
+		ServerID: "srv-1", Name: "Resova", Source: "github", Stack: "docker",
+		Repository: "AmadulHaque/resova", Branch: "main", Mode: "managed",
+		TargetPath: "/var/www", RootFolder: "decora-verify-resova",
+	})
+	if err != nil {
+		t.Fatalf("normalize docker project: %v", err)
+	}
+	if project.Stack != "docker" || dockerProjectName(project.RootFolder) != "decora-decora-verify-resova" {
+		t.Fatalf("docker project = %+v name=%q", project, dockerProjectName(project.RootFolder))
+	}
+	steps := buildDeploySteps(DeployProject{
+		Mode: "managed", Stack: "docker", Source: "github",
+		HealthCheckURL: "https://example.com/health",
+	})
+	ids := make([]string, 0, len(steps))
+	for _, step := range steps {
+		ids = append(ids, step.ID)
+	}
+	want := "code,prepare,build,docker,health,switch"
+	if strings.Join(ids, ",") != want {
+		t.Fatalf("docker steps = %v, want %s", ids, want)
+	}
+	prelude := dockerEnvPrelude("/var/www/demo", "/var/www/demo/current") + "\n:\n"
+	checkShellSyntax(t, "docker-prelude.sh", prelude)
+	checkShellSyntax(t, "docker-runtime.sh", dockerRuntimeChecksScript()+"\n:\n")
+	for _, wantText := range []string{`ENV_FILE="$SHARED/.env"`, "APP_KEY", "DECORA_DOCKER_ENV_PY", "port_for_project", "docker_wait_ready", "HOST_PORT"} {
+		if !strings.Contains(prelude, wantText) {
+			t.Errorf("docker prelude missing %q", wantText)
+		}
+	}
+	fix := DockerFixCommands("deploy")
+	for _, wantText := range []string{"systemctl enable --now docker", "usermod -aG docker", "deploy"} {
+		if !strings.Contains(fix, wantText) {
+			t.Errorf("docker fix commands missing %q: %s", wantText, fix)
 		}
 	}
 }

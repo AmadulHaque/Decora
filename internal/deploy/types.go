@@ -20,6 +20,7 @@ var Stacks = []StackSpec{
 	{ID: "python", Label: "Python", Description: "Django, Flask, FastAPI or other WSGI apps.", Icon: "activity"},
 	{ID: "php", Label: "PHP", Description: "Plain PHP apps and Composer projects.", Icon: "code"},
 	{ID: "static", Label: "Static site", Description: "Prebuilt HTML, CSS and browser assets.", Icon: "file"},
+	{ID: "docker", Label: "Docker", Description: "Build and run docker-compose.yml or a Dockerfile on the server.", Icon: "docker"},
 }
 
 type Deployment struct {

@@ -111,6 +111,7 @@ import type {
   DeployStatus,
   DeployZipScan,
   DeployZipInput,
+  DockerDeployStatus,
   DeployResult,
   DeployTemplateInput,
   DeployTemplateResult,
@@ -269,6 +270,8 @@ const WRITE_METHODS = new Set([
   "SaveDeployProject",
   "DeleteDeployProject",
   "StartDeploy",
+  "DeployDockerStop",
+  "DeployDockerRemove",
   "RedeployProject",
   "ConnectGitHub",
   "DisconnectGitHub",
@@ -755,6 +758,14 @@ export const api = {
     call<DeployAccess>("DeployExposeProject", serverId, projectId, input),
   deployPreflight: (serverId: string, project: DeployProject) =>
     call<DeployPreflight>("DeployPreflight", serverId, project),
+  deployDockerStatus: (serverId: string, projectId: string) =>
+    call<DockerDeployStatus>("DeployDockerStatus", serverId, projectId),
+  deployDockerLogs: (serverId: string, projectId: string, tail = 200) =>
+    call<string>("DeployDockerLogs", serverId, projectId, tail),
+  deployDockerStop: (serverId: string, projectId: string) =>
+    call<void>("DeployDockerStop", serverId, projectId),
+  deployDockerRemove: (serverId: string, projectId: string) =>
+    call<void>("DeployDockerRemove", serverId, projectId),
   deployApplyPermissionFix: (serverId: string, project: DeployProject) =>
     call<string>("DeployApplyPermissionFix", serverId, project),
 

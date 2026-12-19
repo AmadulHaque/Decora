@@ -2235,6 +2235,22 @@ func (a *App) DeployPreflight(serverID string, project deploy.DeployProject) (de
 	return a.deploy.Preflight(context.Background(), serverID, project)
 }
 
+func (a *App) DeployDockerStatus(serverID, projectID string) (deploy.DockerDeployStatus, error) {
+	return a.deploy.DeployDockerStatus(context.Background(), serverID, projectID)
+}
+
+func (a *App) DeployDockerLogs(serverID, projectID string, tail int) (string, error) {
+	return a.deploy.DeployDockerLogs(context.Background(), serverID, projectID, tail)
+}
+
+func (a *App) DeployDockerStop(serverID, projectID string) error {
+	return a.deploy.DeployDockerStop(context.Background(), serverID, projectID)
+}
+
+func (a *App) DeployDockerRemove(serverID, projectID string) error {
+	return a.deploy.DeployDockerRemove(context.Background(), serverID, projectID)
+}
+
 func (a *App) TestDeployService(serverID string, service deploy.DeployServiceConfig) (deploy.DeployServiceStatus, error) {
 	return a.deploy.TestDeployService(context.Background(), serverID, service)
 }

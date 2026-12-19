@@ -269,6 +269,7 @@ const STACK_SUGGESTIONS: Record<string, StackServiceSuggestion[]> = {
   python: [{ id: "nginx", engine: "nginx" }],
   php: [{ id: "nginx", engine: "nginx" }],
   static: [{ id: "nginx", engine: "nginx" }],
+  docker: [],
 };
 
 export const ALL_SERVICE_IDS = ["database", "redis", "storage", "nginx", "queue", "scheduler"];

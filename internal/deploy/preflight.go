@@ -181,13 +181,99 @@ func (s *Service) Preflight(ctx context.Context, serverID string, project Deploy
 	}
 	pre := parsePreflight(result.Output, "", target, root)
 	pre.ServerID = serverID
+	if strings.EqualFold(strings.TrimSpace(project.Stack), "docker") {
+		if err := s.dockerPreflight(ctx, serverID, &pre); err != nil {
+			return DeployPreflight{}, fmt.Errorf("docker preflight check failed: %w", err)
+		}
+	}
 	return pre, nil
+}
+
+// DockerFixCommands returns admin commands for Docker deploy prerequisites.
+// They are appended only for Docker projects when preflight finds a gap.
+func DockerFixCommands(user string) string {
+	user = strings.TrimSpace(user)
+	if user == "" {
+		user = "deploy"
+	}
+	return fmt.Sprintf(`
+# Docker: make sure the daemon is running and the deploy user can use it
+systemctl enable --now docker
+if command -v usermod >/dev/null 2>&1; then usermod -aG docker %s; fi
+`, shQuote(user))
+}
+
+const dockerPreflightScript = `if ! command -v docker >/dev/null 2>&1; then
+  printf 'DOCKER	missing	Docker is not installed\n'
+else
+  printf 'DOCKER	ok	Docker is installed\n'
+  if docker info >/dev/null 2>&1; then printf 'DOCKER_DAEMON	ok	Docker daemon is running\n'; else printf 'DOCKER_DAEMON	denied	Docker daemon is not running or this user cannot access it\n'; fi
+  if docker compose version >/dev/null 2>&1; then printf 'DOCKER_COMPOSE	ok	Docker Compose is available\n'; else printf 'DOCKER_COMPOSE	missing	Docker Compose plugin is not installed\n'; fi
+fi
+`
+
+func (s *Service) dockerPreflight(ctx context.Context, serverID string, pre *DeployPreflight) error {
+	res, err := s.remote.Exec(ctx, serverID, dockerPreflightScript)
+	if err != nil {
+		return err
+	}
+	installed := false
+	daemonOK := false
+	composeOK := false
+	for _, raw := range strings.Split(res.Output, "\n") {
+		fields := strings.Split(strings.TrimSpace(raw), "\t")
+		if len(fields) < 2 {
+			continue
+		}
+		switch fields[0] {
+		case "DOCKER":
+			installed = fields[1] == "ok"
+			if installed {
+				pre.Checks = append(pre.Checks, PermissionCheck{ID: "docker", Label: "Docker", Status: "ok", Detail: "Docker is installed"})
+			} else {
+				pre.Checks = append(pre.Checks, PermissionCheck{ID: "docker", Label: "Docker", Status: "missing", Detail: "Docker is not installed"})
+				pre.Missing = append(pre.Missing, "Docker is not installed on this server. Install Docker Engine and the Compose plugin before deploying with Docker.")
+			}
+		case "DOCKER_DAEMON":
+			daemonOK = fields[1] == "ok"
+			if installed {
+				if daemonOK {
+					pre.Checks = append(pre.Checks, PermissionCheck{ID: "docker_daemon", Label: "Docker daemon", Status: "ok", Detail: "Docker daemon is running"})
+				} else {
+					pre.Checks = append(pre.Checks, PermissionCheck{ID: "docker_daemon", Label: "Docker daemon", Status: "missing", Detail: "Docker daemon is not running or not accessible"})
+					pre.Missing = append(pre.Missing, "Docker daemon is not running or not accessible for "+pre.User+": start Docker and allow the deploy user in the docker group.")
+				}
+			}
+		case "DOCKER_COMPOSE":
+			composeOK = fields[1] == "ok"
+			if installed {
+				if composeOK {
+					pre.Checks = append(pre.Checks, PermissionCheck{ID: "docker_compose", Label: "Docker Compose", Status: "ok", Detail: "Docker Compose is available"})
+				} else {
+					pre.Checks = append(pre.Checks, PermissionCheck{ID: "docker_compose", Label: "Docker Compose", Status: "missing", Detail: "Docker Compose plugin is missing"})
+					pre.Missing = append(pre.Missing, "Docker Compose plugin is missing on this server. Install docker-compose-plugin, then press Re-check.")
+				}
+			}
+		}
+	}
+	if installed && (!daemonOK || !composeOK) {
+		pre.FixScript += DockerFixCommands(pre.User)
+	}
+	if len(pre.Missing) == 0 {
+		pre.Summary = "All deploy permissions look good."
+	} else {
+		pre.Summary = fmt.Sprintf("%d permission issue(s) found. Generate/Apply fix before deploying.", len(pre.Missing))
+	}
+	return nil
 }
 
 // BuildApplyPreflightScript wraps the generated fix script so it runs only
 // when the signed-in session already has root or passwordless sudo.
 func BuildApplyPreflightScript(user, targetPath, rootFolder string) string {
-	fix := BuildPermissionFixScript(user, targetPath, rootFolder)
+	return buildApplyScript(BuildPermissionFixScript(user, targetPath, rootFolder))
+}
+
+func buildApplyScript(fix string) string {
 	return fmt.Sprintf(`if [ "$(id -u)" = "0" ]; then
   bash -c %s
 elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
@@ -222,7 +308,11 @@ func (s *Service) ApplyPreflightFix(ctx context.Context, serverID string, projec
 	if !pre.CanApply {
 		return "", errors.New("Decora cannot apply this fix on this connection: no root or passwordless sudo. Copy the generated commands and run them as an administrator.")
 	}
-	script := BuildApplyPreflightScript(pre.User, target, root)
+	fix := BuildPermissionFixScript(pre.User, target, root)
+	if strings.EqualFold(strings.TrimSpace(project.Stack), "docker") {
+		fix += DockerFixCommands(pre.User)
+	}
+	script := buildApplyScript(fix)
 	result, err := s.remote.Exec(ctx, serverID, script)
 	if err != nil {
 		return "", fmt.Errorf("permission fix failed: %w", err)

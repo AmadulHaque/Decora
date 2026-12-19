@@ -89,11 +89,21 @@ func buildDeploySteps(project DeployProject) []DeployStep {
 	if strings.TrimSpace(project.AfterScript) != "" {
 		add("after", "Running After script")
 	}
-	if strings.TrimSpace(project.HealthCheckURL) != "" {
-		add("health", "Checking the site is up")
-	}
-	if project.Mode == "managed" {
-		add("switch", "Switching to the new version")
+	if project.Stack != "docker" {
+		if strings.TrimSpace(project.HealthCheckURL) != "" {
+			add("health", "Checking the site is up")
+		}
+		if project.Mode == "managed" {
+			add("switch", "Switching to the new version")
+		}
+	} else {
+		add("docker", "Starting Docker containers")
+		if strings.TrimSpace(project.HealthCheckURL) != "" {
+			add("health", "Checking the site is up")
+		}
+		if project.Mode == "managed" {
+			add("switch", "Switching to the new version")
+		}
 	}
 	return steps
 }
@@ -441,6 +451,8 @@ func (s *Service) runDeployJob(jobID string, project DeployProject, d *Deploymen
 			err = run.runAfter(i)
 		case "health":
 			err = run.runHealth(i)
+		case "docker":
+			err = run.dockerStart(i)
 		case "switch":
 			err = run.runSwitch(i)
 		}

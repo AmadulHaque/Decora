@@ -239,6 +239,14 @@ func (s *Service) ExposeProject(ctx context.Context, serverID, projectID string,
 	if norm.AppPort > 0 {
 		appPort = strconv.Itoa(norm.AppPort)
 	}
+	if project.Stack == "docker" && appPort == "" {
+		if out, err := s.remote.Exec(ctx, serverID, "cat "+shQuote(base+"/shared/decora-docker-port")+" 2>/dev/null"); err == nil {
+			appPort = strings.TrimSpace(out.Output)
+		}
+		if appPort == "" {
+			return DeployAccess{}, errors.New("this Docker project has no published app port yet; deploy it with Docker first")
+		}
+	}
 	vhost := BuildNginxVhost(project.RootFolder, project.Stack, norm.Domain, norm.Port, docroot, phpSocket, appPort)
 	vhostName := BuildVhostName(project.RootFolder)
 	vhostPath := "/etc/nginx/sites-available/" + vhostName

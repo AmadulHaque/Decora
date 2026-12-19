@@ -475,6 +475,12 @@ func (s *Service) ScanRepository(ctx context.Context, repository, branch string)
 			}
 		}
 	}
+	if hasBase("docker-compose.yml") || hasBase("docker-compose.yaml") || hasBase("compose.yml") || hasBase("compose.yaml") {
+		setStack("docker", "Found Docker Compose file")
+	}
+	if hasBase("Dockerfile") {
+		setStack("docker", "Found Dockerfile")
+	}
 	if hasBase("artisan") {
 		setStack("laravel", "Found artisan")
 	}
