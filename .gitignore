@@ -24,3 +24,12 @@ frontend/dist/*
 # wails generated bindings
 frontend/wailsjs/
 frontend/package.json.md5
+
+# verification screenshots/captures — never commit
+docs/screenshots/
+screenshots/
+captures/
+capture/
+frontend/screenshots/
+frontend/test-results/
+playwright-report/
