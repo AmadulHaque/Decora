@@ -149,7 +149,7 @@ func BuildNginxVhost(rootFolder, stack, domain string, port int, docroot, phpSoc
 
 func BuildAccessURL(ip string, port int, domain string) string {
 	if strings.TrimSpace(domain) != "" {
-		return "https://" + domain
+		return "http://" + strings.TrimSpace(domain)
 	}
 	return fmt.Sprintf("http://%s:%d", strings.TrimSpace(ip), port)
 }
@@ -211,6 +211,11 @@ func (s *Service) ExposeProject(ctx context.Context, serverID, projectID string,
 		used := s.usedAccessPorts(ctx, serverID)
 		if used[norm.Port] {
 			return DeployAccess{}, fmt.Errorf("port %d is already assigned to another Decora project; choose a free port", norm.Port)
+		}
+		if out, _ := s.remote.Exec(ctx, serverID, "ss -ltn 2>/dev/null || netstat -ltn 2>/dev/null || true"); out.Output != "" {
+			if ParseListeningPorts(out.Output)[norm.Port] {
+				return DeployAccess{}, fmt.Errorf("port %d is already in use by another service on this server; choose a free port", norm.Port)
+			}
 		}
 	}
 	base := deployBasePath(project.TargetPath, project.RootFolder)

@@ -62,7 +62,7 @@ func TestBuildNginxVhostStaticLaravelAndDomain(t *testing.T) {
 	if got := BuildAccessURL("203.0.113.10", 8123, ""); got != "http://203.0.113.10:8123" {
 		t.Errorf("url = %q", got)
 	}
-	if got := BuildAccessURL("203.0.113.10", 8124, "app.example.com"); got != "https://app.example.com" {
+	if got := BuildAccessURL("203.0.113.10", 8124, "app.example.com"); got != "http://app.example.com" {
 		t.Errorf("domain url = %q", got)
 	}
 }
