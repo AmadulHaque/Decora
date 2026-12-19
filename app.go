@@ -2233,10 +2233,26 @@ func (a *App) AgentRollbackAction(serverID, actionID string) (agent.Conversation
 	return a.agent.RollbackAction(context.Background(), serverID, actionID)
 }
 
-func (a *App) AgentAudit(serverID string, limit int) ([]agent.AuditEvent, error) {
-	return a.agent.Audit(context.Background(), serverID, limit)
+func (a *App) AgentAudit(serverID string, limit, offset int) (agent.AuditPage, error) {
+	return a.agent.AuditPage(context.Background(), serverID, limit, offset)
 }
 
 func (a *App) AgentExportAudit(serverID string) (string, error) {
 	return a.agent.ExportAudit(context.Background(), serverID)
+}
+
+func (a *App) AgentConversations(serverID string, page, pageSize int) (agent.ConversationPage, error) {
+	return a.agent.ConversationsPage(context.Background(), serverID, page, pageSize)
+}
+
+func (a *App) AgentRules(serverID string) ([]agent.Rule, error) {
+	return a.agent.Rules(context.Background(), serverID)
+}
+
+func (a *App) AgentSaveRule(serverID string, in agent.RuleInput) ([]agent.Rule, error) {
+	return a.agent.SaveRule(context.Background(), serverID, in)
+}
+
+func (a *App) AgentDeleteRule(serverID, ruleID string) ([]agent.Rule, error) {
+	return a.agent.DeleteRule(context.Background(), serverID, ruleID)
 }

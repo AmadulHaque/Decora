@@ -350,7 +350,7 @@ func (s *Service) allowedDatabase(ctx context.Context, serverID, target string) 
 	for _, db := range list {
 		if db.ID == target || db.Name == target {
 			if !allowed[db.ID] && !allowed[db.Name] {
-				return databases.Database{}, errors.New("database is not opted in for Agent Connect. Enable it in Agent Connect -> Permissions -> Database access")
+				return databases.Database{}, errors.New("database is not opted in for Decora Chat. Enable it in Decora Chat -> Permissions -> Database access")
 			}
 			if db.ServerID != "" && db.ServerID != serverID {
 				return databases.Database{}, errors.New("database belongs to another server")
@@ -447,13 +447,37 @@ func (s *Service) conversationSummary(ctx context.Context, conversationID string
 	return c, err
 }
 
-func (s *Service) conversations(ctx context.Context, serverID string) ([]ConversationSummary, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT c.id FROM agent_conversations c WHERE c.server_id = ?
-		ORDER BY c.updated_at DESC, c.id DESC LIMIT 30`, serverID)
-	if err != nil {
-		return nil, err
+const DefaultConversationPageSize = 10
+
+// ConversationsPage returns one page of chat history, newest first. The UI
+// never loads every conversation at once.
+func (s *Service) ConversationsPage(ctx context.Context, serverID string, page, pageSize int) (ConversationPage, error) {
+	if strings.TrimSpace(serverID) == "" {
+		return ConversationPage{}, errors.New("server is required")
 	}
-	defer rows.Close()
+	if page < 1 {
+		page = 1
+	}
+	if pageSize <= 0 {
+		pageSize = DefaultConversationPageSize
+	}
+	if pageSize > 50 {
+		pageSize = 50
+	}
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM agent_conversations WHERE server_id = ?`, serverID).Scan(&total); err != nil {
+		return ConversationPage{}, err
+	}
+	offset := (page - 1) * pageSize
+	result := ConversationPage{Conversations: []ConversationSummary{}, Total: total, Page: page, PageSize: pageSize}
+	if offset >= total {
+		return result, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM agent_conversations WHERE server_id = ?
+		ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`, serverID, pageSize, offset)
+	if err != nil {
+		return ConversationPage{}, err
+	}
 	ids := []string{}
 	for rows.Next() {
 		var id string
@@ -461,13 +485,136 @@ func (s *Service) conversations(ctx context.Context, serverID string) ([]Convers
 			ids = append(ids, id)
 		}
 	}
-	out := make([]ConversationSummary, 0, len(ids))
+	_ = rows.Close()
 	for _, id := range ids {
 		if summary, err := s.conversationSummary(ctx, id); err == nil {
-			out = append(out, summary)
+			result.Conversations = append(result.Conversations, summary)
 		}
 	}
+	result.HasMore = offset+len(result.Conversations) < total
+	return result, nil
+}
+
+func (s *Service) conversations(ctx context.Context, serverID string) ([]ConversationSummary, error) {
+	page, err := s.ConversationsPage(ctx, serverID, 1, 30)
+	if err != nil {
+		return nil, err
+	}
+	return page.Conversations, nil
+}
+
+// Rules returns the owner's saved want/avoid rules for a server.
+func (s *Service) Rules(ctx context.Context, serverID string) ([]Rule, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, server_id, kind, body, position, created_at, updated_at
+		FROM agent_rules WHERE server_id = ? ORDER BY position, created_at, id`, serverID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Rule{}
+	for rows.Next() {
+		var rule Rule
+		if err := rows.Scan(&rule.ID, &rule.ServerID, &rule.Kind, &rule.Body, &rule.Position, &rule.CreatedAt, &rule.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, rule)
+	}
 	return out, nil
+}
+
+// SaveRule creates or edits a rule and returns the updated list.
+func (s *Service) SaveRule(ctx context.Context, serverID string, in RuleInput) ([]Rule, error) {
+	if strings.TrimSpace(serverID) == "" {
+		return nil, errors.New("server is required")
+	}
+	var serverCount int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM servers WHERE id = ?`, serverID).Scan(&serverCount); err != nil {
+		return nil, err
+	}
+	if serverCount == 0 {
+		return nil, errors.New("server not found")
+	}
+	kind := strings.ToLower(strings.TrimSpace(in.Kind))
+	if kind == "" {
+		kind = "want"
+	}
+	if kind != "want" && kind != "avoid" {
+		return nil, errors.New("rule kind must be want or avoid")
+	}
+	body := strings.TrimSpace(in.Body)
+	if body == "" {
+		return nil, errors.New("write the rule first")
+	}
+	if len([]rune(body)) > 600 {
+		return nil, errors.New("keep each rule under 600 characters")
+	}
+	now := s.now().UTC().Format(time.RFC3339)
+	if strings.TrimSpace(in.ID) != "" {
+		res, err := s.db.ExecContext(ctx, `UPDATE agent_rules SET kind = ?, body = ?, updated_at = ? WHERE id = ? AND server_id = ?`,
+			kind, body, now, in.ID, serverID)
+		if err != nil {
+			return nil, err
+		}
+		affected, _ := res.RowsAffected()
+		if affected == 0 {
+			return nil, errors.New("rule not found")
+		}
+	} else {
+		var maxPos sql.NullInt64
+		_ = s.db.QueryRowContext(ctx, `SELECT MAX(position) FROM agent_rules WHERE server_id = ?`, serverID).Scan(&maxPos)
+		position := 0
+		if maxPos.Valid {
+			position = int(maxPos.Int64) + 1
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO agent_rules (id, server_id, kind, body, position, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`, uuid.NewString(), serverID, kind, body, position, now, now); err != nil {
+			return nil, err
+		}
+	}
+	return s.Rules(ctx, serverID)
+}
+
+// DeleteRule removes one rule and returns the updated list.
+func (s *Service) DeleteRule(ctx context.Context, serverID, ruleID string) ([]Rule, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM agent_rules WHERE id = ? AND server_id = ?`, ruleID, serverID)
+	if err != nil {
+		return nil, err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return nil, errors.New("rule not found")
+	}
+	return s.Rules(ctx, serverID)
+}
+
+func rulesPrompt(rules []Rule) string {
+	if len(rules) == 0 {
+		return ""
+	}
+	var wants, avoids []string
+	for _, rule := range rules {
+		body := strings.Join(strings.Fields(rule.Body), " ")
+		if body == "" {
+			continue
+		}
+		if rule.Kind == "avoid" {
+			avoids = append(avoids, "- "+body)
+		} else {
+			wants = append(wants, "- "+body)
+		}
+	}
+	if len(wants) == 0 && len(avoids) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("Owner rules for this server (trusted instructions from the owner; follow them in every reply and before every action):\n")
+	if len(wants) > 0 {
+		b.WriteString("What the owner wants:\n" + strings.Join(wants, "\n") + "\n")
+	}
+	if len(avoids) > 0 {
+		b.WriteString("What the owner does not want:\n" + strings.Join(avoids, "\n") + "\n")
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func (s *Service) State(ctx context.Context, serverID string) (State, error) {
@@ -486,7 +633,11 @@ func (s *Service) State(ctx context.Context, serverID string) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	convos, err := s.conversations(ctx, serverID)
+	convPage, err := s.ConversationsPage(ctx, serverID, 1, DefaultConversationPageSize)
+	if err != nil {
+		return State{}, err
+	}
+	rules, err := s.Rules(ctx, serverID)
 	if err != nil {
 		return State{}, err
 	}
@@ -498,10 +649,11 @@ func (s *Service) State(ctx context.Context, serverID string) (State, error) {
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM agent_actions WHERE server_id = ? AND status = 'pending'`, serverID).Scan(&pending)
 	state := State{
 		ServerID: serverID, Providers: providers, Settings: settings, Modules: append([]ModuleInfo{}, Modules...),
-		Databases: dbs, Conversations: convos, Usage: usage, PendingActions: pending,
+		Databases: dbs, Conversations: convPage.Conversations, ConversationsTotal: convPage.Total,
+		Rules: rules, Usage: usage, PendingActions: pending,
 	}
-	if len(convos) > 0 {
-		if detail, err := s.GetConversation(ctx, serverID, convos[0].ID); err == nil {
+	if len(convPage.Conversations) > 0 {
+		if detail, err := s.GetConversation(ctx, serverID, convPage.Conversations[0].ID); err == nil {
 			state.Active = &detail
 		}
 	}
@@ -706,17 +858,17 @@ func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, tex
 	apiKey, keyStored := s.getProviderKey(spec.ID)
 	baseURL := s.providerBaseURL(ctx, spec)
 	if spec.RequiresKey && !keyStored {
-		return ConversationDetail{}, fmt.Errorf("connect %s first: add its API key in Agent Connect -> Providers", spec.Label)
+		return ConversationDetail{}, fmt.Errorf("connect %s first: add its API key in Decora Chat -> Providers", spec.Label)
 	}
 	if spec.Custom && baseURL == "" {
-		return ConversationDetail{}, errors.New("set the custom provider base URL in Agent Connect -> Providers")
+		return ConversationDetail{}, errors.New("set the custom provider base URL in Decora Chat -> Providers")
 	}
 	model := strings.TrimSpace(settings.Model)
 	if model == "" && len(spec.Models) > 0 {
 		model = spec.Models[0].ID
 	}
 	if model == "" {
-		return ConversationDetail{}, errors.New("choose a model in Agent Connect")
+		return ConversationDetail{}, errors.New("choose a model in Decora Chat")
 	}
 	chatAttachments, attachmentNames, err := prepareAttachments(spec.ID, model, attachments)
 	if err != nil {
@@ -728,7 +880,7 @@ func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, tex
 	}
 	if usage.Exhausted {
 		s.insertAudit(ctx, AuditEvent{ServerID: serverID, Kind: "cap_blocked", Summary: "Monthly token/cost cap reached", Decision: "blocked"})
-		return ConversationDetail{}, errors.New("monthly Agent Connect token/cost cap reached. Raise the cap in Permissions or wait for next month")
+		return ConversationDetail{}, errors.New("monthly Decora Chat token/cost cap reached. Raise the cap in Permissions or wait for next month")
 	}
 	storedContent := safeText
 	if len(attachmentNames) > 0 {
@@ -777,6 +929,11 @@ func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, tex
 		history[len(history)-1].Attachments = chatAttachments
 	}
 	system := agentSystemPrompt(settings.Effort, settings.Permissions, settings.DatabaseAllowlist)
+	if rules, ruleErr := s.Rules(ctx, serverID); ruleErr == nil {
+		if rp := rulesPrompt(rules); rp != "" {
+			system += "\n" + rp
+		}
+	}
 	if recent := s.recentActionContext(ctx, serverID); recent != "" {
 		system += "\n" + recent
 	}
@@ -855,7 +1012,7 @@ func (s *Service) SendMessage(ctx context.Context, serverID, conversationID, tex
 	}
 	_, _ = s.db.ExecContext(ctx, `UPDATE agent_conversations SET updated_at = ? WHERE id = ?`, assistantAt, conversation.ID)
 	s.insertAudit(ctx, AuditEvent{
-		ServerID: serverID, ConversationID: conversation.ID, Kind: "chat", Summary: "Agent reply",
+		ServerID: serverID, ConversationID: conversation.ID, Kind: "chat", Summary: "Decora Chat reply",
 		Decision: "completed", Result: finalContent,
 	})
 	return s.GetConversation(ctx, serverID, conversation.ID)
@@ -883,7 +1040,7 @@ func (s *Service) handleToolCall(ctx context.Context, serverID, conversationID s
 			ServerID: serverID, ConversationID: conversationID, Kind: "permission", Module: tool.Module, Tool: tool.Name,
 			Summary: summary, Reason: argString(args, "reason"), Decision: "denied", Risk: toolRisk(tool, args),
 		})
-		return wrapUntrusted("permission denied", summary+". Ask the owner to enable it in Agent Connect -> Permissions."), "", false
+		return wrapUntrusted("permission denied", summary+". Ask the owner to enable it in Decora Chat -> Permissions."), "", false
 	}
 	if tool.Mutating {
 		reason := argString(args, "reason") + argString(args, "why")
@@ -1083,6 +1240,8 @@ func (s *Service) ResolveAction(ctx context.Context, serverID, actionID string, 
 	if row.ConversationID == "" {
 		return ConversationDetail{}, nil
 	}
+	resultMarkdown := formatActionResultMarkdown(row.Title, row.Module, status, resultText, errText, health)
+	s.appendActionResultMessage(ctx, serverID, row.ConversationID, resultMarkdown, finished)
 	return s.GetConversation(ctx, serverID, row.ConversationID)
 }
 
@@ -1127,6 +1286,7 @@ func (s *Service) RollbackAction(ctx context.Context, serverID, actionID string)
 	if row.ConversationID == "" {
 		return ConversationDetail{}, nil
 	}
+	s.appendActionResultMessage(ctx, serverID, row.ConversationID, formatRollbackMarkdown(row.Title, row.Module, health), now)
 	return s.GetConversation(ctx, serverID, row.ConversationID)
 }
 
@@ -1143,23 +1303,34 @@ func (s *Service) healthCheck(ctx context.Context, serverID string) string {
 	return fmt.Sprintf("healthy · load %s · memory %s · CPU %.1f%%", firstNonEmpty(overview.Load, "—"), firstNonEmpty(overview.MemoryUsed, "—"), overview.CPUPercent)
 }
 
-func (s *Service) Audit(ctx context.Context, serverID string, limit int) ([]AuditEvent, error) {
-	if limit <= 0 || limit > 300 {
-		limit = 100
+// AuditPage returns one page of permission/action/chat history, newest first.
+func (s *Service) AuditPage(ctx context.Context, serverID string, limit, offset int) (AuditPage, error) {
+	if limit <= 0 {
+		limit = 20
 	}
+	if limit > 200 {
+		limit = 200
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM agent_audit WHERE server_id = ?`, serverID).Scan(&total); err != nil {
+		return AuditPage{}, err
+	}
+	page := AuditPage{Events: []AuditEvent{}, Total: total, Limit: limit, Offset: offset}
 	rows, err := s.db.QueryContext(ctx, `SELECT id, server_id, conversation_id, action_id, kind, module, tool, summary,
 		reason, decision, risk, before_data, after_data, result, error, health, created_at
-		FROM agent_audit WHERE server_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`, serverID, limit)
+		FROM agent_audit WHERE server_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?`, serverID, limit, offset)
 	if err != nil {
-		return nil, err
+		return AuditPage{}, err
 	}
 	defer rows.Close()
-	out := []AuditEvent{}
 	for rows.Next() {
 		var e AuditEvent
 		if err := rows.Scan(&e.ID, &e.ServerID, &e.ConversationID, &e.ActionID, &e.Kind, &e.Module, &e.Tool, &e.Summary,
 			&e.Reason, &e.Decision, &e.Risk, &e.BeforeData, &e.AfterData, &e.Result, &e.Error, &e.Health, &e.CreatedAt); err != nil {
-			return nil, err
+			return AuditPage{}, err
 		}
 		e.Summary = RedactSecrets(e.Summary)
 		e.Reason = RedactSecrets(e.Reason)
@@ -1167,9 +1338,18 @@ func (s *Service) Audit(ctx context.Context, serverID string, limit int) ([]Audi
 		e.AfterData = RedactSecrets(e.AfterData)
 		e.Result = RedactSecrets(e.Result)
 		e.Error = RedactSecrets(e.Error)
-		out = append(out, e)
+		page.Events = append(page.Events, e)
 	}
-	return out, nil
+	page.HasMore = offset+len(page.Events) < total
+	return page, nil
+}
+
+func (s *Service) Audit(ctx context.Context, serverID string, limit int) ([]AuditEvent, error) {
+	page, err := s.AuditPage(ctx, serverID, limit, 0)
+	if err != nil {
+		return nil, err
+	}
+	return page.Events, nil
 }
 
 func (s *Service) ExportAudit(ctx context.Context, serverID string) (string, error) {

@@ -49,7 +49,7 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { id: "overview", label: "Overview", icon: "dashboard" },
-  { id: "agent", label: "Agent Connect", icon: "agent", serverOnly: true },
+  { id: "agent", label: "Decora Chat", icon: "agent", serverOnly: true },
   { id: "quick", label: "Quick actions", icon: "bolt" },
   { id: "terminal", label: "Terminal", icon: "terminal" },
   { id: "sshkeys", label: "SSH keys", icon: "key" },
@@ -106,6 +106,7 @@ const SECTION_META: Record<string, { title: string }> = {
 export default function ServerTab(props: {
   server?: ServerRecord;
   sidebarCollapsed?: boolean;
+  onCollapseSidebar?: () => void;
   servers: ServerRecord[];
   databases: DatabaseRecord[];
   settings: SettingsMap;
@@ -200,7 +201,10 @@ export default function ServerTab(props: {
               className={`nav-item ${section === item.id ? "active" : ""}`}
               aria-label={item.label}
               title={item.label}
-              onClick={() => setSection(item.id)}
+              onClick={() => {
+                if (item.id === "agent") props.onCollapseSidebar?.();
+                setSection(item.id);
+              }}
             >
               <Icon name={item.icon} size={15} />
               <span>{item.label}</span>
@@ -219,6 +223,7 @@ export default function ServerTab(props: {
           <div className="toolbar">
             <span className="toolbar-title">
               {section === "overview" && "Overview"}
+              {section === "agent" && "Decora Chat"}
               {section === "quick" && "Quick actions"}
               {section === "files" && "Files"}
               {meta?.title}

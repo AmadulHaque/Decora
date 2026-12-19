@@ -44,6 +44,7 @@ var Modules = []ModuleInfo{
 	{ID: "cron", Label: "Cron jobs", Description: "User cron jobs and variables."},
 	{ID: "users", Label: "Users", Description: "Users, groups and account locking."},
 	{ID: "firewall", Label: "Firewall", Description: "UFW rules, defaults and firewall state."},
+	{ID: "chat", Label: "Decora Chat", Description: "Conversation history, model selection, owner rules and settings."},
 }
 
 func validModule(id string) bool {
@@ -137,6 +138,30 @@ type UsageSummary struct {
 	Exhausted   bool    `json:"exhausted"`
 }
 
+type Rule struct {
+	ID        string `json:"id"`
+	ServerID  string `json:"serverId"`
+	Kind      string `json:"kind"` // want or avoid
+	Body      string `json:"body"`
+	Position  int    `json:"position"`
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+type RuleInput struct {
+	ID   string `json:"id,omitempty"`
+	Kind string `json:"kind"`
+	Body string `json:"body"`
+}
+
+type ConversationPage struct {
+	Conversations []ConversationSummary `json:"conversations"`
+	Total         int                   `json:"total"`
+	Page          int                   `json:"page"`
+	PageSize      int                   `json:"pageSize"`
+	HasMore       bool                  `json:"hasMore"`
+}
+
 type ConversationSummary struct {
 	ID           string `json:"id"`
 	ServerID     string `json:"serverId"`
@@ -212,14 +237,24 @@ type AuditEvent struct {
 	CreatedAt      string `json:"createdAt"`
 }
 
+type AuditPage struct {
+	Events  []AuditEvent `json:"events"`
+	Total   int          `json:"total"`
+	Limit   int          `json:"limit"`
+	Offset  int          `json:"offset"`
+	HasMore bool         `json:"hasMore"`
+}
+
 type State struct {
-	ServerID       string                `json:"serverId"`
-	Providers      []ProviderStatus      `json:"providers"`
-	Settings       ServerSettings        `json:"settings"`
-	Modules        []ModuleInfo          `json:"modules"`
-	Databases      []DatabaseChoice      `json:"databases"`
-	Conversations  []ConversationSummary `json:"conversations"`
-	Active         *ConversationDetail   `json:"active,omitempty"`
-	Usage          UsageSummary          `json:"usage"`
-	PendingActions int                   `json:"pendingActions"`
+	ServerID           string                `json:"serverId"`
+	Providers          []ProviderStatus      `json:"providers"`
+	Settings           ServerSettings        `json:"settings"`
+	Modules            []ModuleInfo          `json:"modules"`
+	Databases          []DatabaseChoice      `json:"databases"`
+	Conversations      []ConversationSummary `json:"conversations"`
+	ConversationsTotal int                   `json:"conversationsTotal"`
+	Rules              []Rule                `json:"rules"`
+	Active             *ConversationDetail   `json:"active,omitempty"`
+	Usage              UsageSummary          `json:"usage"`
+	PendingActions     int                   `json:"pendingActions"`
 }

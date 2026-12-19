@@ -348,9 +348,17 @@ func TestToolCoverageAllModules(t *testing.T) {
 		covered[tool.Module] = true
 	}
 	for _, module := range Modules {
+		if module.ID == "chat" {
+			// Decora Chat is a permission-only module for history, models, rules
+			// and settings; it has no server mutation tools by design.
+			continue
+		}
 		if !covered[module.ID] {
 			t.Errorf("module %s has no agent tools", module.ID)
 		}
+	}
+	if len(Modules) != 17 {
+		t.Errorf("permission modules = %d, want 17 (all 16 server modules + Decora Chat)", len(Modules))
 	}
 }
 
@@ -726,4 +734,161 @@ func min(a, b int) int {
 		return a
 	}
 	return b
+}
+
+func TestDecoraChatRulesSavedAndIncludedInAgentContext(t *testing.T) {
+	ctx := context.Background()
+	sp := newScriptedProvider(t, openaiTextResponse("Understood, rules noted.", 20, 5))
+	svc, _, _, _ := setupCustomAgent(t, sp, Permissions{"overview": {Read: true}}, nil)
+
+	rules, err := svc.SaveRule(ctx, "srv-1", RuleInput{Kind: "want", Body: "Prefer systemd restarts first"})
+	if err != nil || len(rules) != 1 || rules[0].Kind != "want" {
+		t.Fatalf("save want rule = %+v err=%v", rules, err)
+	}
+	wantID := rules[0].ID
+	rules, err = svc.SaveRule(ctx, "srv-1", RuleInput{Kind: "avoid", Body: "Do not delete logs without approval"})
+	if err != nil || len(rules) != 2 {
+		t.Fatalf("save avoid rule = %+v err=%v", rules, err)
+	}
+	rules, err = svc.SaveRule(ctx, "srv-1", RuleInput{ID: wantID, Kind: "want", Body: "Always show a diff before writes"})
+	if err != nil || len(rules) != 2 || rules[0].Body != "Always show a diff before writes" {
+		t.Fatalf("edit rule = %+v err=%v", rules, err)
+	}
+	if _, err := svc.SaveRule(ctx, "srv-1", RuleInput{Kind: "other", Body: "bad"}); err == nil {
+		t.Error("invalid rule kind should fail")
+	}
+	if _, err := svc.SaveRule(ctx, "srv-1", RuleInput{Kind: "want", Body: "   "}); err == nil {
+		t.Error("empty rule should fail")
+	}
+
+	if _, err := svc.SendMessage(ctx, "srv-1", "", "Say hello", nil); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	request := sp.requestText()
+	for _, phrase := range []string{"Owner rules for this server", "What the owner wants", "Always show a diff before writes", "What the owner does not want", "Do not delete logs without approval"} {
+		if !strings.Contains(request, phrase) {
+			t.Errorf("agent request missing rule context %q", phrase)
+		}
+	}
+	state, err := svc.State(ctx, "srv-1")
+	if err != nil || len(state.Rules) != 2 {
+		t.Fatalf("state rules = %+v err=%v", state.Rules, err)
+	}
+	remaining, err := svc.DeleteRule(ctx, "srv-1", wantID)
+	if err != nil || len(remaining) != 1 || remaining[0].Kind != "avoid" {
+		t.Fatalf("delete rule = %+v err=%v", remaining, err)
+	}
+	if _, err := svc.DeleteRule(ctx, "srv-1", "missing"); err == nil {
+		t.Error("deleting a missing rule should fail")
+	}
+}
+
+func TestDecoraChatConversationAndAuditPagination(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, _ := newAgentTest(t)
+	for i := 0; i < 25; i++ {
+		if _, err := svc.createConversation(ctx, "srv-1", fmt.Sprintf("Chat %02d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page1, err := svc.ConversationsPage(ctx, "srv-1", 1, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page1.Total != 25 || len(page1.Conversations) != 10 || !page1.HasMore || page1.Page != 1 {
+		t.Fatalf("conversation page 1 = total %d len %d more %v page %d", page1.Total, len(page1.Conversations), page1.HasMore, page1.Page)
+	}
+	page3, err := svc.ConversationsPage(ctx, "srv-1", 3, 10)
+	if err != nil || len(page3.Conversations) != 5 || page3.HasMore {
+		t.Fatalf("conversation page 3 = len %d more %v err %v", len(page3.Conversations), page3.HasMore, err)
+	}
+	seen := map[string]bool{}
+	for _, page := range []ConversationPage{page1, page3} {
+		for _, conv := range page.Conversations {
+			if seen[conv.ID] {
+				t.Errorf("conversation %s appeared on multiple pages", conv.ID)
+			}
+			seen[conv.ID] = true
+		}
+	}
+	state, err := svc.State(ctx, "srv-1")
+	if err != nil || state.ConversationsTotal != 25 || len(state.Conversations) != 10 {
+		t.Fatalf("state pagination = total %d len %d err %v", state.ConversationsTotal, len(state.Conversations), err)
+	}
+
+	for i := 0; i < 35; i++ {
+		svc.insertAudit(ctx, AuditEvent{ServerID: "srv-1", Kind: "chat", Summary: fmt.Sprintf("Event %02d", i), Decision: "completed"})
+	}
+	audit1, err := svc.AuditPage(ctx, "srv-1", 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if audit1.Total != 35 || len(audit1.Events) != 10 || !audit1.HasMore || audit1.Offset != 0 {
+		t.Fatalf("audit page 1 = %+v", audit1)
+	}
+	audit4, err := svc.AuditPage(ctx, "srv-1", 10, 30)
+	if err != nil || len(audit4.Events) != 5 || audit4.HasMore {
+		t.Fatalf("audit page 4 = len %d more %v err %v", len(audit4.Events), audit4.HasMore, err)
+	}
+	auditIDs := map[string]bool{}
+	for _, page := range []AuditPage{audit1, audit4} {
+		for _, event := range page.Events {
+			if auditIDs[event.ID] {
+				t.Errorf("audit event %s repeated across pages", event.ID)
+			}
+			auditIDs[event.ID] = true
+		}
+	}
+}
+
+func TestActionResultMessageIsRenderedMarkdown(t *testing.T) {
+	ctx := context.Background()
+	args, _ := json.Marshal(map[string]any{
+		"path": "/etc/app.conf", "content": "port=9090\n", "reason": "Switch the app port to 9090 as requested",
+	})
+	sp := newScriptedProvider(t, openaiToolCallResponse("files_write", string(args)), openaiTextResponse("Approval needed", 1, 1))
+	svc, _, _, _ := setupCustomAgent(t, sp, Permissions{"files": {Read: true, Write: true}}, nil)
+	detail, err := svc.SendMessage(ctx, "srv-1", "", "Change the app port", nil)
+	if err != nil || len(detail.Actions) != 1 {
+		t.Fatalf("send = %+v err=%v", detail, err)
+	}
+	actionID := detail.Actions[0].ID
+	beforeMessages := len(detail.Messages)
+	detail, err = svc.ResolveAction(ctx, "srv-1", actionID, true, "")
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if len(detail.Messages) != beforeMessages+1 {
+		t.Fatalf("expected action result chat message, messages %d -> %d", beforeMessages, len(detail.Messages))
+	}
+	resultMessage := detail.Messages[len(detail.Messages)-1]
+	if resultMessage.Role != "assistant" {
+		t.Errorf("action result role = %q", resultMessage.Role)
+	}
+	for _, want := range []string{"### Action completed", "| Check | Detail |", "| Module | Files |", "| Status | **Completed** |", "| Path | /etc/app.conf |"} {
+		if !strings.Contains(resultMessage.Content, want) {
+			t.Errorf("action result markdown missing %q in:\n%s", want, resultMessage.Content)
+		}
+	}
+	if strings.Contains(resultMessage.Content, `\n`) {
+		t.Errorf("action result chat markdown contains literal backslash-n:\n%s", resultMessage.Content)
+	}
+	if strings.Contains(resultMessage.Content, `{"`) {
+		t.Errorf("action result chat markdown contains raw JSON:\n%s", resultMessage.Content)
+	}
+
+	formatted := formatActionResultMarkdown("Update service", "processes", ActionSucceeded, `{"message":"Restarted\nworker","output":"line one\nline two","exitCode":0}`, "", "healthy · load 0.4")
+	if strings.Contains(formatted, `\n`) {
+		t.Errorf("formatted result leaks literal escape:\n%s", formatted)
+	}
+	if !strings.Contains(formatted, "```text\nline one\nline two\n```") {
+		t.Errorf("multiline output should be a real code block:\n%s", formatted)
+	}
+	if !strings.Contains(formatted, "| Exit Code | 0 |") || !strings.Contains(formatted, "| Status | **Completed** |") {
+		t.Errorf("formatted result table incomplete:\n%s", formatted)
+	}
+	failed := formatActionResultMarkdown("Broken", "files", ActionFailed, "", "permission denied\nsecond line", "")
+	if !strings.Contains(failed, "### Action failed") || !strings.Contains(failed, "What went wrong") {
+		t.Errorf("failure markdown missing:\n%s", failed)
+	}
 }

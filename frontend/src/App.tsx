@@ -470,6 +470,7 @@ export default function App() {
                 <ServerTab
                   server={server}
                   sidebarCollapsed={sidebarCollapsed}
+                  onCollapseSidebar={() => setSidebarCollapsed(true)}
                   servers={servers}
                   databases={databases}
                   settings={settings}

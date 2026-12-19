@@ -2102,6 +2102,30 @@ export interface AgentUsageSummary {
   exhausted: boolean;
 }
 
+export interface AgentRule {
+  id: string;
+  serverId: string;
+  kind: "want" | "avoid" | string;
+  body: string;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentRuleInput {
+  id?: string;
+  kind: string;
+  body: string;
+}
+
+export interface AgentConversationPage {
+  conversations: AgentConversationSummary[];
+  total: number;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+}
+
 export interface AgentConversationSummary {
   id: string;
   serverId: string;
@@ -2177,6 +2201,14 @@ export interface AgentAuditEvent {
   createdAt: string;
 }
 
+export interface AgentAuditPage {
+  events: AgentAuditEvent[];
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+}
+
 export interface AgentState {
   serverId: string;
   providers: AgentProviderStatus[];
@@ -2184,6 +2216,8 @@ export interface AgentState {
   modules: AgentModuleInfo[];
   databases: AgentDatabaseChoice[];
   conversations: AgentConversationSummary[];
+  conversationsTotal: number;
+  rules: AgentRule[];
   active?: AgentConversationDetail;
   usage: AgentUsageSummary;
   pendingActions: number;

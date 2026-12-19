@@ -1,23 +1,34 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ClipboardSetText } from "../../../wailsjs/runtime/runtime";
 import { api, errorMessage } from "../../lib/api";
+import { actionResultMarkdown, prettyJSON } from "../../lib/agentMarkdown";
 import { renderMarkdown } from "../../lib/markdown";
 import { toast } from "../../lib/toast";
 import type {
   AgentActionView,
   AgentAttachmentInput,
   AgentAuditEvent,
+  AgentChatMessage,
   AgentConversationDetail,
+  AgentConversationSummary,
   AgentModelsResult,
   AgentPermission,
   AgentPermissions,
+  AgentRule,
   AgentServerSettingsInput,
   AgentState,
 } from "../../lib/types";
-import { Icon, Spinner } from "../../components/ui";
+import { Icon, Modal, Spinner } from "../../components/ui";
 
-type SettingsTab = "permissions" | "providers" | "audit";
-type Preset = "read" | "read_write" | "read_delete" | "read_deploy" | "all";
+type SettingsTab = "permissions" | "rules" | "providers" | "audit";
+type Preset = "read_only" | "read_write" | "read_delete" | "read_deploy" | "all";
+
+interface StreamState {
+  messageId: string;
+  chunks: string[];
+  index: number;
+  shown: string;
+}
 
 const EFFORTS = [
   { value: "low", label: "Low" },
@@ -34,7 +45,7 @@ const ACCESS_LABELS: Record<string, string> = {
 };
 
 const PRESETS: { id: Preset; label: string }[] = [
-  { id: "read", label: "Read" },
+  { id: "read_only", label: "Read only" },
   { id: "read_write", label: "Read+Write" },
   { id: "read_delete", label: "Read+Delete" },
   { id: "read_deploy", label: "Read+Deploy" },
@@ -43,6 +54,8 @@ const PRESETS: { id: Preset; label: string }[] = [
 
 const IMAGE_MIMES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const TEXT_FILE_RE = /\.(txt|md|json|csv|log|ya?ml|xml)$/i;
+const CONVERSATION_PAGE_SIZE = 10;
+const AUDIT_PAGE_SIZE = 10;
 
 function emptyPermission(): AgentPermission {
   return { read: false, write: false, deploy: false, delete: false };
@@ -140,6 +153,54 @@ async function copyText(text: string): Promise<void> {
   }
 }
 
+function splitStreamChunks(content: string): string[] {
+  const lines = content.split("\n");
+  const chunks: string[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (
+      line.trim().startsWith("|") &&
+      i + 1 < lines.length &&
+      /^\s*\|?\s*:?-{2,}:?/.test(lines[i + 1])
+    ) {
+      chunks.push(`${line}\n${lines[i + 1]}\n`);
+      i += 2;
+      while (i < lines.length && lines[i].includes("|") && lines[i].trim() !== "") {
+        chunks.push(`${lines[i]}\n`);
+        i++;
+      }
+      continue;
+    }
+    if (line.trim().startsWith("```")) {
+      let end = i + 1;
+      while (end < lines.length && !lines[end].trim().startsWith("```")) end++;
+      if (end < lines.length) end += 1;
+      chunks.push(`${lines.slice(i, end).join("\n")}\n`);
+      i = end;
+      continue;
+    }
+    if (line.length > 90 && !/[*_`\[\]|#]/.test(line)) {
+      const words = line.split(" ");
+      let current = "";
+      for (const word of words) {
+        if (current && (current + " " + word).length > 52) {
+          chunks.push(current + " ");
+          current = word;
+        } else {
+          current = current ? current + " " + word : word;
+        }
+      }
+      if (current) chunks.push(current + "\n");
+      i++;
+      continue;
+    }
+    chunks.push(`${line}\n`);
+    i++;
+  }
+  return chunks.length > 0 ? chunks : [content];
+}
+
 export default function ServerAgent(props: { serverId: string }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("permissions");
@@ -154,10 +215,24 @@ export default function ServerAgent(props: { serverId: string }) {
   const [sending, setSending] = useState(false);
   const [actionBusy, setActionBusy] = useState("");
   const [confirmTexts, setConfirmTexts] = useState<Record<string, string>>({});
+  const [actionDetailId, setActionDetailId] = useState<string | null>(null);
+  const [stream, setStream] = useState<StreamState | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const conversationEndRef = useRef<HTMLDivElement | null>(null);
   const modelAnchorRef = useRef<HTMLDivElement | null>(null);
+
+  const [conversationList, setConversationList] = useState<AgentConversationSummary[]>([]);
+  const [conversationTotal, setConversationTotal] = useState(0);
+  const [conversationPage, setConversationPage] = useState(1);
+  const [historyLoading, setHistoryLoading] = useState(false);
+
+  const [rules, setRules] = useState<AgentRule[]>([]);
+  const [ruleKind, setRuleKind] = useState<"want" | "avoid">("want");
+  const [ruleBody, setRuleBody] = useState("");
+  const [ruleEditingId, setRuleEditingId] = useState("");
+  const [savingRule, setSavingRule] = useState(false);
+  const [deletingRule, setDeletingRule] = useState("");
 
   const [providerId, setProviderId] = useState("anthropic");
   const [selectedProvider, setSelectedProvider] = useState("anthropic");
@@ -177,11 +252,20 @@ export default function ServerAgent(props: { serverId: string }) {
   const [costCap, setCostCap] = useState("5");
   const [savingSettings, setSavingSettings] = useState(false);
 
-  const [audit, setAudit] = useState<AgentAuditEvent[]>([]);
+  const [auditEvents, setAuditEvents] = useState<AgentAuditEvent[]>([]);
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditTotal, setAuditTotal] = useState(0);
   const [auditLoading, setAuditLoading] = useState(false);
 
   const syncFromState = useCallback(
-    (next: AgentState, options?: { preserveActive?: boolean; preserveDrafts?: boolean }) => {
+    (
+      next: AgentState,
+      options?: {
+        preserveActive?: boolean;
+        preserveDrafts?: boolean;
+        preserveHistory?: boolean;
+      },
+    ) => {
       setState(next);
       setProviderId(next.settings.provider);
       setModelSelection((prev) => next.settings.model || prev);
@@ -189,11 +273,17 @@ export default function ServerAgent(props: { serverId: string }) {
       setSelectedProvider((prev) =>
         prev && next.providers.some((p) => p.id === prev) ? prev : next.settings.provider,
       );
+      setRules(next.rules ?? []);
       if (!options?.preserveDrafts) {
         setPermDraft(clonePermissions(next.settings.permissions));
         setAllowDraft([...next.settings.databaseAllowlist]);
         setTokenCap(String(next.settings.tokenCap));
         setCostCap(String(next.settings.costCapUsd));
+      }
+      if (!options?.preserveHistory) {
+        setConversationList(next.conversations ?? []);
+        setConversationTotal(next.conversationsTotal ?? next.conversations?.length ?? 0);
+        setConversationPage(1);
       }
       if (!options?.preserveActive) {
         if (next.active) {
@@ -203,6 +293,7 @@ export default function ServerAgent(props: { serverId: string }) {
           setActive(null);
           setConversationId("");
         }
+        setStream(null);
       }
     },
     [],
@@ -258,7 +349,36 @@ export default function ServerAgent(props: { serverId: string }) {
     if (!settingsOpen && !modelPopoverOpen) {
       conversationEndRef.current?.scrollIntoView({ block: "end" });
     }
-  }, [active?.messages.length, active?.actions.length, settingsOpen, modelPopoverOpen]);
+  }, [
+    active?.messages.length,
+    active?.actions.length,
+    sending,
+    stream?.shown.length,
+    settingsOpen,
+    modelPopoverOpen,
+  ]);
+
+  useEffect(() => {
+    if (!stream) return;
+    if (stream.index >= stream.chunks.length) {
+      setStream(null);
+      return;
+    }
+    const chunk = stream.chunks[stream.index] ?? "";
+    const delay = stream.index === 0 ? 70 : Math.min(115, 45 + chunk.length * 2.2);
+    const timer = window.setTimeout(() => {
+      setStream((prev) => {
+        if (!prev || prev.messageId !== stream.messageId) return prev;
+        const nextIndex = prev.index + 1;
+        return {
+          ...prev,
+          index: nextIndex,
+          shown: prev.chunks.slice(0, nextIndex).join(""),
+        };
+      });
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [stream]);
 
   useEffect(() => {
     if (!modelPopoverOpen) return;
@@ -279,7 +399,11 @@ export default function ServerAgent(props: { serverId: string }) {
   }, [modelPopoverOpen]);
 
   const reloadState = useCallback(
-    async (options?: { preserveActive?: boolean; preserveDrafts?: boolean }) => {
+    async (options?: {
+      preserveActive?: boolean;
+      preserveDrafts?: boolean;
+      preserveHistory?: boolean;
+    }) => {
       const next = await api.agentState(props.serverId);
       syncFromState(next, options);
       return next;
@@ -287,20 +411,51 @@ export default function ServerAgent(props: { serverId: string }) {
     [props.serverId, syncFromState],
   );
 
-  const loadAudit = useCallback(async () => {
-    setAuditLoading(true);
-    try {
-      setAudit(await api.agentAudit(props.serverId, 100));
-    } catch (e) {
-      toast(errorMessage(e), { tone: "error" });
-    } finally {
-      setAuditLoading(false);
-    }
-  }, [props.serverId]);
+  const loadConversationPage = useCallback(
+    async (page: number) => {
+      setHistoryLoading(true);
+      try {
+        const result = await api.agentConversations(
+          props.serverId,
+          page,
+          CONVERSATION_PAGE_SIZE,
+        );
+        setConversationList(result.conversations);
+        setConversationTotal(result.total);
+        setConversationPage(result.page);
+      } catch (e) {
+        toast(errorMessage(e), { tone: "error" });
+      } finally {
+        setHistoryLoading(false);
+      }
+    },
+    [props.serverId],
+  );
+
+  const loadAuditPage = useCallback(
+    async (page: number) => {
+      setAuditLoading(true);
+      try {
+        const result = await api.agentAudit(
+          props.serverId,
+          AUDIT_PAGE_SIZE,
+          (page - 1) * AUDIT_PAGE_SIZE,
+        );
+        setAuditEvents(result.events);
+        setAuditTotal(result.total);
+        setAuditPage(page);
+      } catch (e) {
+        toast(errorMessage(e), { tone: "error" });
+      } finally {
+        setAuditLoading(false);
+      }
+    },
+    [props.serverId],
+  );
 
   useEffect(() => {
-    if (settingsOpen && settingsTab === "audit") void loadAudit();
-  }, [settingsOpen, settingsTab, loadAudit]);
+    if (settingsOpen && settingsTab === "audit") void loadAuditPage(auditPage);
+  }, [settingsOpen, settingsTab, auditPage, loadAuditPage]);
 
   const provider = useMemo(
     () => state?.providers.find((item) => item.id === providerId) ?? null,
@@ -332,16 +487,51 @@ export default function ServerAgent(props: { serverId: string }) {
     return (m.label || "").toLowerCase().includes(query) || m.id.toLowerCase().includes(query);
   });
   const effortIndex = effort === "low" ? 0 : effort === "high" ? 2 : 1;
-  const modelTriggerLabel =
-    selectedModelOption?.label || modelSelection || "Choose model";
+  const modelTriggerLabel = selectedModelOption?.label || modelSelection || "Choose model";
   const providerLabel = provider?.label || providerId;
   const pending = (active?.actions ?? []).filter((action) => action.status === "pending");
   const recent = (active?.actions ?? [])
     .filter((action) => action.status !== "pending")
     .slice()
     .reverse()
-    .slice(0, 4);
+    .slice(0, 6);
+  const actionDetail = actionDetailId
+    ? (active?.actions ?? []).find((item) => item.id === actionDetailId) ?? null
+    : null;
   const usage = state?.usage;
+  const conversationPages = Math.max(1, Math.ceil(conversationTotal / CONVERSATION_PAGE_SIZE));
+  const auditPages = Math.max(1, Math.ceil(auditTotal / AUDIT_PAGE_SIZE));
+
+  const applyConversationDetail = useCallback(
+    (detail: AgentConversationDetail, previousIds: Set<string>, animate: boolean) => {
+      setActive(detail);
+      setConversationId(detail.conversation.id);
+      if (!animate) {
+        setStream(null);
+        return;
+      }
+      const fresh = detail.messages.filter(
+        (message) => message.role === "assistant" && !previousIds.has(message.id),
+      );
+      if (fresh.length === 0) {
+        setStream(null);
+        return;
+      }
+      const target = fresh[fresh.length - 1];
+      setStream({
+        messageId: target.id,
+        chunks: splitStreamChunks(target.content),
+        index: 0,
+        shown: "",
+      });
+    },
+    [],
+  );
+
+  const messageIds = useCallback(
+    (messages: AgentChatMessage[] | undefined) => new Set((messages ?? []).map((m) => m.id)),
+    [],
+  );
 
   const saveSelection = useCallback(
     async (nextProvider: string, nextModel: string, nextEffort: string) => {
@@ -358,7 +548,7 @@ export default function ServerAgent(props: { serverId: string }) {
       try {
         await api.agentSaveSettings(props.serverId, input);
         const next = await api.agentState(props.serverId);
-        syncFromState(next, { preserveActive: true, preserveDrafts: true });
+        syncFromState(next, { preserveActive: true, preserveDrafts: true, preserveHistory: true });
       } catch (e) {
         toast(errorMessage(e), { tone: "error" });
       }
@@ -401,7 +591,7 @@ export default function ServerAgent(props: { serverId: string }) {
         editProvider.custom ? providerBaseUrl : "",
       );
       setProviderKey("");
-      await reloadState({ preserveActive: true, preserveDrafts: true });
+      await reloadState({ preserveActive: true, preserveDrafts: true, preserveHistory: true });
       await loadModels(editProvider.id);
       toast(`${editProvider.label} saved`);
     } catch (e) {
@@ -417,7 +607,7 @@ export default function ServerAgent(props: { serverId: string }) {
     try {
       await api.agentDeleteProviderKey(editProvider.id);
       setProviderKey("");
-      await reloadState({ preserveActive: true, preserveDrafts: true });
+      await reloadState({ preserveActive: true, preserveDrafts: true, preserveHistory: true });
       setModels(null);
       toast(`${editProvider.label} key removed`);
     } catch (e) {
@@ -447,14 +637,63 @@ export default function ServerAgent(props: { serverId: string }) {
         permissions,
         databaseAllowlist: allowDraft,
       });
-      syncFromState(await api.agentState(props.serverId), { preserveActive: true });
+      await reloadState({ preserveActive: true, preserveHistory: true });
       setState((prev) => (prev ? { ...prev, settings: next } : prev));
-      toast("Agent permissions saved");
+      toast("Decora Chat permissions saved");
     } catch (e) {
       toast(errorMessage(e), { tone: "error" });
     } finally {
       setSavingSettings(false);
     }
+  }
+
+  async function saveRule() {
+    const body = ruleBody.trim();
+    if (!body) {
+      toast("Write the rule first", { tone: "error" });
+      return;
+    }
+    setSavingRule(true);
+    try {
+      const nextRules = await api.agentSaveRule(props.serverId, {
+        id: ruleEditingId || undefined,
+        kind: ruleKind,
+        body,
+      });
+      setRules(nextRules);
+      setRuleBody("");
+      setRuleKind("want");
+      setRuleEditingId("");
+      toast(ruleEditingId ? "Rule updated" : "Rule added");
+    } catch (e) {
+      toast(errorMessage(e), { tone: "error" });
+    } finally {
+      setSavingRule(false);
+    }
+  }
+
+  async function deleteRule(rule: AgentRule) {
+    setDeletingRule(rule.id);
+    try {
+      const nextRules = await api.agentDeleteRule(props.serverId, rule.id);
+      setRules(nextRules);
+      if (ruleEditingId === rule.id) {
+        setRuleEditingId("");
+        setRuleBody("");
+        setRuleKind("want");
+      }
+      toast("Rule deleted");
+    } catch (e) {
+      toast(errorMessage(e), { tone: "error" });
+    } finally {
+      setDeletingRule("");
+    }
+  }
+
+  function editRule(rule: AgentRule) {
+    setRuleEditingId(rule.id);
+    setRuleKind(rule.kind === "avoid" ? "avoid" : "want");
+    setRuleBody(rule.body);
   }
 
   function togglePermission(moduleId: string, access: keyof AgentPermission) {
@@ -489,6 +728,8 @@ export default function ServerAgent(props: { serverId: string }) {
     setSettingsOpen(false);
     setDraft("");
     setAttachments([]);
+    setStream(null);
+    setActionDetailId(null);
   }
 
   async function selectConversation(id: string) {
@@ -499,8 +740,9 @@ export default function ServerAgent(props: { serverId: string }) {
     try {
       const detail = await api.agentGetConversation(props.serverId, id);
       setConversationId(detail.conversation.id);
-      setActive(detail);
+      applyConversationDetail(detail, new Set(), false);
       setSettingsOpen(false);
+      setActionDetailId(null);
     } catch (e) {
       toast(errorMessage(e), { tone: "error" });
     }
@@ -535,7 +777,11 @@ export default function ServerAgent(props: { serverId: string }) {
           toast(errorMessage(e), { tone: "error" });
         }
       } else {
-        const isText = file.type.startsWith("text/") || file.type.includes("json") || file.type.includes("xml") || TEXT_FILE_RE.test(file.name);
+        const isText =
+          file.type.startsWith("text/") ||
+          file.type.includes("json") ||
+          file.type.includes("xml") ||
+          TEXT_FILE_RE.test(file.name);
         if (!isText) {
           toast("Attach images or text files (txt, md, json, csv, log, yml, xml)", { tone: "error" });
           continue;
@@ -559,6 +805,7 @@ export default function ServerAgent(props: { serverId: string }) {
   async function sendMessage() {
     const text = draft.trim();
     if ((!text && attachments.length === 0) || sending || !state) return;
+    const previousIds = messageIds(active?.messages);
     setSending(true);
     setError("");
     try {
@@ -568,11 +815,15 @@ export default function ServerAgent(props: { serverId: string }) {
         text,
         attachments,
       );
-      setActive(detail);
-      setConversationId(detail.conversation.id);
       setDraft("");
       setAttachments([]);
-      await reloadState({ preserveActive: true, preserveDrafts: true });
+      applyConversationDetail(detail, previousIds, true);
+      await reloadState({
+        preserveActive: true,
+        preserveDrafts: true,
+        preserveHistory: true,
+      });
+      await loadConversationPage(1);
     } catch (e) {
       const message = errorMessage(e);
       setError(message);
@@ -583,6 +834,7 @@ export default function ServerAgent(props: { serverId: string }) {
   }
 
   async function decideAction(action: AgentActionView, approve: boolean) {
+    const previousIds = messageIds(active?.messages);
     setActionBusy(action.id);
     try {
       const detail = await api.agentResolveAction(
@@ -591,11 +843,15 @@ export default function ServerAgent(props: { serverId: string }) {
         approve,
         confirmTexts[action.id] || "",
       );
-      setActive(detail);
-      setConversationId(detail.conversation.id);
-      await reloadState({ preserveActive: true, preserveDrafts: true });
+      applyConversationDetail(detail, previousIds, true);
+      await reloadState({
+        preserveActive: true,
+        preserveDrafts: true,
+        preserveHistory: true,
+      });
+      await loadConversationPage(conversationPage);
       toast(approve ? "Action completed" : "Action denied");
-      if (settingsOpen && settingsTab === "audit") void loadAudit();
+      if (settingsOpen && settingsTab === "audit") void loadAuditPage(auditPage);
     } catch (e) {
       toast(errorMessage(e), { tone: "error" });
     } finally {
@@ -604,13 +860,19 @@ export default function ServerAgent(props: { serverId: string }) {
   }
 
   async function rollbackAction(action: AgentActionView) {
+    const previousIds = messageIds(active?.messages);
     setActionBusy(action.id);
     try {
       const detail = await api.agentRollbackAction(props.serverId, action.id);
-      setActive(detail);
-      await reloadState({ preserveActive: true, preserveDrafts: true });
+      applyConversationDetail(detail, previousIds, true);
+      await reloadState({
+        preserveActive: true,
+        preserveDrafts: true,
+        preserveHistory: true,
+      });
+      await loadConversationPage(conversationPage);
       toast("Action rolled back");
-      if (settingsOpen && settingsTab === "audit") void loadAudit();
+      if (settingsOpen && settingsTab === "audit") void loadAuditPage(auditPage);
     } catch (e) {
       toast(errorMessage(e), { tone: "error" });
     } finally {
@@ -625,7 +887,7 @@ export default function ServerAgent(props: { serverId: string }) {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `decora-agent-audit-${props.serverId}.csv`;
+      anchor.download = `decora-chat-audit-${props.serverId}.csv`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -638,9 +900,15 @@ export default function ServerAgent(props: { serverId: string }) {
 
   if (loading && !state) {
     return (
-      <div className="svc-page">
-        <div className="ws-loading">
-          <Spinner size={18} /> Loading Agent Connect…
+      <div className="agent-loading-shell" role="status" aria-live="polite">
+        <div className="agent-loader">
+          <span className="agent-loader-spinner">
+            <Spinner size={22} />
+          </span>
+          <div className="agent-loader-copy">
+            <strong>Opening Decora Chat</strong>
+            <span>Loading chats, permissions and model settings…</span>
+          </div>
         </div>
       </div>
     );
@@ -648,841 +916,1069 @@ export default function ServerAgent(props: { serverId: string }) {
   if (!state || !usage) {
     return (
       <div className="svc-page">
-        <div className="form-error">{error || "Agent Connect could not load."}</div>
+        <div className="form-error">{error || "Decora Chat could not load."}</div>
       </div>
     );
   }
 
   return (
-    <div className="svc-page agent-page agent-claude">
-      <div className="agent-layout">
-        <aside className="agent-sidebar">
-          <div className="agent-side-top">
-            <span className="agent-side-brand">
-              <span className="agent-side-mark">
-                <Icon name="agent" size={14} />
+    <>
+      <div className="svc-page agent-page agent-claude">
+        <div className="agent-layout">
+          <aside className="agent-sidebar">
+            <div className="agent-side-top">
+              <span className="agent-side-brand">
+                <span className="agent-side-mark">
+                  <Icon name="agent" size={14} />
+                </span>
+                Decora Chat
               </span>
-              Agent
-            </span>
-            <button
-              type="button"
-              className="agent-new-btn"
-              title="New chat"
-              aria-label="New chat"
-              onClick={newChat}
-            >
-              <Icon name="plus" size={15} />
-            </button>
-          </div>
-          <div className="agent-side-label">Chats</div>
-          <div className="agent-history-list" aria-label="Chat history">
-            {state.conversations.length === 0 ? (
-              <div className="agent-history-empty">No chats yet</div>
-            ) : (
-              state.conversations.map((conv) => (
-                <button
-                  key={conv.id}
-                  type="button"
-                  className={`agent-history-item ${conversationId === conv.id && !settingsOpen ? "active" : ""}`}
-                  onClick={() => void selectConversation(conv.id)}
-                >
-                  <span className="agent-history-title">{conv.title}</span>
-                  <span className="agent-history-meta">
-                    {conv.pendingCount > 0 && (
-                      <span className="agent-tab-badge">{conv.pendingCount}</span>
-                    )}
-                    {formatDay(conv.updatedAt)}
-                  </span>
-                </button>
-              ))
-            )}
-          </div>
-          <div className="agent-side-foot">
-            <div className="agent-side-usage">
-              <span>This month</span>
-              <strong>
-                {usage.monthTokens.toLocaleString()}
-                {usage.tokenCap > 0 ? ` / ${usage.tokenCap.toLocaleString()}` : ""} tokens
-              </strong>
-              <em>
-                ${usage.monthCostUsd.toFixed(2)}
-                {usage.costCapUsd > 0 ? ` / $${usage.costCapUsd.toFixed(2)}` : ""}
-              </em>
+              <button
+                type="button"
+                className="agent-new-btn"
+                title="New chat"
+                aria-label="New chat"
+                onClick={newChat}
+              >
+                <Icon name="plus" size={15} />
+              </button>
             </div>
-            <button
-              type="button"
-              className="agent-settings-btn"
-              onClick={() => setSettingsOpen(true)}
-            >
-              <Icon name="gear" size={14} /> Agent Settings
-            </button>
-          </div>
-        </aside>
-
-        <section className="agent-main">
-          {settingsOpen ? (
-            <div className="agent-settings-view">
-              <header className="agent-main-head">
+            <div className="agent-side-label">Chats</div>
+            <div className="agent-history-list" aria-label="Chat history">
+              {conversationList.length === 0 ? (
+                <div className="agent-history-empty">No chats yet</div>
+              ) : (
+                conversationList.map((conv) => (
+                  <button
+                    key={conv.id}
+                    type="button"
+                    className={`agent-history-item ${conversationId === conv.id && !settingsOpen ? "active" : ""}`}
+                    onClick={() => void selectConversation(conv.id)}
+                  >
+                    <span className="agent-history-title">{conv.title}</span>
+                    <span className="agent-history-meta">
+                      {conv.pendingCount > 0 && (
+                        <span className="agent-tab-badge">{conv.pendingCount}</span>
+                      )}
+                      {formatDay(conv.updatedAt)}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+            {(conversationTotal > CONVERSATION_PAGE_SIZE || conversationPages > 1) && (
+              <div className="agent-history-pager" aria-label="Chat history pages">
                 <button
                   type="button"
-                  className="btn ghost small"
-                  onClick={() => setSettingsOpen(false)}
+                  aria-label="Previous chat page"
+                  disabled={conversationPage <= 1 || historyLoading}
+                  onClick={() => void loadConversationPage(conversationPage - 1)}
                 >
-                  <Icon name="chevronLeft" size={13} /> Back to chat
+                  <Icon name="chevronLeft" size={12} />
                 </button>
-                <strong className="agent-main-title">Agent Settings</strong>
-                <div className="ws-grow" />
-                <div className="segmented agent-settings-tabs" role="tablist" aria-label="Agent settings sections">
-                  {(
-                    [
-                      ["permissions", "Permissions"],
-                      ["providers", "Providers"],
-                      ["audit", "Audit"],
-                    ] as [SettingsTab, string][]
-                  ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      role="tab"
-                      aria-selected={settingsTab === id}
-                      className={settingsTab === id ? "active" : ""}
-                      onClick={() => setSettingsTab(id)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </header>
-              <div className="agent-settings-content">
-                {usage.exhausted && (
-                  <div className="form-error">
-                    Monthly Agent Connect cap reached. Raise it in Permissions or wait for next month.
-                  </div>
-                )}
+                <span>
+                  {conversationPage} / {conversationPages}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Next chat page"
+                  disabled={conversationPage >= conversationPages || historyLoading}
+                  onClick={() => void loadConversationPage(conversationPage + 1)}
+                >
+                  <Icon name="chevronRight" size={12} />
+                </button>
+              </div>
+            )}
+            <div className="agent-side-foot">
+              <button
+                type="button"
+                className="agent-settings-btn"
+                onClick={() => setSettingsOpen(true)}
+              >
+                <Icon name="gear" size={14} /> Decora AI Settings
+              </button>
+            </div>
+          </aside>
 
-                {settingsTab === "permissions" && (
-                  <div className="agent-permissions-pane">
-                    <section className="svc-card">
-                      <div className="svc-card-head">
-                        <Icon name="shield" size={14} />
-                        <span className="svc-card-title">Permissions & limits</span>
-                        <div className="ws-grow" />
-                        <span className="text-faint text-small">0 = unlimited</span>
-                      </div>
-                      <div className="agent-preset-row">
-                        {PRESETS.map((preset) => (
+          <section className="agent-main">
+            {settingsOpen ? (
+              <div className="agent-settings-view">
+                <header className="agent-main-head">
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => setSettingsOpen(false)}
+                  >
+                    <Icon name="chevronLeft" size={13} /> Back to chat
+                  </button>
+                  <strong className="agent-main-title">Decora AI Settings</strong>
+                  <div className="ws-grow" />
+                  <div
+                    className="segmented agent-settings-tabs"
+                    role="tablist"
+                    aria-label="Decora AI settings sections"
+                  >
+                    {(
+                      [
+                        ["permissions", "Permissions"],
+                        ["rules", "Rules"],
+                        ["providers", "Providers"],
+                        ["audit", "Audit"],
+                      ] as [SettingsTab, string][]
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={settingsTab === id}
+                        className={settingsTab === id ? "active" : ""}
+                        onClick={() => {
+                          setSettingsTab(id);
+                          if (id === "audit") setAuditPage(1);
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </header>
+                <div className="agent-settings-content">
+                  {usage.exhausted && (
+                    <div className="form-error">
+                      Monthly Decora Chat cap reached. Raise it in Permissions or wait for next
+                      month.
+                    </div>
+                  )}
+
+                  {settingsTab === "permissions" && (
+                    <div className="agent-permissions-pane">
+                      <section className="svc-card">
+                        <div className="svc-card-head">
+                          <Icon name="shield" size={14} />
+                          <span className="svc-card-title">Permissions & limits</span>
+                          <div className="ws-grow" />
+                          <span className="text-faint text-small">0 = unlimited</span>
+                        </div>
+                        <div className="agent-preset-row">
+                          {PRESETS.map((preset) => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              className="btn secondary small"
+                              onClick={() => applyPreset(preset.id)}
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                          <div className="ws-grow" />
                           <button
-                            key={preset.id}
                             type="button"
-                            className="btn secondary small"
-                            onClick={() => applyPreset(preset.id)}
+                            className="btn primary small"
+                            onClick={() => void savePermissions()}
+                            disabled={savingSettings}
                           >
-                            {preset.label}
+                            {savingSettings ? <Spinner size={12} /> : <Icon name="save" size={12} />}
+                            Save permissions
+                          </button>
+                        </div>
+                        <div className="agent-limit-row">
+                          <label className="field">
+                            <span>Monthly token cap</span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={tokenCap}
+                              onChange={(event) => setTokenCap(event.target.value)}
+                            />
+                          </label>
+                          <label className="field">
+                            <span>Monthly cost cap (USD)</span>
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.5"
+                              value={costCap}
+                              onChange={(event) => setCostCap(event.target.value)}
+                            />
+                          </label>
+                          <div className="agent-limit-usage">
+                            <span>This month</span>
+                            <strong>
+                              {usage.monthTokens.toLocaleString()} tokens · $
+                              {usage.monthCostUsd.toFixed(2)}
+                            </strong>
+                          </div>
+                        </div>
+                      </section>
+
+                      <div className="agent-perm-grid">
+                        {state.modules.map((module) => {
+                          const perm = { ...emptyPermission(), ...(permDraft[module.id] ?? {}) };
+                          return (
+                            <div className="agent-perm-card" key={module.id}>
+                              <div className="agent-perm-head">
+                                <strong>{module.label}</strong>
+                                <span>{module.description}</span>
+                              </div>
+                              <div className="agent-perm-toggle-row">
+                                {ACCESS_KEYS.map((access) => (
+                                  <label key={access} className={`agent-perm-toggle ${access}`}>
+                                    <input
+                                      type="checkbox"
+                                      checked={perm[access]}
+                                      aria-label={`${module.label} ${ACCESS_LABELS[access]}`}
+                                      onChange={() => togglePermission(module.id, access)}
+                                    />
+                                    <span>{ACCESS_LABELS[access]}</span>
+                                  </label>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <section className="svc-card">
+                        <div className="svc-card-head">
+                          <Icon name="database" size={14} />
+                          <span className="svc-card-title">Database access (opt-in per database)</span>
+                          <div className="ws-grow" />
+                          <span className="text-faint text-small">
+                            Decora Chat can only use checked databases
+                          </span>
+                        </div>
+                        <div className="agent-db-list">
+                          {state.databases.length === 0 ? (
+                            <div className="svc-empty">No saved databases on this server.</div>
+                          ) : (
+                            state.databases.map((db) => (
+                              <label className="agent-db-row" key={db.id}>
+                                <input
+                                  type="checkbox"
+                                  checked={allowDraft.includes(db.id) || allowDraft.includes(db.name)}
+                                  onChange={() => toggleAllow(db.id)}
+                                  aria-label={`Allow Decora Chat database ${db.name}`}
+                                />
+                                <span className="agent-db-name">
+                                  <strong>{db.name}</strong>
+                                  <span className="text-faint text-small">
+                                    {db.engine}
+                                    {db.databaseName ? ` · ${db.databaseName}` : ""}
+                                  </span>
+                                </span>
+                              </label>
+                            ))
+                          )}
+                        </div>
+                      </section>
+                    </div>
+                  )}
+
+                  {settingsTab === "rules" && (
+                    <div className="agent-rules-pane">
+                      <section className="svc-card">
+                        <div className="svc-card-head">
+                          <Icon name="list" size={14} />
+                          <span className="svc-card-title">Rules</span>
+                          <div className="ws-grow" />
+                          <span className="text-faint text-small">
+                            Included in every Decora Chat conversation on this server
+                          </span>
+                        </div>
+                        <div className="agent-rule-form">
+                          <label className="field agent-rule-kind">
+                            <span>Rule type</span>
+                            <select
+                              aria-label="Rule type"
+                              value={ruleKind}
+                              onChange={(event) =>
+                                setRuleKind(event.target.value === "avoid" ? "avoid" : "want")
+                              }
+                            >
+                              <option value="want">Want</option>
+                              <option value="avoid">Do not want</option>
+                            </select>
+                          </label>
+                          <label className="field agent-rule-body">
+                            <span>{ruleEditingId ? "Edit rule" : "New rule"}</span>
+                            <textarea
+                              aria-label="Rule text"
+                              rows={2}
+                              value={ruleBody}
+                              placeholder="Tell Decora Chat what you want or do not want on this server…"
+                              onChange={(event) => setRuleBody(event.target.value)}
+                            />
+                          </label>
+                          <div className="agent-rule-form-actions">
+                            <button
+                              type="button"
+                              className="btn primary small"
+                              onClick={() => void saveRule()}
+                              disabled={savingRule}
+                            >
+                              {savingRule ? (
+                                <Spinner size={12} />
+                              ) : (
+                                <Icon name={ruleEditingId ? "save" : "plus"} size={12} />
+                              )}
+                              {ruleEditingId ? "Save rule" : "Add rule"}
+                            </button>
+                            {ruleEditingId && (
+                              <button
+                                type="button"
+                                className="btn secondary small"
+                                onClick={() => {
+                                  setRuleEditingId("");
+                                  setRuleBody("");
+                                  setRuleKind("want");
+                                }}
+                              >
+                                Cancel
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </section>
+
+                      <section className="svc-card">
+                        <div className="svc-card-head">
+                          <Icon name="shield" size={14} />
+                          <span className="svc-card-title">Saved rules</span>
+                          <div className="ws-grow" />
+                          <span className="text-faint text-small">
+                            {rules.length} rule{rules.length === 1 ? "" : "s"}
+                          </span>
+                        </div>
+                        {rules.length === 0 ? (
+                          <div className="svc-empty">
+                            No rules yet. Add what you want or do not want Decora Chat to do.
+                          </div>
+                        ) : (
+                          <div className="agent-rule-list">
+                            {rules.map((rule) => (
+                              <div
+                                className={`agent-rule-row ${ruleEditingId === rule.id ? "editing" : ""}`}
+                                key={rule.id}
+                              >
+                                <span
+                                  className={`agent-rule-kind-chip ${rule.kind === "avoid" ? "avoid" : "want"}`}
+                                >
+                                  {rule.kind === "avoid" ? "Do not want" : "Want"}
+                                </span>
+                                <span className="agent-rule-text">{rule.body}</span>
+                                <div className="agent-rule-actions">
+                                  <button
+                                    type="button"
+                                    className="agent-icon-btn"
+                                    aria-label={`Edit rule ${rule.body}`}
+                                    title="Edit rule"
+                                    onClick={() => editRule(rule)}
+                                  >
+                                    <Icon name="edit" size={12} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="agent-icon-btn danger"
+                                    aria-label={`Delete rule ${rule.body}`}
+                                    title="Delete rule"
+                                    disabled={deletingRule === rule.id}
+                                    onClick={() => void deleteRule(rule)}
+                                  >
+                                    {deletingRule === rule.id ? (
+                                      <Spinner size={11} />
+                                    ) : (
+                                      <Icon name="trash" size={12} />
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </section>
+                    </div>
+                  )}
+
+                  {settingsTab === "providers" && (
+                    <div className="agent-providers-pane">
+                      <div className="agent-provider-list">
+                        {state.providers.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className={`agent-provider-card ${selectedProvider === item.id ? "active" : ""}`}
+                            onClick={() => {
+                              setSelectedProvider(item.id);
+                              setProviderKey("");
+                              setProviderBaseUrl(item.baseUrl || "");
+                              setModels(null);
+                              void loadModels(item.id);
+                            }}
+                          >
+                            <span className="agent-provider-mark">
+                              <Icon name="agent" size={14} />
+                            </span>
+                            <span className="agent-provider-text">
+                              <strong>{item.label}</strong>
+                              <span>{item.description}</span>
+                            </span>
+                            <span className={`ws-chip ${item.configured ? "accent" : ""}`}>
+                              {item.configured ? "Connected" : "Not connected"}
+                            </span>
                           </button>
                         ))}
+                      </div>
+
+                      {editProvider && (
+                        <section className="svc-card agent-provider-config">
+                          <div className="svc-card-head">
+                            <Icon name="key" size={14} />
+                            <span className="svc-card-title">{editProvider.label}</span>
+                            <span className="ws-chip">
+                              {editProvider.keyStored
+                                ? "Key in OS keychain"
+                                : editProvider.custom
+                                  ? "Custom endpoint"
+                                  : "No key"}
+                            </span>
+                            <div className="ws-grow" />
+                            <button
+                              type="button"
+                              className="btn secondary small"
+                              onClick={() => void loadModels(editProvider.id)}
+                              disabled={modelsLoading}
+                            >
+                              {modelsLoading ? <Spinner size={11} /> : <Icon name="refresh" size={12} />}
+                              Load models
+                            </button>
+                          </div>
+                          <div className="agent-provider-body">
+                            <p className="text-muted text-small">{editProvider.description}</p>
+                            {editProvider.custom && (
+                              <label className="field">
+                                <span>Base URL</span>
+                                <input
+                                  className="mono"
+                                  value={providerBaseUrl}
+                                  placeholder="https://api.example.com/v1"
+                                  spellCheck={false}
+                                  autoComplete="off"
+                                  onChange={(event) => setProviderBaseUrl(event.target.value)}
+                                  aria-label="Provider base URL"
+                                />
+                              </label>
+                            )}
+                            <label className="field">
+                              <span>API key</span>
+                              <input
+                                type="password"
+                                value={providerKey}
+                                placeholder={
+                                  editProvider.keyStored
+                                    ? "Saved in the OS keychain — paste a new key to replace"
+                                    : editProvider.custom
+                                      ? "API key (optional for custom endpoints)"
+                                      : "Paste API key"
+                                }
+                                autoComplete="off"
+                                spellCheck={false}
+                                onChange={(event) => setProviderKey(event.target.value)}
+                                aria-label="Provider API key"
+                              />
+                            </label>
+                            <div className="agent-provider-actions">
+                              <button
+                                type="button"
+                                className="btn primary small"
+                                onClick={() => void saveProvider()}
+                                disabled={
+                                  savingProvider ||
+                                  (editProvider.requiresKey &&
+                                    !editProvider.keyStored &&
+                                    !providerKey.trim())
+                                }
+                              >
+                                {savingProvider ? <Spinner size={12} /> : <Icon name="save" size={12} />}
+                                Save connection
+                              </button>
+                              {editProvider.keyStored && (
+                                <button
+                                  type="button"
+                                  className="btn secondary small"
+                                  onClick={() => void removeProviderKey()}
+                                  disabled={savingProvider}
+                                >
+                                  Remove key
+                                </button>
+                              )}
+                              <span className="text-faint text-small">
+                                Keys are stored only in the OS keychain. Decora never shows or sends
+                                saved keys.
+                              </span>
+                            </div>
+                            {models?.provider === editProvider.id && (
+                              <div className="agent-model-result">
+                                {models.warning && <div className="agent-hint">{models.warning}</div>}
+                                <div className="agent-model-chips">
+                                  {models.models.slice(0, 12).map((m) => (
+                                    <span className="agent-model-chip" key={m.id}>
+                                      {m.label || m.id}
+                                    </span>
+                                  ))}
+                                  {models.models.length === 0 && (
+                                    <span className="text-faint text-small">
+                                      No models returned — enter a model id in the model picker.
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </section>
+                      )}
+                    </div>
+                  )}
+
+                  {settingsTab === "audit" && (
+                    <div className="agent-audit-pane">
+                      <div className="agent-audit-toolbar">
+                        <span className="text-muted text-small">
+                          Permission history, approvals, executions, rollbacks and dry runs for this
+                          server.
+                        </span>
                         <div className="ws-grow" />
                         <button
                           type="button"
-                          className="btn primary small"
-                          onClick={() => void savePermissions()}
-                          disabled={savingSettings}
+                          className="btn secondary small"
+                          onClick={() => void loadAuditPage(auditPage)}
+                          disabled={auditLoading}
                         >
-                          {savingSettings ? <Spinner size={12} /> : <Icon name="save" size={12} />}
-                          Save permissions
+                          {auditLoading ? <Spinner size={11} /> : <Icon name="refresh" size={12} />}
+                          Refresh
+                        </button>
+                        <button
+                          type="button"
+                          className="btn secondary small"
+                          onClick={() => void exportAudit()}
+                        >
+                          <Icon name="download" size={12} /> Export CSV
                         </button>
                       </div>
-                      <div className="agent-limit-row">
-                        <label className="field">
-                          <span>Monthly token cap</span>
-                          <input
-                            type="number"
-                            min={0}
-                            value={tokenCap}
-                            onChange={(event) => setTokenCap(event.target.value)}
-                          />
-                        </label>
-                        <label className="field">
-                          <span>Monthly cost cap (USD)</span>
-                          <input
-                            type="number"
-                            min={0}
-                            step="0.5"
-                            value={costCap}
-                            onChange={(event) => setCostCap(event.target.value)}
-                          />
-                        </label>
-                        <div className="agent-limit-usage">
-                          <span>This month</span>
-                          <strong>
-                            {usage.monthTokens.toLocaleString()} tokens · ${usage.monthCostUsd.toFixed(2)}
-                          </strong>
-                        </div>
+                      <div className="agent-audit-pagination" aria-label="Audit pages">
+                        <span className="agent-audit-page-info">
+                          Page {auditPage} of {auditPages} · {auditTotal} event
+                          {auditTotal === 1 ? "" : "s"}
+                        </span>
+                        <div className="ws-grow" />
+                        <button
+                          type="button"
+                          className="btn secondary small"
+                          aria-label="Previous audit page"
+                          disabled={auditPage <= 1 || auditLoading}
+                          onClick={() => setAuditPage((page) => Math.max(1, page - 1))}
+                        >
+                          <Icon name="chevronLeft" size={12} /> Previous
+                        </button>
+                        <button
+                          type="button"
+                          className="btn secondary small"
+                          aria-label="Next audit page"
+                          disabled={auditPage >= auditPages || auditLoading}
+                          onClick={() =>
+                            setAuditPage((page) => Math.min(auditPages, page + 1))
+                          }
+                        >
+                          Next <Icon name="chevronRight" size={12} />
+                        </button>
                       </div>
-                    </section>
+                      {auditLoading && auditEvents.length === 0 ? (
+                        <div className="ws-loading">
+                          <Spinner size={16} /> Loading audit history…
+                        </div>
+                      ) : auditEvents.length === 0 ? (
+                        <div className="svc-card svc-empty">No Decora Chat activity yet.</div>
+                      ) : (
+                        <div className="agent-audit-list">
+                          {auditEvents.map((event) => (
+                            <article className="agent-audit-row" key={event.id}>
+                              <div className="agent-audit-head">
+                                <span
+                                  className={`ws-chip agent-decision ${statusTone(event.decision || event.kind)}`}
+                                >
+                                  {event.kind}
+                                  {event.decision ? ` · ${event.decision}` : ""}
+                                </span>
+                                <strong>{event.summary || event.tool || "Event"}</strong>
+                                {event.risk && (
+                                  <span className={`agent-risk ${riskTone(event.risk)}`}>
+                                    {event.risk}
+                                  </span>
+                                )}
+                                <div className="ws-grow" />
+                                <time className="text-faint text-small">
+                                  {formatTime(event.createdAt)}
+                                </time>
+                              </div>
+                              <div className="agent-audit-meta">
+                                {event.module ? moduleLabel(event.module) : ""}
+                                {event.tool ? ` · ${event.tool}` : ""}
+                                {event.reason ? ` · Why: ${event.reason}` : ""}
+                              </div>
+                              {(event.result || event.error || event.health) && (
+                                <div className="agent-audit-result">
+                                  {event.result && <span>Result: {event.result}</span>}
+                                  {event.error && (
+                                    <span className="agent-tone-danger">Error: {event.error}</span>
+                                  )}
+                                  {event.health && <span>Health: {event.health}</span>}
+                                </div>
+                              )}
+                              {(event.beforeData || event.afterData) && (
+                                <details className="agent-audit-details">
+                                  <summary>Before / after snapshot</summary>
+                                  {event.beforeData && (
+                                    <div>
+                                      <span className="agent-audit-label">Before</span>
+                                      <pre>{prettyJSON(event.beforeData)}</pre>
+                                    </div>
+                                  )}
+                                  {event.afterData && (
+                                    <div>
+                                      <span className="agent-audit-label">After</span>
+                                      <pre>{prettyJSON(event.afterData)}</pre>
+                                    </div>
+                                  )}
+                                </details>
+                              )}
+                            </article>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="agent-chat-view">
+                <header className="agent-main-head">
+                  <div className="agent-main-title-wrap">
+                    <span className="agent-main-mark">
+                      <Icon name="agent" size={15} />
+                    </span>
+                    <div>
+                      <strong className="agent-main-title">Decora Chat</strong>
+                      <span className="agent-main-sub">
+                        {providerLabel}
+                        {modelSelection ? ` · ${modelTriggerLabel}` : ""} · {effort} effort
+                      </span>
+                    </div>
+                  </div>
+                </header>
 
-                    <div className="agent-perm-grid">
-                      {state.modules.map((module) => {
-                        const perm = { ...emptyPermission(), ...(permDraft[module.id] ?? {}) };
-                        return (
-                          <div className="agent-perm-card" key={module.id}>
-                            <div className="agent-perm-head">
-                              <strong>{module.label}</strong>
-                              <span>{module.description}</span>
+                {usage.exhausted && (
+                  <div className="form-error">
+                    Monthly Decora Chat cap reached. Raise it in Permissions or wait for next month.
+                  </div>
+                )}
+                {!providerConfigured && (
+                  <div className="agent-banner">
+                    <span>
+                      <strong>{provider?.label || "Provider"} is not connected.</strong> Add an API
+                      key in Decora AI Settings → Providers.
+                    </span>
+                    <button
+                      type="button"
+                      className="btn secondary small"
+                      onClick={() => {
+                        setSettingsTab("providers");
+                        setSettingsOpen(true);
+                      }}
+                    >
+                      Open Providers
+                    </button>
+                  </div>
+                )}
+                {models?.warning && providerConfigured && (
+                  <div className="agent-hint">{models.warning}</div>
+                )}
+                {error && <div className="form-error">{error}</div>}
+
+                <div className="agent-conversation" aria-live="polite">
+                  {!active || active.messages.length === 0 ? (
+                    <div className="agent-empty-state">
+                      <span className="agent-empty-mark large">
+                        <Icon name="agent" size={26} />
+                      </span>
+                      <h2>How can I help with this server?</h2>
+                      <p>
+                        Ask about status, files, services or changes. Reads follow your module
+                        permissions; every write, deploy or delete waits for your approval.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="agent-thread">
+                      {active.messages.map((msg) => {
+                        const isStreaming = stream?.messageId === msg.id;
+                        const content = isStreaming ? stream.shown : msg.content;
+                        return msg.role === "user" ? (
+                          <div key={msg.id} className="agent-msg-row user">
+                            <div className="agent-user-bubble">
+                              <div className="agent-user-text">{msg.content}</div>
+                              <div className="agent-msg-time">{formatTime(msg.createdAt)}</div>
                             </div>
-                            <div className="agent-perm-toggle-row">
-                              {ACCESS_KEYS.map((access) => (
-                                <label key={access} className={`agent-perm-toggle ${access}`}>
-                                  <input
-                                    type="checkbox"
-                                    checked={perm[access]}
-                                    aria-label={`${module.label} ${ACCESS_LABELS[access]}`}
-                                    onChange={() => togglePermission(module.id, access)}
-                                  />
-                                  <span>{ACCESS_LABELS[access]}</span>
-                                </label>
-                              ))}
+                          </div>
+                        ) : (
+                          <div key={msg.id} className="agent-msg-row assistant">
+                            <span className="agent-assistant-avatar">
+                              <Icon name="agent" size={13} />
+                            </span>
+                            <div className="agent-assistant-main">
+                              <div
+                                className={`agent-markdown ${isStreaming ? "is-streaming" : ""}`}
+                                aria-busy={isStreaming || undefined}
+                                dangerouslySetInnerHTML={{
+                                  __html: renderMarkdown(content, { agent: true }),
+                                }}
+                              />
+                              {isStreaming && (
+                                <span className="agent-stream-caret" aria-hidden="true" />
+                              )}
+                              <div className="agent-msg-foot">
+                                <span className="agent-msg-meta">
+                                  {msg.model || modelSelection}
+                                  {msg.tokensIn + msg.tokensOut > 0
+                                    ? ` · ${(msg.tokensIn + msg.tokensOut).toLocaleString()} tokens`
+                                    : ""}
+                                  {msg.costUsd > 0 ? ` · $${msg.costUsd.toFixed(4)}` : ""}
+                                </span>
+                                <div className="ws-grow" />
+                                <button
+                                  type="button"
+                                  className="agent-copy-btn"
+                                  title="Copy response"
+                                  aria-label="Copy response"
+                                  onClick={() => void copyText(msg.content)}
+                                >
+                                  <Icon name="copy" size={12} /> Copy
+                                </button>
+                              </div>
                             </div>
                           </div>
                         );
                       })}
-                    </div>
 
-                    <section className="svc-card">
-                      <div className="svc-card-head">
-                        <Icon name="database" size={14} />
-                        <span className="svc-card-title">Database access (opt-in per database)</span>
-                        <div className="ws-grow" />
-                        <span className="text-faint text-small">
-                          Agent can only use checked databases
-                        </span>
-                      </div>
-                      <div className="agent-db-list">
-                        {state.databases.length === 0 ? (
-                          <div className="svc-empty">No saved databases on this server.</div>
-                        ) : (
-                          state.databases.map((db) => (
-                            <label className="agent-db-row" key={db.id}>
-                              <input
-                                type="checkbox"
-                                checked={allowDraft.includes(db.id) || allowDraft.includes(db.name)}
-                                onChange={() => toggleAllow(db.id)}
-                                aria-label={`Allow agent database ${db.name}`}
-                              />
-                              <span className="agent-db-name">
-                                <strong>{db.name}</strong>
-                                <span className="text-faint text-small">
-                                  {db.engine}
-                                  {db.databaseName ? ` · ${db.databaseName}` : ""}
-                                </span>
-                              </span>
-                            </label>
-                          ))
-                        )}
-                      </div>
-                    </section>
-                  </div>
-                )}
-
-                {settingsTab === "providers" && (
-                  <div className="agent-providers-pane">
-                    <div className="agent-provider-list">
-                      {state.providers.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          className={`agent-provider-card ${selectedProvider === item.id ? "active" : ""}`}
-                          onClick={() => {
-                            setSelectedProvider(item.id);
-                            setProviderKey("");
-                            setProviderBaseUrl(item.baseUrl || "");
-                            setModels(null);
-                            void loadModels(item.id);
-                          }}
-                        >
-                          <span className="agent-provider-mark">
-                            <Icon name="agent" size={14} />
-                          </span>
-                          <span className="agent-provider-text">
-                            <strong>{item.label}</strong>
-                            <span>{item.description}</span>
-                          </span>
-                          <span className={`ws-chip ${item.configured ? "accent" : ""}`}>
-                            {item.configured ? "Connected" : "Not connected"}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-
-                    {editProvider && (
-                      <section className="svc-card agent-provider-config">
-                        <div className="svc-card-head">
-                          <Icon name="key" size={14} />
-                          <span className="svc-card-title">{editProvider.label}</span>
-                          <span className="ws-chip">
-                            {editProvider.keyStored
-                              ? "Key in OS keychain"
-                              : editProvider.custom
-                                ? "Custom endpoint"
-                                : "No key"}
-                          </span>
-                          <div className="ws-grow" />
-                          <button
-                            type="button"
-                            className="btn secondary small"
-                            onClick={() => void loadModels(editProvider.id)}
-                            disabled={modelsLoading}
-                          >
-                            {modelsLoading ? <Spinner size={11} /> : <Icon name="refresh" size={12} />}
-                            Load models
-                          </button>
-                        </div>
-                        <div className="agent-provider-body">
-                          <p className="text-muted text-small">{editProvider.description}</p>
-                          {editProvider.custom && (
-                            <label className="field">
-                              <span>Base URL</span>
-                              <input
-                                className="mono"
-                                value={providerBaseUrl}
-                                placeholder="https://api.example.com/v1"
-                                spellCheck={false}
-                                autoComplete="off"
-                                onChange={(event) => setProviderBaseUrl(event.target.value)}
-                                aria-label="Provider base URL"
-                              />
-                            </label>
-                          )}
-                          <label className="field">
-                            <span>API key</span>
-                            <input
-                              type="password"
-                              value={providerKey}
-                              placeholder={
-                                editProvider.keyStored
-                                  ? "Saved in the OS keychain — paste a new key to replace"
-                                  : editProvider.custom
-                                    ? "API key (optional for custom endpoints)"
-                                    : "Paste API key"
-                              }
-                              autoComplete="off"
-                              spellCheck={false}
-                              onChange={(event) => setProviderKey(event.target.value)}
-                              aria-label="Provider API key"
-                            />
-                          </label>
-                          <div className="agent-provider-actions">
-                            <button
-                              type="button"
-                              className="btn primary small"
-                              onClick={() => void saveProvider()}
-                              disabled={
-                                savingProvider ||
-                                (editProvider.requiresKey &&
-                                  !editProvider.keyStored &&
-                                  !providerKey.trim())
-                              }
-                            >
-                              {savingProvider ? <Spinner size={12} /> : <Icon name="save" size={12} />}
-                              Save connection
-                            </button>
-                            {editProvider.keyStored && (
-                              <button
-                                type="button"
-                                className="btn secondary small"
-                                onClick={() => void removeProviderKey()}
-                                disabled={savingProvider}
-                              >
-                                Remove key
-                              </button>
-                            )}
-                            <span className="text-faint text-small">
-                              Keys are stored only in the OS keychain. Decora never shows or sends
-                              saved keys.
-                            </span>
-                          </div>
-                          {models?.provider === editProvider.id && (
-                            <div className="agent-model-result">
-                              {models.warning && <div className="agent-hint">{models.warning}</div>}
-                              <div className="agent-model-chips">
-                                {models.models.slice(0, 12).map((m) => (
-                                  <span className="agent-model-chip" key={m.id}>
-                                    {m.label || m.id}
-                                  </span>
-                                ))}
-                                {models.models.length === 0 && (
-                                  <span className="text-faint text-small">
-                                    No models returned — enter a model id in the model picker.
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </section>
-                    )}
-                  </div>
-                )}
-
-                {settingsTab === "audit" && (
-                  <div className="agent-audit-pane">
-                    <div className="agent-audit-toolbar">
-                      <span className="text-muted text-small">
-                        Permission history, approvals, executions, rollbacks and dry runs for this
-                        server.
-                      </span>
-                      <div className="ws-grow" />
-                      <button
-                        type="button"
-                        className="btn secondary small"
-                        onClick={() => void loadAudit()}
-                        disabled={auditLoading}
-                      >
-                        {auditLoading ? <Spinner size={11} /> : <Icon name="refresh" size={12} />}
-                        Refresh
-                      </button>
-                      <button
-                        type="button"
-                        className="btn secondary small"
-                        onClick={() => void exportAudit()}
-                      >
-                        <Icon name="download" size={12} /> Export CSV
-                      </button>
-                    </div>
-                    {auditLoading && audit.length === 0 ? (
-                      <div className="ws-loading">
-                        <Spinner size={16} /> Loading audit history…
-                      </div>
-                    ) : audit.length === 0 ? (
-                      <div className="svc-card svc-empty">No agent activity yet.</div>
-                    ) : (
-                      <div className="agent-audit-list">
-                        {audit.map((event) => (
-                          <article className="agent-audit-row" key={event.id}>
-                            <div className="agent-audit-head">
-                              <span
-                                className={`ws-chip agent-decision ${statusTone(event.decision || event.kind)}`}
-                              >
-                                {event.kind}
-                                {event.decision ? ` · ${event.decision}` : ""}
-                              </span>
-                              <strong>{event.summary || event.tool || "Event"}</strong>
-                              {event.risk && (
-                                <span className={`agent-risk ${riskTone(event.risk)}`}>
-                                  {event.risk}
-                                </span>
-                              )}
-                              <div className="ws-grow" />
-                              <time className="text-faint text-small">
-                                {formatTime(event.createdAt)}
-                              </time>
-                            </div>
-                            <div className="agent-audit-meta">
-                              {event.module ? moduleLabel(event.module) : ""}
-                              {event.tool ? ` · ${event.tool}` : ""}
-                              {event.reason ? ` · Why: ${event.reason}` : ""}
-                            </div>
-                            {(event.result || event.error || event.health) && (
-                              <div className="agent-audit-result">
-                                {event.result && <span>Result: {event.result}</span>}
-                                {event.error && (
-                                  <span className="agent-tone-danger">Error: {event.error}</span>
-                                )}
-                                {event.health && <span>Health: {event.health}</span>}
-                              </div>
-                            )}
-                            {(event.beforeData || event.afterData) && (
-                              <details className="agent-audit-details">
-                                <summary>Before / after snapshot</summary>
-                                {event.beforeData && (
-                                  <div>
-                                    <span className="agent-audit-label">Before</span>
-                                    <pre>{event.beforeData}</pre>
-                                  </div>
-                                )}
-                                {event.afterData && (
-                                  <div>
-                                    <span className="agent-audit-label">After</span>
-                                    <pre>{event.afterData}</pre>
-                                  </div>
-                                )}
-                              </details>
-                            )}
-                          </article>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="agent-chat-view">
-              <header className="agent-main-head">
-                <div className="agent-main-title-wrap">
-                  <span className="agent-main-mark">
-                    <Icon name="agent" size={15} />
-                  </span>
-                  <div>
-                    <strong className="agent-main-title">Agent Connect</strong>
-                    <span className="agent-main-sub">
-                      {providerLabel}
-                      {modelSelection ? ` · ${modelTriggerLabel}` : ""} · {effort} effort
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="btn secondary small"
-                  onClick={() => setSettingsOpen(true)}
-                >
-                  <Icon name="gear" size={13} /> Agent Settings
-                </button>
-              </header>
-
-              {usage.exhausted && (
-                <div className="form-error">
-                  Monthly Agent Connect cap reached. Raise it in Permissions or wait for next month.
-                </div>
-              )}
-              {!providerConfigured && (
-                <div className="agent-banner">
-                  <span>
-                    <strong>{provider?.label || "Provider"} is not connected.</strong> Add an API key
-                    in Agent Settings → Providers.
-                  </span>
-                  <button
-                    type="button"
-                    className="btn secondary small"
-                    onClick={() => {
-                      setSettingsTab("providers");
-                      setSettingsOpen(true);
-                    }}
-                  >
-                    Open Providers
-                  </button>
-                </div>
-              )}
-              {models?.warning && providerConfigured && (
-                <div className="agent-hint">{models.warning}</div>
-              )}
-              {error && <div className="form-error">{error}</div>}
-
-              <div className="agent-conversation" aria-live="polite">
-                {!active || active.messages.length === 0 ? (
-                  <div className="agent-empty-state">
-                    <span className="agent-empty-mark large">
-                      <Icon name="agent" size={26} />
-                    </span>
-                    <h2>How can I help with this server?</h2>
-                    <p>
-                      Ask about status, files, services or changes. Reads follow your module
-                      permissions; every write, deploy or delete waits for your approval.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="agent-thread">
-                    {active.messages.map((msg) =>
-                      msg.role === "user" ? (
-                        <div key={msg.id} className="agent-msg-row user">
-                          <div className="agent-user-bubble">
-                            <div className="agent-user-text">{msg.content}</div>
-                            <div className="agent-msg-time">{formatTime(msg.createdAt)}</div>
-                          </div>
-                        </div>
-                      ) : (
-                        <div key={msg.id} className="agent-msg-row assistant">
+                      {sending && (
+                        <div className="agent-msg-row assistant agent-typing-row">
                           <span className="agent-assistant-avatar">
                             <Icon name="agent" size={13} />
                           </span>
-                          <div className="agent-assistant-main">
-                            <div
-                              className="agent-markdown"
-                              dangerouslySetInnerHTML={{
-                                __html: renderMarkdown(msg.content, { agent: true }),
-                              }}
-                            />
-                            <div className="agent-msg-foot">
-                              <span className="agent-msg-meta">
-                                {msg.model || modelSelection}
-                                {msg.tokensIn + msg.tokensOut > 0
-                                  ? ` · ${(msg.tokensIn + msg.tokensOut).toLocaleString()} tokens`
-                                  : ""}
-                                {msg.costUsd > 0 ? ` · $${msg.costUsd.toFixed(4)}` : ""}
-                              </span>
-                              <div className="ws-grow" />
-                              <button
-                                type="button"
-                                className="agent-copy-btn"
-                                title="Copy response"
-                                aria-label="Copy response"
-                                onClick={() => void copyText(msg.content)}
-                              >
-                                <Icon name="copy" size={12} /> Copy
-                              </button>
-                            </div>
+                          <div className="agent-typing-bubble" aria-label="Decora Chat is typing">
+                            <span />
+                            <span />
+                            <span />
                           </div>
                         </div>
-                      ),
-                    )}
+                      )}
 
-                    {pending.length > 0 && (
-                      <div className="agent-actions-block">
-                        <div className="agent-actions-title">
-                          <Icon name="warning" size={13} /> Waiting for approval · {pending.length}
+                      {pending.length > 0 && (
+                        <div className="agent-actions-block">
+                          <div className="agent-actions-title">
+                            <Icon name="warning" size={13} /> Waiting for approval · {pending.length}
+                          </div>
+                          {pending.map((action) => (
+                            <ActionCard
+                              key={action.id}
+                              action={action}
+                              moduleLabel={moduleLabel(action.module)}
+                              confirmText={confirmTexts[action.id] || ""}
+                              onConfirmText={(value) =>
+                                setConfirmTexts((prev) => ({ ...prev, [action.id]: value }))
+                              }
+                              busy={actionBusy === action.id}
+                              onApprove={() => void decideAction(action, true)}
+                              onDeny={() => void decideAction(action, false)}
+                            />
+                          ))}
                         </div>
-                        {pending.map((action) => (
-                          <ActionCard
-                            key={action.id}
-                            action={action}
-                            moduleLabel={moduleLabel(action.module)}
-                            confirmText={confirmTexts[action.id] || ""}
-                            onConfirmText={(value) =>
-                              setConfirmTexts((prev) => ({ ...prev, [action.id]: value }))
+                      )}
+
+                      {recent.length > 0 && (
+                        <div className="agent-recent-row" aria-label="Recent actions">
+                          <span className="agent-recent-label">Recent</span>
+                          <div className="agent-recent-chips">
+                            {recent.map((action) => (
+                              <button
+                                key={action.id}
+                                type="button"
+                                className={`agent-action-chip ${statusTone(action.status)}`}
+                                title={action.title}
+                                aria-label={`View action details: ${action.title}`}
+                                onClick={() => setActionDetailId(action.id)}
+                              >
+                                <span className="agent-chip-dot" />
+                                <span className="agent-chip-title">{action.title}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      <div ref={conversationEndRef} />
+                    </div>
+                  )}
+                </div>
+
+                <div className="agent-composer-shell">
+                  {attachments.length > 0 && (
+                    <div className="agent-attachment-row">
+                      {attachments.map((att, index) => (
+                        <span className="agent-attachment-chip" key={`${att.name}-${index}`}>
+                          <Icon name={att.kind === "image" ? "eye" : "file"} size={12} />
+                          <span className="agent-attachment-name">{att.name}</span>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${att.name}`}
+                            onClick={() =>
+                              setAttachments((prev) => prev.filter((_, idx) => idx !== index))
                             }
-                            busy={actionBusy === action.id}
-                            onApprove={() => void decideAction(action, true)}
-                            onDeny={() => void decideAction(action, false)}
-                          />
-                        ))}
-                      </div>
-                    )}
-
-                    {recent.length > 0 && (
-                      <div className="agent-actions-block">
-                        <div className="agent-actions-title">Recent actions</div>
-                        {recent.map((action) => (
-                          <ActionCard
-                            key={action.id}
-                            action={action}
-                            moduleLabel={moduleLabel(action.module)}
-                            confirmText=""
-                            onConfirmText={() => undefined}
-                            busy={actionBusy === action.id}
-                            onRollback={() => void rollbackAction(action)}
-                          />
-                        ))}
-                      </div>
-                    )}
-                    <div ref={conversationEndRef} />
-                  </div>
-                )}
-              </div>
-
-              <div className="agent-composer-shell">
-                {attachments.length > 0 && (
-                  <div className="agent-attachment-row">
-                    {attachments.map((att, index) => (
-                      <span className="agent-attachment-chip" key={`${att.name}-${index}`}>
-                        <Icon name={att.kind === "image" ? "eye" : "file"} size={12} />
-                        <span className="agent-attachment-name">{att.name}</span>
+                          >
+                            <Icon name="close" size={10} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <textarea
+                    ref={composerRef}
+                    className="agent-composer-input"
+                    rows={1}
+                    value={draft}
+                    placeholder={
+                      providerConfigured
+                        ? "Message Decora Chat..."
+                        : "Connect an AI provider in Decora AI Settings to start..."
+                    }
+                    aria-label="Message Decora Chat"
+                    onChange={(event) => setDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === "Enter" &&
+                        !event.shiftKey &&
+                        !event.nativeEvent.isComposing
+                      ) {
+                        event.preventDefault();
+                        void sendMessage();
+                      }
+                    }}
+                  />
+                  <div className="agent-composer-bar">
+                    {modelSupportsImages && (
+                      <>
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          hidden
+                          multiple
+                          accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.json,.csv,.log,.yml,.yaml,.xml,text/plain,application/json"
+                          onChange={(event) => void attachFiles(event.target.files)}
+                        />
                         <button
                           type="button"
-                          aria-label={`Remove ${att.name}`}
-                          onClick={() =>
-                            setAttachments((prev) => prev.filter((_, idx) => idx !== index))
-                          }
+                          className="agent-attach-btn"
+                          title="Attach image or text file"
+                          aria-label="Attach file or image"
+                          onClick={() => fileInputRef.current?.click()}
                         >
-                          <Icon name="close" size={10} />
+                          <Icon name="plus" size={17} />
                         </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <textarea
-                  ref={composerRef}
-                  className="agent-composer-input"
-                  rows={1}
-                  value={draft}
-                  placeholder={
-                    providerConfigured
-                      ? "Message Agent Connect…"
-                      : "Connect an AI provider in Agent Settings to start…"
-                  }
-                  aria-label="Message to agent"
-                  onChange={(event) => setDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key === "Enter" &&
-                      !event.shiftKey &&
-                      !event.nativeEvent.isComposing
-                    ) {
-                      event.preventDefault();
-                      void sendMessage();
-                    }
-                  }}
-                />
-                <div className="agent-composer-bar">
-                  {modelSupportsImages && (
-                    <>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        hidden
-                        multiple
-                        accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.json,.csv,.log,.yml,.yaml,.xml,text/plain,application/json"
-                        onChange={(event) => void attachFiles(event.target.files)}
-                      />
+                      </>
+                    )}
+                    <div className="ws-grow" />
+
+                    <div className="agent-model-anchor" ref={modelAnchorRef}>
+                      {modelPopoverOpen && (
+                        <div
+                          className="agent-model-popover"
+                          role="dialog"
+                          aria-label="Choose model and effort"
+                        >
+                          <div className="agent-model-pop-head">
+                            <label className="agent-model-provider">
+                              <span>Provider</span>
+                              <select
+                                aria-label="Provider"
+                                value={providerId}
+                                onChange={(event) => void changeProvider(event.target.value)}
+                              >
+                                {state.providers.map((item) => (
+                                  <option key={item.id} value={item.id}>
+                                    {item.label}
+                                    {item.configured ? "" : " (not connected)"}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+                          <div className="agent-model-search">
+                            <Icon name="search" size={13} />
+                            <input
+                              autoFocus
+                              placeholder="Search models"
+                              aria-label="Search models"
+                              value={modelSearch}
+                              onChange={(event) => setModelSearch(event.target.value)}
+                            />
+                          </div>
+                          <div className="agent-model-options" role="listbox" aria-label="Models">
+                            {modelsLoading ? (
+                              <div className="agent-model-empty">
+                                <Spinner size={12} /> Loading models…
+                              </div>
+                            ) : filteredModels.length === 0 ? (
+                              <div className="agent-model-empty">No matching models.</div>
+                            ) : (
+                              filteredModels.map((model) => {
+                                const activeModel = model.id === modelSelection;
+                                return (
+                                  <button
+                                    key={model.id}
+                                    type="button"
+                                    role="option"
+                                    aria-selected={activeModel}
+                                    className={`agent-model-option ${activeModel ? "active" : ""}`}
+                                    onClick={() => void changeModel(model.id)}
+                                  >
+                                    <span className="agent-model-option-main">
+                                      <strong>{model.label || model.id}</strong>
+                                      <span>{model.id}</span>
+                                    </span>
+                                    {model.supportsImages && (
+                                      <span
+                                        className="agent-model-vision"
+                                        title="Supports images and files"
+                                      >
+                                        Vision
+                                      </span>
+                                    )}
+                                    {activeModel && (
+                                      <span className="agent-model-check">
+                                        <Icon name="check" size={11} />
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })
+                            )}
+                            {requiresManualModel && (
+                              <label className="agent-manual-model">
+                                <span>Model id</span>
+                                <input
+                                  value={modelSelection}
+                                  placeholder="e.g. command-code-v1"
+                                  aria-label="Manual model id"
+                                  onChange={(event) => setModelSelection(event.target.value)}
+                                  onBlur={() =>
+                                    void saveSelection(providerId, modelSelection, effort)
+                                  }
+                                />
+                              </label>
+                            )}
+                          </div>
+                          <div className="agent-effort-box">
+                            <div className="agent-effort-head">
+                              <span>Effort</span>
+                              <strong>{EFFORTS[effortIndex]?.label || "Medium"}</strong>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={2}
+                              step={1}
+                              value={effortIndex}
+                              aria-label="Effort slider"
+                              onChange={(event) =>
+                                void changeEffort(
+                                  EFFORTS[Number(event.target.value)]?.value || "medium",
+                                )
+                              }
+                            />
+                            <div className="agent-effort-labels">
+                              <span>Low</span>
+                              <span>Medium</span>
+                              <span>High</span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
                       <button
                         type="button"
-                        className="agent-attach-btn"
-                        title="Attach image or text file"
-                        aria-label="Attach file or image"
-                        onClick={() => fileInputRef.current?.click()}
+                        className="agent-model-trigger"
+                        aria-haspopup="dialog"
+                        aria-expanded={modelPopoverOpen}
+                        title="Model and effort"
+                        onClick={() => setModelPopoverOpen((prev) => !prev)}
                       >
-                        <Icon name="plus" size={17} />
+                        <span className="agent-model-trigger-label">{modelTriggerLabel}</span>
+                        <span className="agent-model-trigger-effort">
+                          {EFFORTS[effortIndex]?.label}
+                        </span>
+                        <Icon
+                          name="chevronDown"
+                          size={12}
+                          className={modelPopoverOpen ? "flip" : ""}
+                        />
                       </button>
-                    </>
-                  )}
-                  <div className="ws-grow" />
+                    </div>
 
-                  <div className="agent-model-anchor" ref={modelAnchorRef}>
-                    {modelPopoverOpen && (
-                      <div
-                        className="agent-model-popover"
-                        role="dialog"
-                        aria-label="Choose model and effort"
-                      >
-                        <div className="agent-model-pop-head">
-                          <label className="agent-model-provider">
-                            <span>Provider</span>
-                            <select
-                              aria-label="Provider"
-                              value={providerId}
-                              onChange={(event) => void changeProvider(event.target.value)}
-                            >
-                              {state.providers.map((item) => (
-                                <option key={item.id} value={item.id}>
-                                  {item.label}
-                                  {item.configured ? "" : " (not connected)"}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        </div>
-                        <div className="agent-model-search">
-                          <Icon name="search" size={13} />
-                          <input
-                            autoFocus
-                            placeholder="Search models"
-                            aria-label="Search models"
-                            value={modelSearch}
-                            onChange={(event) => setModelSearch(event.target.value)}
-                          />
-                        </div>
-                        <div className="agent-model-options" role="listbox" aria-label="Models">
-                          {modelsLoading ? (
-                            <div className="agent-model-empty">
-                              <Spinner size={12} /> Loading models…
-                            </div>
-                          ) : filteredModels.length === 0 ? (
-                            <div className="agent-model-empty">No matching models.</div>
-                          ) : (
-                            filteredModels.map((model) => {
-                              const activeModel = model.id === modelSelection;
-                              return (
-                                <button
-                                  key={model.id}
-                                  type="button"
-                                  role="option"
-                                  aria-selected={activeModel}
-                                  className={`agent-model-option ${activeModel ? "active" : ""}`}
-                                  onClick={() => void changeModel(model.id)}
-                                >
-                                  <span className="agent-model-option-main">
-                                    <strong>{model.label || model.id}</strong>
-                                    <span>{model.id}</span>
-                                  </span>
-                                  {model.supportsImages && (
-                                    <span className="agent-model-vision" title="Supports images and files">
-                                      Vision
-                                    </span>
-                                  )}
-                                  {activeModel && (
-                                    <span className="agent-model-check">
-                                      <Icon name="check" size={11} />
-                                    </span>
-                                  )}
-                                </button>
-                              );
-                            })
-                          )}
-                          {requiresManualModel && (
-                            <label className="agent-manual-model">
-                              <span>Model id</span>
-                              <input
-                                value={modelSelection}
-                                placeholder="e.g. command-code-v1"
-                                aria-label="Manual model id"
-                                onChange={(event) => setModelSelection(event.target.value)}
-                                onBlur={() => void saveSelection(providerId, modelSelection, effort)}
-                              />
-                            </label>
-                          )}
-                        </div>
-                        <div className="agent-effort-box">
-                          <div className="agent-effort-head">
-                            <span>Effort</span>
-                            <strong>{EFFORTS[effortIndex]?.label || "Medium"}</strong>
-                          </div>
-                          <input
-                            type="range"
-                            min={0}
-                            max={2}
-                            step={1}
-                            value={effortIndex}
-                            aria-label="Effort slider"
-                            onChange={(event) =>
-                              void changeEffort(EFFORTS[Number(event.target.value)]?.value || "medium")
-                            }
-                          />
-                          <div className="agent-effort-labels">
-                            <span>Low</span>
-                            <span>Medium</span>
-                            <span>High</span>
-                          </div>
-                        </div>
-                      </div>
-                    )}
                     <button
                       type="button"
-                      className="agent-model-trigger"
-                      aria-haspopup="dialog"
-                      aria-expanded={modelPopoverOpen}
-                      title="Model and effort"
-                      onClick={() => setModelPopoverOpen((prev) => !prev)}
+                      className="agent-send-btn"
+                      aria-label="Send message"
+                      title="Send (Enter)"
+                      disabled={
+                        sending ||
+                        (!draft.trim() && attachments.length === 0) ||
+                        !providerConfigured ||
+                        !modelSelection
+                      }
+                      onClick={() => void sendMessage()}
                     >
-                      <span className="agent-model-trigger-label">{modelTriggerLabel}</span>
-                      <span className="agent-model-trigger-effort">{EFFORTS[effortIndex]?.label}</span>
-                      <Icon
-                        name="chevronDown"
-                        size={12}
-                        className={modelPopoverOpen ? "flip" : ""}
-                      />
+                      {sending ? <Spinner size={14} /> : <Icon name="arrowUp" size={16} />}
                     </button>
                   </div>
-
-                  <button
-                    type="button"
-                    className="agent-send-btn"
-                    aria-label="Send message"
-                    title="Send (Enter)"
-                    disabled={
-                      sending ||
-                      (!draft.trim() && attachments.length === 0) ||
-                      !providerConfigured ||
-                      !modelSelection
-                    }
-                    onClick={() => void sendMessage()}
-                  >
-                    {sending ? <Spinner size={14} /> : <Icon name="arrowUp" size={16} />}
-                  </button>
                 </div>
               </div>
-            </div>
-          )}
-        </section>
+            )}
+          </section>
+        </div>
       </div>
-    </div>
+
+      {actionDetail && (
+        <Modal
+          title="Action details"
+          onClose={() => setActionDetailId(null)}
+          wide
+          className="agent-action-modal"
+          footer={
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => setActionDetailId(null)}
+            >
+              Close
+            </button>
+          }
+        >
+          <ActionCard
+            action={actionDetail}
+            moduleLabel={moduleLabel(actionDetail.module)}
+            confirmText=""
+            onConfirmText={() => undefined}
+            busy={actionBusy === actionDetail.id}
+            onRollback={() => void rollbackAction(actionDetail)}
+          />
+        </Modal>
+      )}
+    </>
   );
 }
 
@@ -1499,6 +1995,19 @@ function ActionCard(props: {
   const { action } = props;
   const pending = action.status === "pending";
   const canApprove = !action.destructive || props.confirmText.trim().toUpperCase() === "DELETE";
+  const resultMarkdown = useMemo(
+    () =>
+      actionResultMarkdown({
+        title: action.title,
+        module: action.module,
+        moduleLabel: props.moduleLabel,
+        status: action.status,
+        result: action.result,
+        error: action.error,
+        healthStatus: action.healthStatus,
+      }),
+    [action, props.moduleLabel],
+  );
   return (
     <article className={`agent-action-card ${pending ? "pending" : `status-${action.status}`}`}>
       <div className="agent-action-head">
@@ -1522,12 +2031,27 @@ function ActionCard(props: {
         </p>
       )}
       {action.preview && <p className="agent-action-preview">{action.preview}</p>}
+      {!pending && (
+        <div className="agent-action-result">
+          <div
+            className="agent-markdown agent-action-result-md"
+            dangerouslySetInnerHTML={{
+              __html: renderMarkdown(resultMarkdown, { agent: true }),
+            }}
+          />
+          {action.healthStatus && (
+            <div className="agent-action-health">
+              <span className="status-dot" /> Health check: {action.healthStatus}
+            </div>
+          )}
+        </div>
+      )}
       {(action.arguments || action.preview || action.diff) && (
         <details className="agent-action-details">
           <summary>Exact action</summary>
           <div className="agent-action-exact">
             <span className="agent-audit-label">Arguments</span>
-            <pre>{action.arguments || "{}"}</pre>
+            <pre>{prettyJSON(action.arguments) || "{}"}</pre>
             {action.diff && (
               <>
                 <span className="agent-audit-label">Preview / diff</span>
@@ -1552,22 +2076,6 @@ function ActionCard(props: {
               aria-label={`Confirm destructive action ${action.title}`}
             />
           </label>
-        </div>
-      )}
-      {!pending && (
-        <div className="agent-action-result">
-          {action.result && (
-            <div>
-              <span className="agent-audit-label">Result</span>
-              <pre>{action.result}</pre>
-            </div>
-          )}
-          {action.error && <div className="form-error">Error: {action.error}</div>}
-          {action.healthStatus && (
-            <div className="agent-action-health">
-              <span className="status-dot" /> Health check: {action.healthStatus}
-            </div>
-          )}
         </div>
       )}
       <div className="agent-action-actions">

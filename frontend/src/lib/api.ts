@@ -56,7 +56,10 @@ import type {
   AgentServerSettingsInput,
   AgentConversationDetail,
   AgentAttachmentInput,
-  AgentAuditEvent,
+  AgentAuditPage,
+  AgentConversationPage,
+  AgentRule,
+  AgentRuleInput,
   SshKeyInfo,
   SshKeyInstallResult,
   SshKeySource,
@@ -776,9 +779,15 @@ export const api = {
     call<AgentConversationDetail>("AgentResolveAction", serverId, actionId, approve, confirmText),
   agentRollbackAction: (serverId: string, actionId: string) =>
     call<AgentConversationDetail>("AgentRollbackAction", serverId, actionId),
-  agentAudit: (serverId: string, limit = 100) =>
-    call<AgentAuditEvent[]>("AgentAudit", serverId, limit),
+  agentAudit: (serverId: string, limit = 20, offset = 0) =>
+    call<AgentAuditPage>("AgentAudit", serverId, limit, offset),
   agentExportAudit: (serverId: string) => call<string>("AgentExportAudit", serverId),
+  agentConversations: (serverId: string, page = 1, pageSize = 10) =>
+    call<AgentConversationPage>("AgentConversations", serverId, page, pageSize),
+  agentSaveRule: (serverId: string, input: AgentRuleInput) =>
+    call<AgentRule[]>("AgentSaveRule", serverId, input),
+  agentDeleteRule: (serverId: string, ruleId: string) =>
+    call<AgentRule[]>("AgentDeleteRule", serverId, ruleId),
 };
 
 

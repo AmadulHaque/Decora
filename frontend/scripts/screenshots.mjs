@@ -1645,13 +1645,133 @@ function mockBackend({ theme, brandName, edition }) {
     { id: "aud-1", serverId: "srv-1", conversationId: "conv-1", actionId: "act-1", kind: "approval", module: "files", tool: "files_write", summary: "Approval requested: Update .env queue config", reason: "Queue worker is stopped because REDIS_QUEUE is missing.", decision: "pending", risk: "medium", createdAt: "2026-12-18T09:10:06Z" },
     { id: "aud-2", serverId: "srv-1", conversationId: "conv-1", actionId: "act-3", kind: "action", module: "processes", tool: "service_action", summary: "Restart queue worker", reason: "Apply the environment change", decision: "succeeded", risk: "medium", result: "Restarted queue-worker", health: "healthy · load 0.42 · memory 1.2 GB · CPU 12.5%", beforeData: "queue-worker: inactive", afterData: "queue-worker: active", createdAt: "2026-12-18T08:40:04Z" },
     { id: "aud-3", serverId: "srv-1", conversationId: "conv-1", kind: "permission", module: "firewall", tool: "firewall_action", summary: "Denied firewall_action: requires write permission", reason: "Open port 6379", decision: "denied", risk: "high", createdAt: "2026-12-18T08:20:00Z" },
-    { id: "aud-4", serverId: "srv-1", conversationId: "conv-1", kind: "chat", summary: "Agent reply", decision: "completed", result: "Prepared two actions for approval.", createdAt: "2026-12-18T09:10:05Z" },
+    { id: "aud-4", serverId: "srv-1", conversationId: "conv-1", kind: "chat", summary: "Decora Chat reply", decision: "completed", result: "Prepared two actions for approval.", createdAt: "2026-12-18T09:10:05Z" },
   ];
+  for (let i = 0; i < 24; i++) {
+    mockAgentAudit.push({
+      id: `aud-hist-${i + 1}`,
+      serverId: "srv-1",
+      conversationId: "conv-1",
+      kind: i % 3 === 0 ? "action" : i % 3 === 1 ? "chat" : "approval",
+      module: i % 3 === 0 ? "files" : "",
+      tool: i % 3 === 0 ? "files_read" : "",
+      summary: i % 3 === 0 ? `Reviewed deploy log ${i + 1}` : `Historical chat reply ${i + 1}`,
+      reason: i % 3 === 0 ? "Check application logs" : "",
+      decision: i % 3 === 0 ? "succeeded" : "completed",
+      risk: "low",
+      result: i % 3 === 0 ? "Log reviewed, no errors." : "Queue healthy.",
+      createdAt: new Date(Date.parse("2026-12-17T12:00:00Z") - i * 3600000).toISOString(),
+    });
+  }
+  const mockAgentConversationTitles = [
+    "Queue worker fix",
+    "Nginx TLS certificate renewal",
+    "Postgres disk usage check",
+    "Docker image cleanup",
+    "Blocked SSH attempts",
+    "Backup restore verification",
+    "PM2 memory watch",
+    "Node runtime upgrade plan",
+    "Cron drift review",
+    "Firewall port cleanup",
+    "Redis cache pressure",
+    "Files cleanup review",
+    "Deploy rollback checklist",
+    "Postgres vacuum plan",
+    "User account audit",
+    "Web logs rotation",
+    "Docker prune policy",
+    "Disk growth report",
+  ];
+  const mockAgentBaseTime = Date.parse("2026-12-18T09:10:05Z");
+  let mockAgentConversations = mockAgentConversationTitles.map((title, index) => ({
+    id: index === 0 ? "conv-1" : `conv-${index + 1}`,
+    serverId: "srv-1",
+    title,
+    createdAt: new Date(mockAgentBaseTime - index * 3600000 - 120000).toISOString(),
+    updatedAt: new Date(mockAgentBaseTime - index * 3600000).toISOString(),
+    messageCount: index === 0 ? mockAgentMessages.length : 2,
+    pendingCount: 0,
+  }));
+  let mockAgentRules = [
+    {
+      id: "rule-1",
+      serverId: "srv-1",
+      kind: "avoid",
+      body: "Do not delete logs or backups without explicit approval.",
+      position: 0,
+      createdAt: "2026-12-18T09:00:00Z",
+      updatedAt: "2026-12-18T09:00:00Z",
+    },
+    {
+      id: "rule-2",
+      serverId: "srv-1",
+      kind: "want",
+      body: "Prefer systemd restarts over killing processes by PID.",
+      position: 1,
+      createdAt: "2026-12-18T09:02:00Z",
+      updatedAt: "2026-12-18T09:02:00Z",
+    },
+  ];
+  let mockAgentRuleSeq = 2;
   function cloneAgentAction(action) { return { ...action }; }
-  function mockAgentDetail() {
+  function mockAgentConversationSummaries() {
+    const pending = mockAgentActions.filter((a) => a.status === "pending").length;
+    return mockAgentConversations.map((conv) => ({
+      ...conv,
+      messageCount: conv.id === "conv-1" ? mockAgentMessages.length : conv.messageCount,
+      pendingCount: conv.id === "conv-1" ? pending : conv.pendingCount,
+    }));
+  }
+  function mockAgentActionResultMarkdown(action, kind = "completed") {
+    const label = kind === "rolled_back" ? "Action rolled back" : action.status === "failed" ? "Action failed" : "Action completed";
+    const statusLabel = kind === "rolled_back" ? "Rolled back" : action.status === "failed" ? "Failed" : "Completed";
+    let markdown = `### ${label} — ${action.title}\n\n| Check | Detail |\n| --- | --- |\n| Module | ${action.module === "files" ? "Files" : action.module === "processes" ? "Processes & services" : action.module} |\n| Status | **${statusLabel}** |\n`;
+    if (action.healthStatus) markdown += `| Health check | ${action.healthStatus} |\n`;
+    markdown += "\n";
+    if (kind === "rolled_back") {
+      return markdown + "The before-change snapshot was restored from the action history.";
+    }
+    if (action.result) {
+      try {
+        const decoded = JSON.parse(action.result);
+        markdown += "| Field | Value |\n| --- | --- |\n";
+        for (const [key, value] of Object.entries(decoded)) {
+          const labelKey = key.charAt(0).toUpperCase() + key.slice(1).replace(/([a-z])([A-Z])/g, "$1 $2");
+          if (typeof value === "string" && value.includes("\n")) {
+            markdown += `| ${labelKey} | See output below |\n`;
+          } else {
+            markdown += `| ${labelKey} | ${String(value)} |\n`;
+          }
+        }
+        markdown += "\n";
+        for (const [key, value] of Object.entries(decoded)) {
+          if (typeof value === "string" && value.includes("\n")) {
+            markdown += `#### ${key.charAt(0).toUpperCase() + key.slice(1)}\n\n\`\`\`text\n${value}\n\`\`\`\n\n`;
+          }
+        }
+      } catch {
+        markdown += "```text\n" + action.result + "\n```\n";
+      }
+    }
+    return markdown.trim();
+  }
+  function mockAgentDetail(conversationId = "conv-1") {
+    const summaries = mockAgentConversationSummaries();
+    const summary = summaries.find((item) => item.id === conversationId) || summaries[0];
+    if (conversationId && conversationId !== "conv-1") {
+      return {
+        conversation: summary,
+        messages: [
+          { id: `msg-${conversationId}-1`, conversationId, role: "user", content: `Summarize ${summary.title}.`, tokensIn: 0, tokensOut: 0, costUsd: 0, model: "", createdAt: summary.updatedAt },
+          { id: `msg-${conversationId}-2`, conversationId, role: "assistant", content: `### ${summary.title}\n\nThis chat is saved in the paginated history.\n\n| Item | Status |\n| --- | --- |\n| Conversation | **Available** |\n| Server | prod-01 |`, tokensIn: 120, tokensOut: 30, costUsd: 0.001, model: mockAgentSettings.model, createdAt: summary.updatedAt },
+        ],
+        actions: [],
+      };
+    }
     const pending = mockAgentActions.filter((a) => a.status === "pending").length;
     return {
-      conversation: { id: "conv-1", serverId: "srv-1", title: "Queue worker fix", createdAt: "2026-12-18T09:10:00Z", updatedAt: "2026-12-18T09:10:05Z", messageCount: mockAgentMessages.length, pendingCount: pending },
+      conversation: { ...summary, pendingCount: pending, messageCount: mockAgentMessages.length },
       messages: mockAgentMessages.map((m) => ({ ...m })),
       actions: mockAgentActions.map(cloneAgentAction),
     };
@@ -1664,6 +1784,7 @@ function mockBackend({ theme, brandName, edition }) {
   }
   function mockAgentState() {
     const pending = mockAgentActions.filter((a) => a.status === "pending").length;
+    const conversations = mockAgentConversationSummaries();
     return {
       serverId: "srv-1",
       providers: mockAgentProvidersPublic(),
@@ -1689,10 +1810,13 @@ function mockBackend({ theme, brandName, edition }) {
         ["cron", "Cron jobs", "User cron jobs and variables."],
         ["users", "Users", "Users, groups and account locking."],
         ["firewall", "Firewall", "UFW rules, defaults and firewall state."],
+        ["chat", "Decora Chat", "Conversation history, model selection, owner rules and settings."],
       ].map(([id, label, description]) => ({ id, label, description })),
       databases: [{ id: "db-1", name: "Prod PG", engine: "postgresql", databaseName: "appdb", serverId: "srv-1" }],
-      conversations: [{ id: "conv-1", serverId: "srv-1", title: "Queue worker fix", createdAt: "2026-12-18T09:10:00Z", updatedAt: "2026-12-18T09:10:05Z", messageCount: mockAgentMessages.length, pendingCount: pending }],
-      active: mockAgentDetail(),
+      conversations: conversations.slice(0, 10),
+      conversationsTotal: conversations.length,
+      rules: mockAgentRules.map((rule) => ({ ...rule })),
+      active: mockAgentDetail("conv-1"),
       usage: { monthTokens: 2040, monthCostUsd: 0.42, tokenCap: mockAgentSettings.tokenCap, costCapUsd: mockAgentSettings.costCapUsd, exhausted: false },
       pendingActions: pending,
     };
@@ -1701,7 +1825,7 @@ function mockBackend({ theme, brandName, edition }) {
     mockAgentAudit.unshift({ id: "aud-" + (mockAgentAudit.length + 1), serverId: "srv-1", conversationId: "conv-1", createdAt: new Date().toISOString(), ...event });
   }
   const httpGo = {
-    GetVersion: async () => "0.3.3",
+    GetVersion: async () => "0.3.4",
     GetSettings: async () => settings,
     SetSetting: async (k, v) => { settings[k] = v; },
     GetDashboard: async () => {
@@ -4267,7 +4391,10 @@ function mockBackend({ theme, brandName, edition }) {
     ListBackupRestores: async (runId = "") => backupRestores
       .filter((item) => !runId || item.runId === runId)
       .map((item) => ({ ...item })),
-    AgentState: async () => mockAgentState(),
+    AgentState: async () => {
+      if (window.__agentSlow) await new Promise((resolve) => setTimeout(resolve, 650));
+      return mockAgentState();
+    },
     AgentSaveProvider: async (providerId, apiKey, baseUrl) => {
       const provider = mockAgentProviders.find((p) => p.id === providerId);
       if (!provider) throw new Error("unknown provider");
@@ -4302,7 +4429,50 @@ function mockBackend({ theme, brandName, edition }) {
       });
       return { ...mockAgentSettings, permissions: { ...mockAgentSettings.permissions } };
     },
-    AgentGetConversation: async (serverId, conversationId) => mockAgentDetail(),
+    AgentGetConversation: async (serverId, conversationId) => mockAgentDetail(conversationId),
+    AgentConversations: async (serverId, page = 1, pageSize = 10) => {
+      const all = mockAgentConversationSummaries();
+      const offset = (Math.max(1, page) - 1) * pageSize;
+      const slice = all.slice(offset, offset + pageSize);
+      return {
+        conversations: slice,
+        total: all.length,
+        page: Math.max(1, page),
+        pageSize,
+        hasMore: offset + slice.length < all.length,
+      };
+    },
+    AgentSaveRule: async (serverId, input) => {
+      const body = String(input.body || "").trim();
+      if (!body) throw new Error("write the rule first");
+      const kind = input.kind === "avoid" ? "avoid" : "want";
+      const now = new Date().toISOString();
+      if (input.id) {
+        const existing = mockAgentRules.find((rule) => rule.id === input.id);
+        if (!existing) throw new Error("rule not found");
+        existing.kind = kind;
+        existing.body = body;
+        existing.updatedAt = now;
+      } else {
+        mockAgentRuleSeq += 1;
+        mockAgentRules.push({
+          id: `rule-${mockAgentRuleSeq}`,
+          serverId,
+          kind,
+          body,
+          position: mockAgentRules.length,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      return mockAgentRules.map((rule) => ({ ...rule }));
+    },
+    AgentDeleteRule: async (serverId, ruleId) => {
+      const before = mockAgentRules.length;
+      mockAgentRules = mockAgentRules.filter((rule) => rule.id !== ruleId);
+      if (mockAgentRules.length === before) throw new Error("rule not found");
+      return mockAgentRules.map((rule) => ({ ...rule }));
+    },
     AgentSendMessage: async (serverId, conversationId, text, attachmentList = []) => {
       if (!String(text || "").trim() && (!attachmentList || attachmentList.length === 0)) throw new Error("type a message or attach a file");
       window.__lastAgentSend = { serverId, conversationId, text, attachments: attachmentList || [] };
@@ -4311,8 +4481,9 @@ function mockBackend({ theme, brandName, edition }) {
       const userContent = String(text || "").trim() + (names.length ? `\n\nAttached: ${names.join(", ")}` : "");
       mockAgentMessages.push({ id: "msg-" + (mockAgentMessages.length + 1), conversationId: "conv-1", role: "user", content: userContent, tokensIn: 0, tokensOut: 0, costUsd: 0, model: "", createdAt: now });
       mockAgentMessages.push({ id: "msg-" + (mockAgentMessages.length + 1), conversationId: "conv-1", role: "assistant", content: "I reviewed the request and the attached data.\n\n| Check | Result |\n| --- | --- |\n| Queue worker | **active** |\n| Redis | connected |\n\n```bash\nsystemctl is-active queue-worker\n# active\n```\n\nNo further action is needed unless the worker stops again.", tokensIn: 320, tokensOut: 48, costUsd: 0.0016, model: mockAgentSettings.model, createdAt: now });
-      mockAgentPushAudit({ kind: "chat", summary: "Agent reply", decision: "completed", result: "Checked queue worker logs." });
-      return mockAgentDetail();
+      mockAgentConversations[0].updatedAt = now;
+      mockAgentPushAudit({ kind: "chat", summary: "Decora Chat reply", decision: "completed", result: "Checked queue worker logs." });
+      return mockAgentDetail("conv-1");
     },
     AgentResolveAction: async (serverId, actionId, approve, confirmText) => {
       const action = mockAgentActions.find((a) => a.id === actionId);
@@ -4327,12 +4498,16 @@ function mockBackend({ theme, brandName, edition }) {
         throw new Error("type DELETE to confirm this destructive action");
       }
       action.status = "succeeded";
-      action.result = JSON.stringify({ message: action.tool === "files_write" ? "File written" : "File deleted", path: JSON.parse(action.arguments).path });
+      action.result = JSON.stringify({ message: action.tool === "files_write" ? "File written" : "File deleted", path: JSON.parse(action.arguments).path, output: "Applied change to the server\nqueue-worker config refreshed", exitCode: 0 });
       action.healthStatus = "healthy · load 0.42 · memory 1.2 GB · CPU 12.5%";
       action.completedAt = new Date().toISOString();
+      const resultContent = mockAgentActionResultMarkdown(action, "completed");
+      mockAgentMessages.push({ id: "msg-" + (mockAgentMessages.length + 1), conversationId: "conv-1", role: "assistant", content: resultContent, tokensIn: 0, tokensOut: 0, costUsd: 0, model: mockAgentSettings.model, createdAt: action.completedAt });
+      window.__lastActionResultMessage = resultContent;
+      mockAgentConversations[0].updatedAt = action.completedAt;
       mockAgentPushAudit({ actionId, kind: "approval", module: action.module, tool: action.tool, summary: action.title, reason: action.reason, decision: "accepted", risk: action.risk });
       mockAgentPushAudit({ actionId, kind: "action", module: action.module, tool: action.tool, summary: action.title, reason: action.reason, decision: "succeeded", risk: action.risk, result: action.result, health: action.healthStatus });
-      return mockAgentDetail();
+      return mockAgentDetail("conv-1");
     },
     AgentRollbackAction: async (serverId, actionId) => {
       const action = mockAgentActions.find((a) => a.id === actionId);
@@ -4340,10 +4515,22 @@ function mockBackend({ theme, brandName, edition }) {
       if (!action.rollbackSupported) throw new Error("automatic rollback is not available for this action");
       action.status = "rolled_back";
       action.rolledBackAt = new Date().toISOString();
+      const rollbackContent = mockAgentActionResultMarkdown(action, "rolled_back");
+      mockAgentMessages.push({ id: "msg-" + (mockAgentMessages.length + 1), conversationId: "conv-1", role: "assistant", content: rollbackContent, tokensIn: 0, tokensOut: 0, costUsd: 0, model: mockAgentSettings.model, createdAt: action.rolledBackAt });
+      window.__lastRollbackMessage = rollbackContent;
       mockAgentPushAudit({ actionId, kind: "rollback", module: action.module, tool: action.tool, summary: "Rolled back: " + action.title, reason: "Owner requested rollback", decision: "rolled_back", risk: action.risk });
-      return mockAgentDetail();
+      return mockAgentDetail("conv-1");
     },
-    AgentAudit: async () => mockAgentAudit.map((e) => ({ ...e })),
+    AgentAudit: async (serverId, limit = 20, offset = 0) => {
+      const slice = mockAgentAudit.slice(offset, offset + limit);
+      return {
+        events: slice.map((e) => ({ ...e })),
+        total: mockAgentAudit.length,
+        limit,
+        offset,
+        hasMore: offset + slice.length < mockAgentAudit.length,
+      };
+    },
     AgentExportAudit: async () => "time,kind,module,tool,summary,reason,decision,risk,actor\n" + mockAgentAudit.map((e) => `${e.createdAt},${e.kind},${e.module || ""},${e.tool || ""},"${e.summary}","${e.reason || ""}",${e.decision || ""},${e.risk || ""},owner`).join("\n"),
     PickBackupFolder: async () => "/Users/me/Decora/backups",
   };
@@ -4765,8 +4952,12 @@ async function captureDesign(page, theme) {
   await page.waitForSelector(".srv-dash", { timeout: 5000 });
   await capture("overview");
 
-  await openServerPage("Agent Connect", ".agent-chat-scroll");
-  await capture("agent-connect");
+  await openServerPage("Decora Chat", ".agent-layout");
+  await capture("decora-chat");
+  if (await page.locator(".service-shell.is-sidebar-collapsed").count()) {
+    await page.getByRole("button", { name: "Toggle sidebar", exact: true }).click();
+    await page.waitForTimeout(220);
+  }
 
   await openServerPage("Quick actions", ".qa-hero");
   await capture("quick-actions");
@@ -6172,7 +6363,7 @@ async function captureAgent(page, theme) {
         document.querySelectorAll(".toast-close").forEach((button) => button.click());
       });
     } catch {}
-    await page.waitForTimeout(140);
+    await page.waitForTimeout(160);
   };
   const assertNoOverflow = async (label) => {
     const overflow = await page.evaluate(
@@ -6180,6 +6371,8 @@ async function captureAgent(page, theme) {
     );
     if (overflow) throw new Error(`${label} has horizontal overflow`);
   };
+  const boxesOverlap = (a, b) =>
+    !(a.x + a.width <= b.x + 0.5 || b.x + b.width <= a.x + 0.5 || a.y + a.height <= b.y + 0.5 || b.y + b.height <= a.y + 0.5);
 
   await page
     .locator(".service-row")
@@ -6188,24 +6381,83 @@ async function captureAgent(page, theme) {
     .click();
   await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
   const sidebar = page.locator(".tab-host:not(.is-hidden) .service-sidebar");
-  if ((await sidebar.getByRole("button", { name: "Agent Connect", exact: true }).count()) !== 1) {
-    throw new Error("Agent Connect sidebar item missing inside server");
-  }
-  await sidebar.getByRole("button", { name: "Agent Connect", exact: true }).click();
-  await page.waitForSelector(".agent-page", { timeout: 5000 });
-  await page.waitForSelector(".agent-thread", { timeout: 5000 });
-  await page.waitForTimeout(320);
 
-  // Claude-style chrome: side chats, top settings, one bottom composer, no voice.
-  if ((await page.locator(".agent-sidebar").count()) !== 1) throw new Error("Agent sidebar missing");
-  if ((await page.locator(".agent-history-item").count()) < 1) throw new Error("Agent history list empty");
-  if ((await page.locator(".agent-new-btn").count()) !== 1) throw new Error("New chat button missing");
+  // Start from another page, then click Decora Chat: main sidebar must collapse
+  // immediately and the clean loader must render with no overlapping icons.
+  await sidebar.getByRole("button", { name: "Quick actions", exact: true }).click();
+  await page.waitForSelector(".qa-hero", { timeout: 5000 });
+  await page.evaluate(() => {
+    window.__agentSlow = true;
+  });
+  await sidebar.getByRole("button", { name: "Decora Chat", exact: true }).click();
+  await page.waitForSelector(".service-shell.is-sidebar-collapsed", { timeout: 2000 });
+  await page.waitForSelector(".agent-loading-shell", { timeout: 3000 });
+  if ((await page.locator(".agent-loader svg").count()) !== 1) {
+    throw new Error("Decora Chat loader must show exactly one spinner icon");
+  }
+  if ((await page.locator(".agent-loader .icon").count()) !== 0) {
+    throw new Error("Decora Chat loader overlaps another icon");
+  }
+  const spinnerBox = await page.locator(".agent-loader-spinner").boundingBox();
+  const loaderCopyBox = await page.locator(".agent-loader-copy").boundingBox();
+  if (!spinnerBox || !loaderCopyBox) throw new Error("Decora Chat loader boxes unavailable");
+  if (boxesOverlap(spinnerBox, loaderCopyBox)) {
+    throw new Error("Decora Chat loader spinner overlaps its label");
+  }
+  await shot(page, `agent-loader-${theme}`);
+  await page.waitForSelector(".agent-layout", { timeout: 6000 });
+  await page.evaluate(() => {
+    window.__agentSlow = false;
+  });
+  await page.waitForSelector(".agent-thread", { timeout: 5000 });
+  await page.waitForTimeout(260);
+  if ((await page.locator(".service-shell.is-sidebar-collapsed").count()) !== 1) {
+    throw new Error("Decora Chat did not collapse the main server sidebar");
+  }
+  const sidebarWidth = (await sidebar.boundingBox())?.width ?? 999;
+  if (sidebarWidth > 90) {
+    throw new Error(`main sidebar stayed wide after opening Decora Chat: ${sidebarWidth}px`);
+  }
+  const agentText = await page.locator(".agent-page").innerText();
+  if (agentText.includes("Agent Connect")) {
+    throw new Error("visible Agent Connect text remains in Decora Chat");
+  }
+  if ((await page.getByText("Agent Connect", { exact: false }).count()) !== 0) {
+    throw new Error("visible Agent Connect label remains in the app");
+  }
+  const placeholder = await page.locator(".agent-composer-input").getAttribute("placeholder");
+  if (placeholder !== "Message Decora Chat...") {
+    throw new Error(`composer placeholder mismatch: ${placeholder}`);
+  }
+  if ((await page.locator(".agent-main-title").innerText()) !== "Decora Chat") {
+    throw new Error("Decora Chat header title mismatch");
+  }
+  if (!(await page.locator(".agent-side-brand").innerText()).includes("Decora Chat")) {
+    throw new Error("Decora Chat sidebar brand mismatch");
+  }
+
+  // Exactly one settings entry, bottom-left, renamed; no top-right button.
+  if ((await page.locator(".agent-side-usage").count()) !== 0) {
+    throw new Error("context usage meter must not be shown");
+  }
+  const settingsButtons = page.locator(".agent-page").getByRole("button", { name: /Decora AI Settings/ });
+  if ((await settingsButtons.count()) !== 1) {
+    throw new Error(`expected exactly one Decora AI Settings entry, got ${await settingsButtons.count()}`);
+  }
+  if ((await page.locator(".agent-side-foot .agent-settings-btn").count()) !== 1) {
+    throw new Error("Decora AI Settings must sit bottom-left below chat history");
+  }
+  if ((await page.locator(".agent-main-head").getByRole("button", { name: /Settings/ }).count()) !== 0) {
+    throw new Error("top-right settings button must be removed");
+  }
+  if ((await page.locator(".agent-side-foot .agent-settings-btn").innerText()).trim() !== "Decora AI Settings") {
+    throw new Error("settings entry is not renamed to Decora AI Settings");
+  }
+
+  // Claude-like composer: no voice, plus attach, send icon.
   if ((await page.locator(".agent-composer-shell").count()) !== 1) throw new Error("Composer missing");
   if ((await page.locator(".agent-send-btn").count()) !== 1) throw new Error("Send icon button missing");
   if ((await page.locator(".agent-attach-btn").count()) !== 1) throw new Error("Attach plus button missing for vision model");
-  if ((await page.locator(".agent-main-head").getByRole("button", { name: /Agent Settings/ }).count()) < 1) {
-    throw new Error("Top Agent Settings button missing");
-  }
   if (
     (await page
       .locator('[aria-label*="voice" i], [title*="voice" i], [aria-label*="microphone" i], [title*="microphone" i]')
@@ -6234,14 +6486,50 @@ async function captureAgent(page, theme) {
     throw new Error("Copy response did not copy assistant markdown text");
   }
   await clearToasts();
-  await assertNoOverflow("Agent chat");
+  await assertNoOverflow("Decora Chat");
+  await page.locator(".agent-conversation").evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await page.waitForTimeout(180);
   await shot(page, `agent-chat-${theme}`);
+  await page.locator(".agent-conversation").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await page.waitForTimeout(120);
+
+  // Recent actions are compact chips, collapsed by default; clicking a chip
+  // opens its detail modal with rendered result (no raw JSON/markdown).
+  if ((await page.locator(".agent-action-card.status-succeeded").count()) !== 0) {
+    throw new Error("completed actions must be collapsed into chips, not full cards");
+  }
+  if ((await page.locator(".agent-action-card").count()) !== 2) {
+    throw new Error(`expected only 2 pending approval cards, got ${await page.locator(".agent-action-card").count()}`);
+  }
+  const chipsInitial = await page.locator(".agent-recent-row .agent-action-chip").count();
+  if (chipsInitial < 1) throw new Error("recent action chips row missing");
+  await shot(page, `agent-recent-chips-${theme}`);
+  await page.getByRole("button", { name: "View action details: Restart queue worker" }).click();
+  await page.waitForSelector(".agent-action-modal", { timeout: 3000 });
+  const chipModal = page.locator(".agent-action-modal");
+  const chipModalText = await chipModal.innerText();
+  if (
+    !chipModalText.includes("Restart queue worker") ||
+    chipModalText.includes('{"') ||
+    chipModalText.includes("\\n") ||
+    chipModalText.includes("| --- |") ||
+    (await chipModal.locator(".agent-action-result-md table").count()) < 1
+  ) {
+    throw new Error(`recent action detail modal did not render clean markdown: ${chipModalText.slice(0, 300)}`);
+  }
+  await shot(page, `agent-action-detail-${theme}`);
+  await chipModal.locator(".modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForSelector(".agent-action-modal", { state: "detached", timeout: 3000 });
 
   const envCard = page.locator(".agent-action-card.pending").filter({ hasText: "Update .env queue config" });
   await envCard.locator("details summary").click();
   await page.waitForTimeout(150);
   const envText = (await envCard.innerText()).toLowerCase();
-  for (const want of ["why needed", "exact action", "redis_queue=default", "medium"]) {
+  for (const want of ["why needed", "exact action", "redis_queue=default"]) {
     if (!envText.includes(want)) throw new Error(`approval card missing ${want}: ${envText.slice(0, 400)}`);
   }
   await shot(page, `agent-approval-card-${theme}`);
@@ -6261,18 +6549,63 @@ async function captureAgent(page, theme) {
   await page.waitForTimeout(100);
   await shot(page, `agent-destructive-confirm-${theme}`);
 
+  // Approve action: result streams into the chat as a rendered markdown message.
+  const userCountBeforeAction = await page.locator(".agent-msg-row.user").count();
   await envCard.getByRole("button", { name: "Approve", exact: true }).click();
-  await page.waitForSelector(".agent-action-card.status-succeeded", { timeout: 5000 });
-  await page.waitForTimeout(250);
+  await page.waitForSelector(".agent-markdown.is-streaming", { timeout: 4000 });
+  const streamStart = (await page.locator(".agent-markdown.is-streaming").innerText()).length;
+  await page.waitForTimeout(180);
+  const streamNext = (await page.locator(".agent-markdown.is-streaming").innerText()).length;
+  if (streamNext <= streamStart) {
+    throw new Error("streaming action result did not grow progressively");
+  }
+  await page.waitForSelector(".agent-markdown.is-streaming", { state: "detached", timeout: 8000 });
+  if ((await page.locator(".agent-msg-row.user").count()) !== userCountBeforeAction) {
+    throw new Error("action result must be an assistant output message, not a user message");
+  }
+  const assistantMarkdowns = page.locator(".agent-msg-row.assistant .agent-markdown");
+  const lastResult = assistantMarkdowns.last();
+  const resultText = await lastResult.innerText();
+  if (
+    !resultText.includes("Action completed") ||
+    !resultText.includes("Update .env queue config") ||
+    !resultText.includes("File written") ||
+    (await lastResult.locator("table").count()) < 1 ||
+    (await lastResult.locator(".md-code-block").count()) < 1 ||
+    resultText.includes("| --- |") ||
+    resultText.includes('{"') ||
+    resultText.includes("\\n") ||
+    resultText.includes("**")
+  ) {
+    throw new Error(`action result chat message not clean markdown: ${resultText.slice(0, 400)}`);
+  }
   await clearToasts();
-  await shot(page, `agent-approved-${theme}`);
+  await lastResult.evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await page.waitForTimeout(180);
+  await shot(page, `agent-result-message-${theme}`);
 
-  const succeeded = page.locator(".agent-action-card.status-succeeded").filter({ hasText: "Update .env queue config" });
-  await succeeded.getByRole("button", { name: "Rollback", exact: true }).click();
-  await page.waitForSelector(".agent-action-card.status-rolled_back", { timeout: 5000 });
-  await page.waitForTimeout(250);
+  // Rollback through the chip modal, result message streams into chat too.
+  const chipsAfterAction = await page.locator(".agent-recent-row .agent-action-chip").count();
+  if (chipsAfterAction <= chipsInitial) {
+    throw new Error("recent action chips did not add the executed action");
+  }
+  await page.getByRole("button", { name: "View action details: Update .env queue config" }).click();
+  await page.waitForSelector(".agent-action-modal", { timeout: 3000 });
+  const rollbackModal = page.locator(".agent-action-modal");
+  await rollbackModal.getByRole("button", { name: "Rollback", exact: true }).click();
+  await page.waitForSelector(".agent-markdown.is-streaming", { timeout: 4000 });
+  await page.waitForSelector(".agent-markdown.is-streaming", { state: "detached", timeout: 8000 });
+  if ((await rollbackModal.locator(".agent-action-result-md").innerText()).toLowerCase().indexOf("rolled back") < 0) {
+    throw new Error("rollback result missing in action detail modal");
+  }
+  const afterRollbackText = await page.locator(".agent-msg-row.assistant .agent-markdown").last().innerText();
+  if (!afterRollbackText.includes("Action rolled back") || !afterRollbackText.includes("Update .env queue config")) {
+    throw new Error(`rollback chat output missing: ${afterRollbackText.slice(0, 300)}`);
+  }
   await clearToasts();
-  await shot(page, `agent-rolledback-${theme}`);
+  await shot(page, `agent-action-rolled-back-${theme}`);
+  await rollbackModal.locator(".modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForSelector(".agent-action-modal", { state: "detached", timeout: 3000 });
 
   // Model + effort popover: searchable list + effort slider.
   await page.locator(".agent-model-trigger").click();
@@ -6294,7 +6627,7 @@ async function captureAgent(page, theme) {
     null,
     { timeout: 3000 },
   );
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(180);
   await shot(page, `agent-model-popover-${theme}`);
   await page.locator(".agent-model-option").filter({ hasText: "Claude Opus 4.1" }).click();
   await page.waitForSelector(".agent-model-popover", { state: "detached", timeout: 3000 });
@@ -6304,7 +6637,7 @@ async function captureAgent(page, theme) {
     { timeout: 4000 },
   );
 
-  // Attachment plus + Enter to send.
+  // Attachment plus + Enter to send + streaming reply.
   const fileInput = page.locator('.agent-composer-shell input[type="file"]');
   await fileInput.setInputFiles([
     {
@@ -6332,17 +6665,27 @@ async function captureAgent(page, theme) {
   if (await page.locator(".agent-send-btn").isDisabled()) {
     throw new Error("Send icon button should be enabled with text");
   }
+  const responseCountBefore = await page.locator(".agent-msg-row.assistant .agent-markdown").count();
   await composer.press("Enter");
+  await page.waitForSelector(".agent-markdown.is-streaming", { timeout: 4000 });
+  const replyStart = (await page.locator(".agent-markdown.is-streaming").innerText()).length;
+  await page.waitForTimeout(180);
+  const replyNext = (await page.locator(".agent-markdown.is-streaming").innerText()).length;
+  if (replyNext <= replyStart) throw new Error("reply streaming did not grow progressively");
   await page.waitForFunction(
     () => window.__lastAgentSend && window.__lastAgentSend.attachments?.length === 2,
     null,
     { timeout: 5000 },
   );
+  await page.waitForSelector(".agent-markdown.is-streaming", { state: "detached", timeout: 8000 });
   await page.waitForFunction(
     (count) => document.querySelectorAll(".agent-msg-row.user").length > count,
     beforeUserCount,
     { timeout: 5000 },
   );
+  if ((await page.locator(".agent-msg-row.assistant .agent-markdown").count()) <= responseCountBefore) {
+    throw new Error("streamed reply message did not remain in chat");
+  }
   const sentPayload = await page.evaluate(() => window.__lastAgentSend);
   if (
     !sentPayload ||
@@ -6357,36 +6700,82 @@ async function captureAgent(page, theme) {
   if ((await page.locator(".agent-attachment-chip").count()) !== 0) {
     throw new Error("Composer attachment chips were not cleared after send");
   }
-  await page.waitForTimeout(250);
+  const replyText = await page.locator(".agent-msg-row.assistant .agent-markdown").last().innerText();
+  if (!replyText.includes("Queue worker") || replyText.includes("| --- |") || replyText.includes("```")) {
+    throw new Error("streamed reply did not finish as rendered markdown");
+  }
   await clearToasts();
   await shot(page, `agent-chat-reply-${theme}`);
 
-  // New chat centered empty state + history side.
+  // New chat centered empty state.
   await page.locator(".agent-new-btn").click();
   await page.waitForSelector(".agent-empty-state", { timeout: 3000 });
   if (!(await page.locator(".agent-empty-state").innerText()).includes("How can I help with this server?")) {
     throw new Error("Centered empty state copy missing");
   }
   await shot(page, `agent-empty-${theme}`);
+
+  // Chat history pagination: never render all 18 chats at once.
+  if ((await page.locator(".agent-history-item").count()) !== 10) {
+    throw new Error(`chat history page 1 should render 10 items, got ${await page.locator(".agent-history-item").count()}`);
+  }
+  if (!(await page.locator(".agent-history-pager").innerText()).includes("1 / 2")) {
+    throw new Error("chat history pager missing page 1 / 2");
+  }
+  await page.getByRole("button", { name: "Next chat page" }).click();
+  await page.waitForFunction(
+    () => document.querySelector(".agent-history-pager")?.textContent?.includes("2 / 2"),
+    null,
+    { timeout: 3000 },
+  );
+  await page.waitForFunction(
+    () => document.querySelectorAll(".agent-history-item").length === 8,
+    null,
+    { timeout: 3000 },
+  );
+  await shot(page, `agent-history-page2-${theme}`);
+  await page.getByRole("button", { name: "Previous chat page" }).click();
+  await page.waitForFunction(
+    () => document.querySelector(".agent-history-pager")?.textContent?.includes("1 / 2"),
+    null,
+    { timeout: 3000 },
+  );
   await page.locator(".agent-history-item").filter({ hasText: "Queue worker fix" }).click();
   await page.waitForSelector(".agent-thread", { timeout: 4000 });
 
-  // Top Agent Settings: permissions presets.
-  await page.locator(".agent-main-head").getByRole("button", { name: /Agent Settings/ }).click();
+  // Decora AI Settings: permissions presets + full module coverage.
+  await page.locator(".agent-side-foot .agent-settings-btn").click();
   await page.waitForSelector(".agent-settings-view", { timeout: 4000 });
   await page.waitForSelector(".agent-perm-grid", { timeout: 4000 });
-  if ((await page.locator(".agent-perm-card").count()) !== 16) {
-    throw new Error(`expected 16 module permission cards, got ${await page.locator(".agent-perm-card").count()}`);
+  if ((await page.locator(".agent-settings-view .agent-main-title").innerText()) !== "Decora AI Settings") {
+    throw new Error("settings title mismatch");
   }
-  if ((await page.locator(".agent-perm-grid input[type=checkbox]").count()) !== 64) {
+  for (const tab of ["Permissions", "Rules", "Providers", "Audit"]) {
+    if ((await page.locator(".agent-settings-tabs").getByRole("tab", { name: tab }).count()) !== 1) {
+      throw new Error(`settings tab missing: ${tab}`);
+    }
+  }
+  if ((await page.locator(".agent-perm-card").count()) !== 17) {
+    throw new Error(`expected 17 module permission cards, got ${await page.locator(".agent-perm-card").count()}`);
+  }
+  if ((await page.locator(".agent-perm-grid input[type=checkbox]").count()) !== 68) {
     throw new Error("expected read/write/deploy/delete toggles for every module");
   }
-  for (const label of ["Read", "Read+Write", "Read+Delete", "Read+Deploy", "All"]) {
-    if ((await page.locator(".agent-preset-row").getByRole("button", { name: label, exact: true }).count()) !== 1) {
+  const presetRow = page.locator(".agent-preset-row");
+  for (const label of ["Read only", "Read+Write", "Read+Delete", "Read+Deploy", "All"]) {
+    if ((await presetRow.getByRole("button", { name: label, exact: true }).count()) !== 1) {
       throw new Error(`Permission preset missing: ${label}`);
     }
   }
-  const presetRow = page.locator(".agent-preset-row");
+  await presetRow.getByRole("button", { name: "Read only", exact: true }).click();
+  if (
+    !(await page.getByLabel("Files Read").isChecked()) ||
+    (await page.getByLabel("Files Write").isChecked()) ||
+    (await page.getByLabel("Files Delete").isChecked()) ||
+    (await page.getByLabel("Files Deploy").isChecked())
+  ) {
+    throw new Error("Read only preset must enable read only");
+  }
   await presetRow.getByRole("button", { name: "Read+Write", exact: true }).click();
   if (
     !(await page.getByLabel("Files Write").isChecked()) ||
@@ -6408,19 +6797,61 @@ async function captureAgent(page, theme) {
     !(await page.getByLabel("Files Read").isChecked()) ||
     !(await page.getByLabel("Files Write").isChecked()) ||
     !(await page.getByLabel("Files Deploy").isChecked()) ||
-    !(await page.getByLabel("Files Delete").isChecked())
+    !(await page.getByLabel("Files Delete").isChecked()) ||
+    !(await page.getByLabel("Decora Chat Write").isChecked()) ||
+    !(await page.getByLabel("Firewall Delete").isChecked())
   ) {
-    throw new Error("All preset should enable every permission");
+    throw new Error("All preset should enable every permission across all modules");
   }
   await presetRow.getByRole("button", { name: "Read+Write", exact: true }).click();
-  if (!(await page.getByLabel("Allow agent database Prod PG").isChecked())) {
+  if (!(await page.getByLabel("Allow Decora Chat database Prod PG").isChecked())) {
     throw new Error("database opt-in should show the allowlisted database checked");
   }
   await page.getByRole("button", { name: "Save permissions" }).click();
   await page.waitForSelector(".toast", { timeout: 4000 });
   await clearToasts();
-  await assertNoOverflow("Agent permissions");
+  await assertNoOverflow("Decora Chat permissions");
   await shot(page, `agent-permissions-${theme}`);
+
+  // Rules: add, edit, delete; saved list shown.
+  await page.locator(".agent-settings-tabs").getByRole("tab", { name: "Rules" }).click();
+  await page.waitForSelector(".agent-rules-pane", { timeout: 4000 });
+  if ((await page.locator(".agent-rule-row").count()) !== 2) {
+    throw new Error(`expected 2 seeded rules, got ${await page.locator(".agent-rule-row").count()}`);
+  }
+  await page.getByLabel("Rule type").selectOption("avoid");
+  await page.getByLabel("Rule text").fill("Never delete backups without approval");
+  await page.getByRole("button", { name: "Add rule", exact: true }).click();
+  await page.waitForSelector(".toast", { timeout: 4000 });
+  await page.waitForFunction(
+    () => document.querySelectorAll(".agent-rule-row").length === 3,
+    null,
+    { timeout: 3000 },
+  );
+  await clearToasts();
+  await page.getByRole("button", { name: "Edit rule Do not delete logs or backups without explicit approval." }).click();
+  const editBox = page.getByLabel("Rule text");
+  if ((await editBox.inputValue()) !== "Do not delete logs or backups without explicit approval.") {
+    throw new Error("editing a rule did not load its text");
+  }
+  await editBox.fill("Never delete backups or logs without explicit approval.");
+  await page.getByRole("button", { name: "Save rule", exact: true }).click();
+  await page.waitForSelector(".toast", { timeout: 4000 });
+  await page.waitForFunction(
+    () => document.querySelector(".agent-rules-pane")?.textContent?.includes("Never delete backups or logs without explicit approval."),
+    null,
+    { timeout: 3000 },
+  );
+  await clearToasts();
+  await shot(page, `agent-rules-${theme}`);
+  await page.getByRole("button", { name: "Delete rule Never delete backups without approval" }).click();
+  await page.waitForSelector(".toast", { timeout: 4000 });
+  await page.waitForFunction(
+    () => document.querySelectorAll(".agent-rule-row").length === 2,
+    null,
+    { timeout: 3000 },
+  );
+  await clearToasts();
 
   await page.locator(".agent-settings-tabs").getByRole("tab", { name: "Providers" }).click();
   await page.waitForSelector(".agent-provider-list", { timeout: 5000 });
@@ -6447,17 +6878,35 @@ async function captureAgent(page, theme) {
     throw new Error("custom provider models did not load");
   }
   await clearToasts();
-  await assertNoOverflow("Agent providers");
+  await assertNoOverflow("Decora Chat providers");
   await shot(page, `agent-providers-${theme}`);
 
+  // Audit pagination: 10 events per page, never render all at once.
   await page.locator(".agent-settings-tabs").getByRole("tab", { name: "Audit" }).click();
-  await page.waitForSelector(".agent-audit-list", { timeout: 5000 });
-  await page.waitForTimeout(250);
-  if ((await page.locator(".agent-audit-row").count()) < 4) {
-    throw new Error("audit list missing events");
+  await page.waitForSelector(".agent-audit-pagination", { timeout: 5000 });
+  await page.waitForFunction(
+    () => document.querySelectorAll(".agent-audit-row").length === 10,
+    null,
+    { timeout: 5000 },
+  );
+  const page1Info = await page.locator(".agent-audit-page-info").innerText();
+  if (!page1Info.includes("Page 1 of") || (await page.locator(".agent-audit-row").count()) !== 10) {
+    throw new Error(`audit page 1 mismatch: ${page1Info}`);
   }
-  await assertNoOverflow("Agent audit");
+  await assertNoOverflow("Decora Chat audit");
   await shot(page, `agent-audit-${theme}`);
+  await page.getByRole("button", { name: "Next audit page" }).click();
+  await page.waitForFunction(
+    () => document.querySelector(".agent-audit-page-info")?.textContent?.includes("Page 2 of"),
+    null,
+    { timeout: 4000 },
+  );
+  await page.waitForFunction(
+    () => document.querySelectorAll(".agent-audit-row").length === 10,
+    null,
+    { timeout: 4000 },
+  );
+  await shot(page, `agent-audit-page2-${theme}`);
   const downloadPromise = page.waitForEvent("download", { timeout: 4000 });
   await page.getByRole("button", { name: "Export CSV" }).click();
   const download = await downloadPromise;
