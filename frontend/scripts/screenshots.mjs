@@ -29,6 +29,7 @@ const DATABASES_SHOTS = process.env.DATABASES_SHOTS === "1";
 const AGENT_SHOTS = process.env.AGENT_SHOTS === "1";
 const OVERVIEW_SHOTS = process.env.OVERVIEW_SHOTS === "1";
 const CHAT_ADVANCED_SHOTS = process.env.CHAT_ADVANCED_SHOTS === "1";
+const NOTES_FIX_SHOTS = process.env.NOTES_FIX_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
 const OUT = join(OUT_ROOT, PHASE);
 const PORT = 4173;
@@ -396,6 +397,41 @@ function mockBackend({ theme, brandName, edition }) {
     "note-3": "# Reading list\n\n- **Designing Data-Intensive Applications** — chapter 5\n- The Art of Doing Science and Engineering\n",
     "note-4": "# Deploy checklist\n\n- [ ] Pull the latest build\n- [ ] Run the test suite\n- [ ] Verify /health\n",
   };
+  const restoreNotesTestState = () => {
+    try {
+      const raw = localStorage.getItem("decora.test.notesState");
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (Array.isArray(saved.notes)) notes = saved.notes;
+      if (Array.isArray(saved.folders)) noteFolders = saved.folders;
+      if (saved.content && typeof saved.content === "object") {
+        Object.keys(noteContent).forEach((key) => delete noteContent[key]);
+        Object.assign(noteContent, saved.content);
+      }
+    } catch {}
+  };
+  const persistNotesTestState = () => {
+    if (!window.__notesTestPersist) return;
+    try {
+      localStorage.setItem("decora.test.notesState", JSON.stringify({ notes, folders: noteFolders, content: noteContent }));
+    } catch {}
+  };
+  if (localStorage.getItem("decora.test.notesCleared") === "1") {
+    notes = [];
+    noteFolders = [];
+    Object.keys(noteContent).forEach((key) => delete noteContent[key]);
+    localStorage.removeItem("decora.test.notesCleared");
+  } else {
+    restoreNotesTestState();
+  }
+  window.__clearNotes = () => {
+    notes = [];
+    noteFolders = [];
+    Object.keys(noteContent).forEach((key) => delete noteContent[key]);
+    localStorage.removeItem("decora.test.notesState");
+    localStorage.setItem("decora.test.notesCleared", "1");
+  };
+  window.__noteSaves = [];
 
   const overview = {
     hostname: "prod-01", os: "Ubuntu 24.04.1 LTS", kernel: "6.8.0-45-generic", arch: "x86_64",
@@ -3043,12 +3079,29 @@ function mockBackend({ theme, brandName, edition }) {
         updatedAt: now,
       };
     },
-    CreateNote: async (title) => {
-      const n = { id: `note-new-${Date.now()}`, title: title || "Untitled", content: "", createdAt: now, updatedAt: now };
+    CreateNote: async (title, content = "", icon = "") => {
+      const n = { id: `note-new-${Date.now()}`, title: title || "Untitled", content: content || "", icon, createdAt: now, updatedAt: now };
       notes.unshift({ id: n.id, title: n.title, preview: "", createdAt: now, updatedAt: now });
+      noteContent[n.id] = content || "";
+      persistNotesTestState();
       return n;
     },
-    UpdateNote: async (id, title, content) => ({ id, title, content, createdAt: now, updatedAt: now }),
+    UpdateNote: async (id, title, content, icon = "") => {
+      const meta = notes.find((note) => note.id === id);
+      const stamp = new Date().toISOString();
+      if (meta) {
+        meta.title = title || "Untitled";
+        meta.preview = String(content || "").replace(/[#*`>\[\]_~]/g, "").trim().slice(0, 140);
+        meta.updatedAt = stamp;
+        if (icon) meta.icon = icon;
+      }
+      noteContent[id] = String(content || "");
+      const updated = { id, title: title || "Untitled", content: String(content || ""), icon: icon || meta?.icon, folderId: meta?.folderId, createdAt: meta?.createdAt || now, updatedAt: stamp };
+      window.__noteSaves = window.__noteSaves || [];
+      window.__noteSaves.push(updated);
+      persistNotesTestState();
+      return updated;
+    },
     DeleteNote: async (id) => {
       notes = notes.filter((note) => note.id !== id);
     },
@@ -3063,6 +3116,7 @@ function mockBackend({ theme, brandName, edition }) {
       };
       notes.unshift({ id: n.id, title: n.title, folderId: n.folderId, preview: "", createdAt: now, updatedAt: now });
       noteContent[n.id] = "";
+      persistNotesTestState();
       return n;
     },
     MoveNote: async (id, folderId) => {
@@ -3106,16 +3160,19 @@ function mockBackend({ theme, brandName, edition }) {
         folderCount: 0,
       };
       noteFolders.push(folder);
+      persistNotesTestState();
       return folder;
     },
     RenameNoteFolder: async (id, name) => {
       const folder = noteFolders.find((item) => item.id === id);
       if (folder) folder.name = name;
+      persistNotesTestState();
       return folder;
     },
     MoveNoteFolder: async (id, parentId) => {
       const folder = noteFolders.find((item) => item.id === id);
       if (folder) folder.parentId = parentId || "";
+      persistNotesTestState();
     },
     DeleteNoteFolder: async (id, mode) => {
       const ids = new Set([id]);
@@ -3141,6 +3198,7 @@ function mockBackend({ theme, brandName, edition }) {
         });
       }
       noteFolders = noteFolders.filter((folder) => !ids.has(folder.id));
+      persistNotesTestState();
     },
 
     WebServerStatus: async () => {
@@ -7136,6 +7194,167 @@ async function captureAgent(page, theme) {
   await clearToasts();
 }
 
+async function captureNotesFix(page, theme) {
+  const clear = async () => {
+    try {
+      await page.evaluate(() => document.querySelectorAll(".toast-close").forEach((b) => b.click()));
+    } catch {}
+    await page.waitForTimeout(120);
+  };
+  const openNotes = async () => {
+    await page.locator(".topbar-grid").click();
+    await page.waitForTimeout(150);
+    await page.locator(".service-hub-card").filter({ hasText: "Notes" }).click();
+    await page.waitForSelector(".notes-shell", { timeout: 5000 });
+    await page.waitForTimeout(250);
+  };
+  await page.evaluate(() => {
+    localStorage.removeItem("decora.test.notesState");
+  });
+  await openNotes();
+
+  // Existing nested folder and page must remain intact.
+  const workRow = page.locator(".notes-tree-row.folder").filter({ hasText: "Work" }).first();
+  const workChev = workRow.locator(".notes-tree-chevron");
+  if ((await workChev.getAttribute("aria-label")) === "Expand folder") await workChev.click();
+  await page.waitForSelector(".notes-tree-row.folder", { timeout: 3000 });
+  const projectsRow = page.locator(".notes-tree-row.folder").filter({ hasText: "Projects" }).first();
+  const projectsChev = projectsRow.locator(".notes-tree-chevron");
+  if ((await projectsChev.getAttribute("aria-label")) === "Expand folder") await projectsChev.click();
+  await page.locator(".notes-tree-row.page").filter({ hasText: "Runbook — production" }).first().click();
+  await page.waitForSelector(".note-textarea", { timeout: 4000 });
+  if (!(await page.locator(".note-textarea").inputValue()).includes("Runbook — production")) {
+    throw new Error("existing nested folder/page content did not open");
+  }
+
+  // Existing note opens and can be edited + autosaved.
+  await page.locator(".notes-tree-row.page").filter({ hasText: "Reading list" }).first().click();
+  await page.waitForSelector(".note-textarea", { timeout: 4000 });
+  const existing = await page.locator(".note-textarea").inputValue();
+  if (!existing.includes("Reading list")) throw new Error("existing note content did not open");
+  await page.locator(".note-textarea").click();
+  await page.keyboard.press("End");
+  await page.locator(".note-textarea").fill(existing + "\n- Existing note edit verified");
+  await page.waitForFunction(
+    () => document.querySelector(".note-save-state")?.textContent?.includes("Saved"),
+    null,
+    { timeout: 4000 },
+  );
+  const savesExisting = await page.evaluate(() => window.__noteSaves || []);
+  if (!savesExisting.some((item) => String(item.content).includes("Existing note edit verified"))) {
+    throw new Error("existing note edit was not saved");
+  }
+  await clear();
+  await shot(page, `notes-existing-edit-${theme}`);
+
+  // Empty state: New folder must actually open inline folder input and create.
+  await page.evaluate(() => {
+    window.__clearNotes();
+    window.__notesTestPersist = true;
+    window.__noteSaves = [];
+  });
+  await page.reload();
+  await page.waitForSelector(".app-shell", { timeout: 6000 });
+  await page.evaluate(() => {
+    window.__notesTestPersist = true;
+    window.__noteSaves = [];
+  });
+  await openNotes();
+  await page.getByText("No folders or pages yet").waitFor({ timeout: 4000 });
+  await page.locator(".notes-list-head").getByRole("button", { name: "New folder" }).click();
+  await page.waitForSelector(".notes-tree-row.creating .notes-tree-input", { timeout: 3000 });
+  await page.locator(".notes-tree-row.creating .notes-tree-input").fill("Clients");
+  await page.locator(".notes-tree-row.creating .notes-tree-input").press("Enter");
+  await page.waitForFunction(
+    () => [...document.querySelectorAll(".notes-tree-row.folder")].some((row) => row.textContent?.includes("Clients")),
+    null,
+    { timeout: 4000 },
+  );
+  await clear();
+  await shot(page, `notes-folder-created-${theme}`);
+
+  // Nested folder creation inside Clients.
+  const clientsRow = page.locator(".notes-tree-row.folder").filter({ hasText: "Clients" }).first();
+  await clientsRow.hover();
+  await clientsRow.getByRole("button", { name: "Actions for Clients" }).click();
+  await page.locator(".notes-tree-menu").getByRole("button", { name: "New subfolder" }).click();
+  await page.waitForSelector(".notes-tree-row.creating .notes-tree-input", { timeout: 3000 });
+  await page.locator(".notes-tree-row.creating .notes-tree-input").fill("Acme");
+  await page.locator(".notes-tree-row.creating .notes-tree-input").press("Enter");
+  await page.waitForFunction(
+    () => [...document.querySelectorAll(".notes-tree-row.folder")].some((row) => row.textContent?.includes("Acme")),
+    null,
+    { timeout: 4000 },
+  );
+
+  // Create page in Acme, edit, autosave.
+  const acmeRow = page.locator(".notes-tree-row.folder").filter({ hasText: "Acme" }).first();
+  await acmeRow.hover();
+  await page.getByRole("button", { name: "New page in Acme" }).click();
+  await page.waitForSelector(".note-title-input", { timeout: 4000 });
+  await page.locator(".note-title-input").fill("Acme kickoff");
+  await page.locator(".note-textarea").fill("# Agenda\n\n- intro\n- **budget**\n- [ ] confirm owner\n\n```bash\necho ready\n```");
+  await page.waitForSelector(".note-save-state", { timeout: 3000 });
+  await page.waitForFunction(
+    () => document.querySelector(".note-save-state")?.textContent?.includes("Saved"),
+    null,
+    { timeout: 4000 },
+  );
+  const stateText = await page.locator(".note-editor-head").innerText();
+  const titleValue = await page.locator(".note-title-input").inputValue();
+  if (!stateText.includes("Saved") || titleValue !== "Acme kickoff") {
+    throw new Error(`save state/title not visible after edit: ${stateText} / ${titleValue}`);
+  }
+  const saves = await page.evaluate(() => window.__noteSaves || []);
+  const lastSave = saves[saves.length - 1];
+  if (!lastSave || lastSave.title !== "Acme kickoff" || !String(lastSave.content).includes("**budget**")) {
+    throw new Error(`page edit was not saved: ${JSON.stringify(lastSave)}`);
+  }
+  await clear();
+  await shot(page, `notes-editor-v2-${theme}`);
+
+  // Preview rendering.
+  await page.locator(".note-editor-head .segmented").getByRole("button", { name: "Preview" }).click();
+  await page.waitForSelector(".note-preview h1", { timeout: 3000 });
+  if (!(await page.locator(".note-preview").innerText()).includes("Agenda")) {
+    throw new Error("note preview did not render markdown");
+  }
+  await shot(page, `notes-preview-v2-${theme}`);
+  await page.locator(".note-editor-head .segmented").getByRole("button", { name: "Write" }).click();
+
+  // Reopen app: persisted folder/page/content must come back from stored state.
+  await page.reload();
+  await page.waitForSelector(".app-shell", { timeout: 6000 });
+  await openNotes();
+  await page.waitForSelector(".notes-tree-row.folder", { timeout: 4000 });
+  const clientsAfterReload = page.locator(".notes-tree-row.folder").filter({ hasText: "Clients" }).first();
+  const clientsChevron = clientsAfterReload.locator(".notes-tree-chevron");
+  if ((await clientsChevron.getAttribute("aria-label")) === "Expand folder") await clientsChevron.click();
+  await page.waitForFunction(
+    () => [...document.querySelectorAll(".notes-tree-row.folder")].some((row) => row.textContent?.includes("Acme")),
+    null,
+    { timeout: 5000 },
+  );
+  const reopenedAcme = page.locator(".notes-tree-row.folder").filter({ hasText: "Acme" }).first();
+  // ensure expanded then open page
+  const chevron = reopenedAcme.locator(".notes-tree-chevron");
+  if ((await chevron.getAttribute("aria-label")) === "Expand folder") await chevron.click();
+  await page.waitForSelector(".notes-tree-row.page", { timeout: 3000 });
+  await page.locator(".notes-tree-row.page").filter({ hasText: "Acme kickoff" }).click();
+  await page.waitForSelector(".note-textarea", { timeout: 4000 });
+  const reopenedContent = await page.locator(".note-textarea").inputValue();
+  if (!reopenedContent.includes("**budget**") || !reopenedContent.includes("confirm owner")) {
+    throw new Error("note content did not persist after reopen");
+  }
+  await clear();
+  await shot(page, `notes-reopened-${theme}`);
+  await page.evaluate(() => {
+    window.__notesTestPersist = false;
+    localStorage.removeItem("decora.test.notesState");
+    localStorage.removeItem("decora.test.notesCleared");
+  });
+}
+
 async function captureChatAdvanced(page, theme) {
   const clear = async () => {
     try {
@@ -7973,6 +8192,15 @@ async function run(theme) {
 
   if (DESIGN_SHOTS) {
     await captureDesign(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
+  }
+
+  if (NOTES_FIX_SHOTS) {
+    await captureNotesFix(page, theme);
     if (errors.length) {
       console.log(`[${theme}] console errors:`, errors.slice(0, 8));
     }

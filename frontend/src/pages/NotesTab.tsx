@@ -61,12 +61,17 @@ export default function NotesTab(props: {
   const [note, setNote] = useState<Note | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [lastSavedAt, setLastSavedAt] = useState("");
   const [preview, setPreview] = useState(false);
   const [actionError, setActionError] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [treeDelete, setTreeDelete] = useState<NoteMeta | null>(null);
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const loadedIdRef = useRef("");
+  const noteRef = useRef<Note | null>(null);
+  const dirtyRef = useRef(false);
+  const editVersionRef = useRef(0);
+  const saveInFlightRef = useRef(false);
 
   const [folders, setFolders] = useState<NoteFolder[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -161,8 +166,19 @@ export default function NotesTab(props: {
   }, [props.selectedId, props.notes, folders]);
 
   useEffect(() => {
+    noteRef.current = note;
+  }, [note]);
+
+  useEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
+
+  useEffect(() => {
     if (!props.selectedId) {
       loadedIdRef.current = "";
+      noteRef.current = null;
+      dirtyRef.current = false;
+      editVersionRef.current = 0;
       setNote(null);
       setDirty(false);
       setSaveState("idle");
@@ -180,6 +196,13 @@ export default function NotesTab(props: {
   useEffect(() => {
     const next = loadedNote.data;
     if (!next || dirty) return;
+    const current = noteRef.current;
+    if (current && current.id === next.id && current.updatedAt > next.updatedAt) {
+      return;
+    }
+    if (current && current.id === next.id && editVersionRef.current > 0) {
+      return;
+    }
     setNote(next);
   }, [loadedNote.data, dirty]);
 
@@ -202,24 +225,57 @@ export default function NotesTab(props: {
   }, [search]);
 
   const saveNow = useCallback(async () => {
-    if (!note || !dirty) return;
+    const current = noteRef.current;
+    if (!current || !dirtyRef.current || saveInFlightRef.current) return;
+    saveInFlightRef.current = true;
+    const version = editVersionRef.current;
+    const snapshotTitle = current.title;
+    const snapshotContent = current.content;
+    const snapshotIcon = current.icon ?? "";
     setSaveState("saving");
     setActionError("");
     try {
-      const updated = await api.updateNote(note.id, note.title, note.content, note.icon ?? "");
-      writeCache(`notes:note:${note.id}`, updated);
-      setNote((current) => (current ? { ...current, ...updated } : updated));
-      setDirty(false);
-      setSaveState("saved");
+      const updated = await api.updateNote(current.id, snapshotTitle, snapshotContent, snapshotIcon);
+      const latest = noteRef.current;
+      if (latest && latest.id === current.id) {
+        setNote((prev) =>
+          prev && prev.id === current.id
+            ? { ...prev, updatedAt: updated.updatedAt }
+            : prev,
+        );
+        writeCache(`notes:note:${current.id}`, {
+          ...updated,
+          title: latest.title,
+          content: latest.content,
+          icon: latest.icon,
+        });
+      }
+      if (editVersionRef.current === version) {
+        dirtyRef.current = false;
+        setDirty(false);
+        setSaveState("saved");
+      setLastSavedAt(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+      } else {
+        setSaveState("idle");
+      }
       props.onDataChanged();
     } catch (e) {
       setSaveState("error");
       setActionError(errorMessage(e));
+    } finally {
+      saveInFlightRef.current = false;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [note, dirty]);
+  }, [props.onDataChanged]);
 
   useEffect(() => {
+    if (!dirty || !note) return;
+    const timer = window.setTimeout(() => {
+      void saveNow();
+    }, 700);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note?.title, note?.content, dirty]);  useEffect(() => {
     if (!dirty || !note) return;
     const timer = window.setTimeout(() => {
       void saveNow();
@@ -277,8 +333,10 @@ export default function NotesTab(props: {
       if (parentId) expandFor(parentId);
       toast(`Folder “${name}” created`);
     } catch (e) {
-      setActionError(errorMessage(e));
-      toast(errorMessage(e), { tone: "error" });
+      const message = errorMessage(e);
+      setActionError(message);
+      toast(message, { tone: "error" });
+      throw e;
     }
   }
 
@@ -404,7 +462,13 @@ export default function NotesTab(props: {
   }
 
   function update(patch: Partial<Pick<Note, "title" | "content">>) {
-    setNote((current) => (current ? { ...current, ...patch } : current));
+    editVersionRef.current += 1;
+    setNote((current) => {
+      const next = current ? { ...current, ...patch } : current;
+      noteRef.current = next;
+      return next;
+    });
+    dirtyRef.current = true;
     setDirty(true);
     setSaveState("idle");
   }
@@ -433,13 +497,12 @@ export default function NotesTab(props: {
     saveState === "saving"
       ? "Saving…"
       : saveState === "saved"
-        ? "Saved"
+        ? `Saved${lastSavedAt ? " · " + lastSavedAt : ""}`
         : saveState === "error"
           ? "Save failed"
           : dirty
             ? "Unsaved"
             : "";
-  const noContent = folders.length === 0 && props.notes.length === 0;
   const moveExclude =
     moveTarget?.kind === "folder"
       ? subtreeIDs(moveTarget.id, folders)
@@ -497,21 +560,6 @@ export default function NotesTab(props: {
                 </button>
               ))
             )
-          ) : noContent ? (
-            <div className="notes-empty-tree">
-              <EmptyState
-                title="No folders or pages yet"
-                mark={<Icon name="folder" size={20} />}
-                action={
-                  <button
-                    className="btn primary"
-                    onClick={() => setCreateRootNonce((value) => value + 1)}
-                  >
-                    <Icon name="folderPlus" size={13} /> Create folder
-                  </button>
-                }
-              />
-            </div>
           ) : (
             <NotesTree
               folders={folders}
@@ -521,6 +569,7 @@ export default function NotesTab(props: {
               onToggle={toggleFolder}
               onSelect={props.onSelect}
               onNewPage={(folderId) => void newPage(folderId)}
+              onNewFolderRoot={() => setCreateRootNonce((value) => value + 1)}
               onRequestDeleteFolder={requestDeleteFolder}
               onRequestMoveFolder={(folder) => requestMove("folder", folder.id, folder.name)}
               onRequestMoveNote={(item) => requestMove("note", item.id, item.title || "Untitled")}
@@ -812,6 +861,7 @@ function NotesTree(props: {
   onToggle: (id: string) => void;
   onSelect: (id: string) => void;
   onNewPage: (folderId: string) => void;
+  onNewFolderRoot: () => void;
   onRequestDeleteFolder: (folder: NoteFolder) => void;
   onRequestMoveFolder: (folder: NoteFolder) => void;
   onRequestMoveNote: (note: NoteMeta) => void;
@@ -1137,6 +1187,7 @@ function NotesTree(props: {
     >
       {creatingParent === "" && (
         <InlineFolder
+          key={`root-${props.createRootNonce}`}
           depth={0}
           onCancel={() => setCreatingParent(null)}
           onCreate={async (name) => {
@@ -1148,7 +1199,18 @@ function NotesTree(props: {
       {rootFolders.map((folder) => renderFolder(folder, 0))}
       {renderPages("", 0)}
       {rootFolders.length === 0 && props.notes.length === 0 && creatingParent === null && (
-        <div className="notes-tree-empty">No pages yet</div>
+        <div className="notes-empty-tree">
+          <EmptyState
+            title="No folders or pages yet"
+            hint="Create a folder or start a page — everything saves automatically."
+            mark={<Icon name="folder" size={20} />}
+            action={
+              <button className="btn primary" onClick={() => props.onNewFolderRoot()}>
+                <Icon name="folderPlus" size={13} /> Create folder
+              </button>
+            }
+          />
+        </div>
       )}
     </div>
   );
@@ -1168,8 +1230,13 @@ function InlineFolder(props: {
     if (!name || busy || done.current) return;
     done.current = true;
     setBusy(true);
-    await props.onCreate(name);
-    setBusy(false);
+    try {
+      await props.onCreate(name);
+    } catch {
+      done.current = false;
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
