@@ -22303,3 +22303,87 @@ textarea.svc-raw-input {
 .dep-access-form { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
 .dep-access-form .field { width: 150px; }
 .dep-access-form .dep-access-domain { width: 220px; }
+
+/* Notes polish: calm, compact Decora surface with emerald-teal accents */
+.notes-shell {
+  background: var(--bg-elevated);
+}
+.notes-list-pane {
+  width: 276px;
+  background: var(--surface);
+}
+.notes-list-head {
+  padding: 12px;
+  gap: 7px;
+}
+.notes-list-head .filter-search input {
+  height: 32px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.notes-list-head .btn.primary.block {
+  height: 32px;
+  padding: 0 9px;
+  justify-content: flex-start;
+  gap: 7px;
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: 600;
+}
+.notes-list-head .btn.primary.block:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft-hover);
+}
+.notes-list-head .btn.primary.block svg {
+  color: var(--accent);
+}
+.notes-root-new {
+  padding: 4px 8px;
+  margin-top: -1px;
+}
+.note-breadcrumb {
+  padding: 9px 28px 0;
+  font-size: 11px;
+  letter-spacing: 0.01em;
+}
+.note-editor-head {
+  padding: 8px 28px 10px;
+  gap: 10px;
+  background: var(--bg-elevated);
+}
+.note-title-input {
+  font-size: 20px;
+  font-weight: 620;
+  letter-spacing: -0.015em;
+}
+.note-toolbar {
+  padding: 5px 24px;
+  background: var(--bg-elevated);
+}
+.note-tool {
+  height: 25px;
+  border-radius: 6px;
+  font-size: 11.5px;
+}
+.note-textarea {
+  padding: 22px 28px 36px;
+  font-size: 14px;
+  line-height: 1.72;
+  caret-color: var(--accent);
+}
+.note-preview {
+  padding: 22px 28px 36px;
+  max-width: 980px;
+}
+.note-save-state {
+  font-size: 11px;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+.note-empty {
+  background: var(--bg-elevated);
+}
