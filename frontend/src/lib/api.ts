@@ -107,8 +107,10 @@ import type {
   UsersStatus,
   WebServerActionResult,
   WebServerAddSiteInput,
+  WebServerConfigureInput,
   WebServerStatus,
   DeployStatus,
+  DeployPythonStatus,
   DeployZipScan,
   DeployZipInput,
   DockerDeployStatus,
@@ -267,6 +269,9 @@ const WRITE_METHODS = new Set([
   "BackupNow",
   "DeployZip",
   "DeployRollback",
+  "WebServerAction",
+  "WebServerConfigure",
+  "DeployPythonAction",
   "SaveDeployProject",
   "DeleteDeployProject",
   "StartDeploy",
@@ -449,6 +454,8 @@ export const api = {
     call<WebServerStatus>("WebServerStatus", serverId),
   webServerAction: (serverId: string, action: string, name: string) =>
     call<WebServerActionResult>("WebServerAction", serverId, action, name),
+  webServerConfigure: (serverId: string, input: WebServerConfigureInput) =>
+    call<WebServerActionResult>("WebServerConfigure", serverId, input),
   webServerLogs: (serverId: string, name: string, kind: "access" | "error") =>
     call<string>("WebServerLogs", serverId, name, kind),
   addWebServerSite: (serverId: string, input: WebServerAddSiteInput) =>
@@ -766,6 +773,12 @@ export const api = {
     call<void>("DeployDockerStop", serverId, projectId),
   deployDockerRemove: (serverId: string, projectId: string) =>
     call<void>("DeployDockerRemove", serverId, projectId),
+  deployPythonStatus: (serverId: string, projectId: string) =>
+    call<DeployPythonStatus>("DeployPythonStatus", serverId, projectId),
+  deployPythonAction: (serverId: string, projectId: string, action: string) =>
+    call<SystemActionResult>("DeployPythonAction", serverId, projectId, action),
+  deployPythonLogs: (serverId: string, projectId: string, tail = 200) =>
+    call<string>("DeployPythonLogs", serverId, projectId, tail),
   deployApplyPermissionFix: (serverId: string, project: DeployProject) =>
     call<string>("DeployApplyPermissionFix", serverId, project),
 

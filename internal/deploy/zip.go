@@ -339,5 +339,24 @@ func ScanZip(localPath string) (DeployZipScan, error) {
 	} else {
 		scan.SuggestedFolder = sanitizeFolder(filepath.Base(localPath))
 	}
+	if hasPythonProjectFiles(archive.names) {
+		applyPythonDetectionZip(&scan, archive, scan.ArchiveRoot)
+	}
 	return scan, nil
+}
+
+func hasPythonProjectFiles(names []string) bool {
+	for _, name := range names {
+		lower := strings.ToLower(name)
+		if strings.HasSuffix(lower, "/requirements.txt") || lower == "requirements.txt" ||
+			strings.HasSuffix(lower, "/pyproject.toml") || lower == "pyproject.toml" ||
+			strings.HasSuffix(lower, "/manage.py") || lower == "manage.py" ||
+			strings.HasSuffix(lower, "/app.py") || lower == "app.py" ||
+			strings.HasSuffix(lower, "/main.py") || lower == "main.py" ||
+			strings.HasSuffix(lower, "/wsgi.py") || lower == "wsgi.py" ||
+			strings.HasSuffix(lower, "/Pipfile") || lower == "pipfile" {
+			return true
+		}
+	}
+	return false
 }

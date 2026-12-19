@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"sort"
 	"strings"
 	"time"
 
@@ -437,9 +438,14 @@ func (s *Service) ScanRepository(ctx context.Context, repository, branch string)
 		return DeployRepoScan{}, err
 	}
 	paths := map[string]bool{}
+	filePaths := []string{}
 	for _, entry := range tree.Tree {
-		if entry.Type == "blob" || entry.Type == "tree" {
+		if entry.Type == "tree" {
 			paths[strings.ToLower(entry.Path)] = true
+		}
+		if entry.Type == "blob" {
+			paths[strings.ToLower(entry.Path)] = true
+			filePaths = append(filePaths, entry.Path)
 		}
 	}
 	hasBase := func(name string) bool {
@@ -517,6 +523,90 @@ func (s *Service) ScanRepository(ctx context.Context, repository, branch string)
 	if hasExt(".html") {
 		setStack("static", "Found HTML files")
 	}
+	if hasPythonRepoFiles(filePaths) {
+		detection := detectRepoPython(ctx, repo, ref, filePaths, token)
+		applyPythonDetectionRepo(&scan, detection)
+	} else if scan.Stack == "python" {
+		applyPythonDetectionRepo(&scan, pythonInspectResult("python", "uvicorn", "main:app", ""))
+	}
 	scan.SuggestedFolder = slugify(path.Base(repo))
 	return scan, nil
+}
+
+func hasPythonRepoFiles(filePaths []string) bool {
+	for _, p := range filePaths {
+		base := strings.ToLower(path.Base(p))
+		switch base {
+		case "requirements.txt", "pyproject.toml", "pipfile", "manage.py", "app.py", "main.py", "wsgi.py", "application.py", "server.py":
+			return true
+		}
+		lower := strings.ToLower(p)
+		if lower == "app/__init__.py" || strings.HasSuffix(lower, "/app/__init__.py") {
+			return true
+		}
+	}
+	return false
+}
+
+func detectRepoPython(ctx context.Context, repo, ref string, filePaths []string, token string) PythonDetection {
+	client := &http.Client{Timeout: 20 * time.Second}
+	cache := map[string]string{}
+	read := func(name string) string {
+		key := strings.ToLower(name)
+		if cached, ok := cache[key]; ok {
+			return cached
+		}
+		escaped := strings.TrimLeft(name, "/")
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet,
+			"https://api.github.com/repos/"+repo+"/contents/"+url.PathEscape(escaped)+"?ref="+url.QueryEscape(ref), nil)
+		if err != nil {
+			cache[key] = ""
+			return ""
+		}
+		request.Header.Set("Accept", "application/vnd.github.raw")
+		request.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+		request.Header.Set("User-Agent", "Decora")
+		if token != "" {
+			request.Header.Set("Authorization", "Bearer "+token)
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			cache[key] = ""
+			return ""
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			cache[key] = ""
+			return ""
+		}
+		data, _ := io.ReadAll(io.LimitReader(response.Body, maxZipTextRead))
+		cache[key] = string(data)
+		return cache[key]
+	}
+	candidates := []string{}
+	for _, p := range filePaths {
+		lower := strings.ToLower(p)
+		base := path.Base(lower)
+		if base == "requirements.txt" || base == "pyproject.toml" || base == "pipfile" || base == "manage.py" ||
+			base == "app.py" || base == "main.py" || base == "wsgi.py" || base == "application.py" || base == "server.py" ||
+			lower == "app/__init__.py" || strings.HasSuffix(lower, "/app/__init__.py") {
+			candidates = append(candidates, p)
+		}
+	}
+	if len(candidates) < 6 {
+		pyFiles := []string{}
+		for _, p := range filePaths {
+			if strings.HasSuffix(strings.ToLower(p), ".py") && strings.Count(p, "/") <= 2 {
+				pyFiles = append(pyFiles, p)
+			}
+		}
+		sort.SliceStable(pyFiles, func(i, j int) bool {
+			return pythonFilePreference(pyFiles[i]) < pythonFilePreference(pyFiles[j])
+		})
+		if len(pyFiles) > 8 {
+			pyFiles = pyFiles[:8]
+		}
+		candidates = append(candidates, pyFiles...)
+	}
+	return DetectPythonProject(candidates, read)
 }

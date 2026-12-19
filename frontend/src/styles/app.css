@@ -12625,6 +12625,25 @@ textarea.svc-raw-input {
   line-height: 1.4;
 }
 
+.wsp-server-logo.python,
+.wsp-available-icon.python {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
+}
+
+.wsp-config-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wsp-config-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
 @media (max-width: 1000px) {
   .wsp-available-grid {
     grid-template-columns: 1fr;
@@ -22787,6 +22806,85 @@ textarea.svc-raw-input {
   gap: 7px;
   flex-wrap: wrap;
   margin-top: 9px;
+}
+
+.dep-python-meta {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px 12px;
+  margin-top: 9px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.dep-python-quick {
+  margin-top: 12px;
+  padding: 11px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.dep-python-quick .dep-python-detect {
+  margin-top: 0;
+}
+
+.dep-python-quick-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.dep-python-quick-row .dep-row-fields {
+  flex: 1;
+  min-width: 0;
+}
+
+.dep-python-quick-row .dep-primary-btn {
+  flex: none;
+  height: 32px;
+}
+
+@media (max-width: 760px) {
+  .dep-python-quick-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+.dep-python-meta span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dep-python-meta em {
+  color: var(--text-faint);
+  font-size: 9.5px;
+  font-style: normal;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.dep-python-meta strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .dep-python-meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .dep-docker-pill {
   display: inline-flex;

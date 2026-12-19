@@ -103,19 +103,80 @@ if command -v pm2 >/dev/null 2>&1; then
   pm2 reload "$APP_NAME" --update-env 2>/dev/null || true
 fi
 `,
-	"python": `if [ ! -d .venv ]; then
-  python3 -m venv .venv
+	"python": `if ! command -v python3 >/dev/null 2>&1; then
+  echo 'Python 3 is required to deploy this Python app.' >&2
+  exit 1
+fi
+if [ ! -d .venv ]; then
+  python3 -m venv .venv || { echo 'Could not create the Python virtual environment. Install python3-venv on the server.' >&2; exit 1; }
 fi
 . .venv/bin/activate
-python -m pip install --upgrade pip
+python -m pip install --upgrade pip >/dev/null 2>&1 || true
 if [ -f requirements.txt ]; then
-  pip install -r requirements.txt
+  pip install -r requirements.txt || { echo 'Could not install the packages in requirements.txt.' >&2; exit 1; }
 elif [ -f pyproject.toml ]; then
-  pip install .
+  if ! pip install . >/dev/null 2>&1; then
+    DEPS=$(mktemp /tmp/decora-py-deps-XXXXXX 2>/dev/null || echo /tmp/decora-py-deps.txt)
+    python - "$DEPS" <<'DECORA_PYPROJECT_DEPS'
+import sys
+try:
+    import tomllib
+except Exception:
+    tomllib = None
+deps = []
+if tomllib:
+    try:
+        data = tomllib.load(open('pyproject.toml', 'rb'))
+        project = data.get('project') or {}
+        deps = list(project.get('dependencies') or [])
+        poetry = ((data.get('tool') or {}).get('poetry') or {}).get('dependencies') or {}
+        for name, value in poetry.items():
+            if name.lower() == 'python':
+                continue
+            if isinstance(value, str):
+                deps.append(name + (value if value[:1] in '=<>~^' else '==' + value))
+            elif isinstance(value, dict) and value.get('version'):
+                deps.append(name + value['version'])
+            else:
+                deps.append(name)
+    except Exception:
+        pass
+clean = []
+for dep in deps:
+    dep = dep.strip()
+    if not dep:
+        continue
+    if dep.startswith('^'):
+        dep = '>=' + dep[1:]
+    clean.append(dep)
+open(sys.argv[1], 'w', encoding='utf-8').write('\n'.join(clean) + ('\n' if clean else ''))
+DECORA_PYPROJECT_DEPS
+    if [ -s "$DEPS" ] && pip install -r "$DEPS"; then
+      rm -f "$DEPS"
+    else
+      rm -f "$DEPS"
+      echo 'Could not install the Python project from pyproject.toml.' >&2
+      exit 1
+    fi
+  fi
 else
   echo 'No requirements.txt or pyproject.toml found.' >&2
   exit 1
 fi
+ENGINE=""
+if grep -qiE 'fastapi|starlette' requirements.txt pyproject.toml Pipfile 2>/dev/null || grep -rqiE 'FastAPI\(|from fastapi|import fastapi' --include='*.py' --exclude-dir=.venv --exclude-dir=venv --exclude-dir=.git . 2>/dev/null; then
+  ENGINE="uvicorn"
+elif grep -qiE 'flask|django' requirements.txt pyproject.toml Pipfile 2>/dev/null || [ -f manage.py ] || grep -rqiE 'Flask\(|from flask|import flask' --include='*.py' --exclude-dir=.venv --exclude-dir=venv --exclude-dir=.git . 2>/dev/null; then
+  ENGINE="gunicorn"
+elif [ -f main.py ]; then
+  ENGINE="uvicorn"
+else
+  ENGINE="gunicorn"
+fi
+if ! python -c "import $ENGINE" >/dev/null 2>&1; then
+  pip install "$ENGINE" || { echo "Could not install $ENGINE in the project environment." >&2; exit 1; }
+fi
+echo "Python engine ready: $ENGINE"
 if [ -f manage.py ]; then
   python manage.py migrate --noinput
 fi

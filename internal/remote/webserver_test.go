@@ -1,6 +1,9 @@
 package remote
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -95,7 +98,7 @@ func TestParseWebServerStatus(t *testing.T) {
 	if len(status.ConfigFiles) != 2 {
 		t.Fatalf("config files = %d", len(status.ConfigFiles))
 	}
-	if len(status.Available) != 4 {
+	if len(status.Available) != 6 {
 		t.Fatalf("available = %d", len(status.Available))
 	}
 	if len(status.Prerequisites) != 4 {
@@ -267,11 +270,197 @@ func TestWebServerStatusScriptReportsPrerequisites(t *testing.T) {
 		`PREREQ\tpackage_manager`,
 		`PREREQ\tservice_manager`,
 		`PREREQ\tphp_fpm`,
+		`PREREQ\tpython`,
+		`PREREQ\tpip`,
+		`PYSRV\t`,
+		"pkg=\"httpd\"",
 		"apt-cache policy",
 		`printf 'PKG\t`,
 	} {
 		if !strings.Contains(webServerStatusScript, want) {
 			t.Fatalf("status script missing %q", want)
 		}
+	}
+}
+
+func TestParseWebServerStatusPythonServers(t *testing.T) {
+	out := strings.Join([]string{
+		"IP\t203.0.113.10",
+		"PREREQ\tsudo\tok\tRunning as root",
+		"PREREQ\tpython\tok\tPython 3.12.3",
+		"PREREQ\tpip\tok\tpip 24.0",
+		"SRV\tnginx\tnginx version: nginx/1.24.0\tactive\tenabled",
+		"PYSRV\tuvicorn\tRunning uvicorn 0.30.1 with CPython 3.12.3\tactive\tenabled\t8000\t2\tmain:app\t/var/www/app\t1\t/etc/systemd/system/decora-uvicorn.service",
+		"PYSRV\tgunicorn\tgunicorn (version 23.0.0)\tinactive\tdisabled\t\t\t\t\t0\t",
+	}, "\n")
+	status := parseWebServerStatus(out)
+	if len(status.Installed) != 3 {
+		t.Fatalf("installed = %d (%+v)", len(status.Installed), status.Installed)
+	}
+	var uvicorn, gunicorn *WebServerInfo
+	for i := range status.Installed {
+		switch status.Installed[i].Name {
+		case "uvicorn":
+			uvicorn = &status.Installed[i]
+		case "gunicorn":
+			gunicorn = &status.Installed[i]
+		}
+	}
+	if uvicorn == nil || uvicorn.Kind != "python" || uvicorn.Label != "Uvicorn" {
+		t.Fatalf("uvicorn = %+v", uvicorn)
+	}
+	if !uvicorn.Configured || uvicorn.Port != 8000 || uvicorn.Workers != 2 || uvicorn.App != "main:app" || uvicorn.WorkDir != "/var/www/app" {
+		t.Fatalf("uvicorn config fields = %+v", uvicorn)
+	}
+	if uvicorn.Version != "v0.30.1" || !uvicorn.BootEnabled {
+		t.Fatalf("uvicorn version/boot = %q/%v", uvicorn.Version, uvicorn.BootEnabled)
+	}
+	if uvicorn.StartCommand != "uvicorn main:app --host 127.0.0.1 --port 8000 --workers 2" {
+		t.Fatalf("uvicorn start command = %q", uvicorn.StartCommand)
+	}
+	if gunicorn == nil || gunicorn.Configured || gunicorn.Port != 0 {
+		t.Fatalf("gunicorn = %+v", gunicorn)
+	}
+	if gunicorn.Version != "v23.0.0" {
+		t.Fatalf("gunicorn version = %q", gunicorn.Version)
+	}
+	if len(status.Available) != 4 {
+		// apache2, caddy, openlitespeed, lighttpd are available; nginx/uvicorn/gunicorn installed.
+		t.Fatalf("available = %d", len(status.Available))
+	}
+	for _, prereq := range status.Prerequisites {
+		if prereq.Key == "python" && prereq.Label != "Python 3" {
+			t.Fatalf("python prereq label = %q", prereq.Label)
+		}
+		if prereq.Key == "pip" && prereq.Label != "pip" {
+			t.Fatalf("pip prereq label = %q", prereq.Label)
+		}
+	}
+
+	missingPython := parseWebServerStatus(strings.Join([]string{
+		"PREREQ\tsudo\tok\tRunning as root",
+		"PREREQ\tpython\tmissing\tPython 3 is required to install and configure Uvicorn or Gunicorn.",
+		"PREREQ\tpip\tmissing\tpip is required for Python to install Uvicorn and Gunicorn.",
+	}, "\n"))
+	if len(missingPython.Available) != 7 {
+		t.Fatalf("available with no installed = %d", len(missingPython.Available))
+	}
+	for _, server := range missingPython.Available {
+		if server.Name != "uvicorn" && server.Name != "gunicorn" {
+			continue
+		}
+		if server.PackageStatus != "missing" || !strings.Contains(server.PackageDetail, "Python 3") {
+			t.Fatalf("python available package status = %+v", server)
+		}
+	}
+}
+
+func TestRunPythonWebServerActionsAndConfigure(t *testing.T) {
+	install, message, err := RunWebServerActionScript("install", "uvicorn")
+	if err != nil || message != "Uvicorn installed" {
+		t.Fatalf("install: %q %v", message, err)
+	}
+	for _, want := range []string{
+		"Root or passwordless sudo is required to manage Python app servers",
+		"python3 -m pip install --upgrade 'uvicorn'",
+		"--break-system-packages",
+		"python3 -c 'import uvicorn'",
+		"Uvicorn installed.",
+	} {
+		if !strings.Contains(install, want) {
+			t.Fatalf("python install script missing %q:\n%s", want, install)
+		}
+	}
+	uninstall, _, err := RunWebServerActionScript("uninstall", "gunicorn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"systemctl stop 'decora-gunicorn'",
+		"systemctl disable 'decora-gunicorn'",
+		"rm -f '/etc/systemd/system/decora-gunicorn.service' '/etc/decora/gunicorn.env'",
+		"pip uninstall -y 'gunicorn'",
+		"Gunicorn removed.",
+	} {
+		if !strings.Contains(uninstall, want) {
+			t.Fatalf("python uninstall script missing %q:\n%s", want, uninstall)
+		}
+	}
+	start, _, err := RunWebServerActionScript("start", "uvicorn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Uvicorn is not configured yet. Configure it first.",
+		"systemctl start 'decora-uvicorn'",
+		"Started Uvicorn",
+	} {
+		if !strings.Contains(start, want) {
+			t.Fatalf("python start script missing %q:\n%s", want, start)
+		}
+	}
+	if _, _, err := RunWebServerActionScript("bogus", "uvicorn"); err == nil {
+		t.Fatal("expected unknown action error")
+	}
+
+	configure, message, err := RunWebServerConfigureScript(WebServerConfigureInput{
+		Name: "uvicorn", Port: 9001, Workers: 3, App: "app.main:app", WorkDir: "/var/www/demo",
+	})
+	if err != nil || message != "Uvicorn configured" {
+		t.Fatalf("configure: %q %v", message, err)
+	}
+	for _, want := range []string{
+		"PORT=9001",
+		"WORKERS=3",
+		"APP=app.main:app",
+		"WORKDIR=/var/www/demo",
+		"ExecStart=/usr/bin/env python3 -m uvicorn app.main:app --host 127.0.0.1 --port 9001 --workers 3",
+		"<<DECORA_UNIT",
+		"$UNIT_USER",
+		"systemctl restart 'decora-uvicorn'",
+		"systemctl enable 'decora-uvicorn'",
+		"did not stay running",
+	} {
+		if !strings.Contains(configure, want) {
+			t.Fatalf("configure script missing %q:\n%s", want, configure)
+		}
+	}
+	checkRemoteShellSyntax(t, "configure-uvicorn.sh", configure)
+
+	fileApp, _, err := RunWebServerConfigureScript(WebServerConfigureInput{
+		Name: "uvicorn", Port: 8000, Workers: 1, App: "/var/www/demo/main.py:api", WorkDir: "",
+	})
+	if err != nil || !strings.Contains(fileApp, "APP=main:api") || !strings.Contains(fileApp, "WORKDIR=/var/www/demo") {
+		t.Fatalf("file app configure = %v\n%s", err, fileApp)
+	}
+	gunicorn, _, err := RunWebServerConfigureScript(WebServerConfigureInput{
+		Name: "gunicorn", Port: 8001, Workers: 2, App: "app.wsgi", WorkDir: "/srv/app",
+	})
+	if err != nil || !strings.Contains(gunicorn, "ExecStart=/usr/bin/env python3 -m gunicorn --bind 127.0.0.1:8001 --workers 2 app.wsgi:application") {
+		t.Fatalf("gunicorn configure = %v\n%s", err, gunicorn)
+	}
+	checkRemoteShellSyntax(t, "configure-gunicorn.sh", gunicorn)
+
+	for _, bad := range []WebServerConfigureInput{
+		{Name: "nginx", Port: 8000, Workers: 1, App: "main:app"},
+		{Name: "uvicorn", Port: 0, Workers: 1, App: "main:app"},
+		{Name: "uvicorn", Port: 8000, Workers: 99, App: "main:app"},
+		{Name: "uvicorn", Port: 8000, Workers: 1, App: "main:app;rm -rf /"},
+		{Name: "uvicorn", Port: 8000, Workers: 1, App: "main:app", WorkDir: "/var/../etc"},
+	} {
+		if _, _, err := RunWebServerConfigureScript(bad); err == nil {
+			t.Fatalf("expected error for %+v", bad)
+		}
+	}
+}
+
+func checkRemoteShellSyntax(t *testing.T, name, script string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("bash", "-n", path).CombinedOutput(); err != nil {
+		t.Fatalf("bash syntax error for %s: %v\n%s\n%s", name, err, out, script)
 	}
 }

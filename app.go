@@ -931,6 +931,10 @@ func (a *App) WebServerAction(serverID, action, name string) (remote.WebServerAc
 	return a.remote.WebServerAction(context.Background(), serverID, action, name)
 }
 
+func (a *App) WebServerConfigure(serverID string, input remote.WebServerConfigureInput) (remote.WebServerActionResult, error) {
+	return a.remote.WebServerConfigure(context.Background(), serverID, input)
+}
+
 func (a *App) WebServerLogs(serverID, name, kind string) (string, error) {
 	return a.remote.WebServerLogs(context.Background(), serverID, name, kind)
 }
@@ -2249,6 +2253,18 @@ func (a *App) DeployDockerStop(serverID, projectID string) error {
 
 func (a *App) DeployDockerRemove(serverID, projectID string) error {
 	return a.deploy.DeployDockerRemove(context.Background(), serverID, projectID)
+}
+
+func (a *App) DeployPythonStatus(serverID, projectID string) (deploy.DeployPythonStatus, error) {
+	return a.deploy.DeployPythonStatus(context.Background(), serverID, projectID)
+}
+
+func (a *App) DeployPythonAction(serverID, projectID, action string) (remote.SystemActionResult, error) {
+	return a.deploy.DeployPythonAction(context.Background(), serverID, projectID, action)
+}
+
+func (a *App) DeployPythonLogs(serverID, projectID string, tail int) (string, error) {
+	return a.deploy.DeployPythonLogs(context.Background(), serverID, projectID, tail)
 }
 
 func (a *App) TestDeployService(serverID string, service deploy.DeployServiceConfig) (deploy.DeployServiceStatus, error) {

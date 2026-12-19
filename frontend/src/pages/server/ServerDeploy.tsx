@@ -10,6 +10,7 @@ import type {
   DeployJob,
   DeployKeyResult,
   DeployProject,
+  DeployPythonStatus,
   DeployRecord,
   DeployRepoScan,
   DeployServiceSpec,
@@ -92,6 +93,23 @@ function openExternal(url: string) {
   } catch {
     window.open(url, "_blank", "noopener,noreferrer");
   }
+}
+
+function pythonFrameworkLabel(value: string): string {
+  switch (value) {
+    case "fastapi":
+      return "FastAPI";
+    case "flask":
+      return "Flask";
+    case "django":
+      return "Django";
+    default:
+      return "Python";
+  }
+}
+
+function pythonEngineLabel(value: string): string {
+  return value === "gunicorn" ? "Gunicorn" : "Uvicorn";
 }
 
 function downloadText(filename: string, content: string) {
@@ -184,6 +202,10 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
   const [dockerLogs, setDockerLogs] = useState("");
   const [dockerLogsOpen, setDockerLogsOpen] = useState(false);
   const [dockerRemoveConfirm, setDockerRemoveConfirm] = useState<DeployProject | null>(null);
+  const [pythonStatus, setPythonStatus] = useState<DeployPythonStatus | null>(null);
+  const [pythonBusy, setPythonBusy] = useState("");
+  const [pythonLogs, setPythonLogs] = useState("");
+  const [pythonLogsOpen, setPythonLogsOpen] = useState(false);
   const [accessMode, setAccessMode] = useState<"auto" | "port" | "domain">("auto");
   const [accessPort, setAccessPort] = useState("");
   const [accessDomain, setAccessDomain] = useState("");
@@ -356,6 +378,67 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
     };
   }, [view, currentProject?.id, currentProject?.stack, serverId]);
 
+  useEffect(() => {
+    let active = true;
+    if (view !== "project" || currentProject?.stack !== "python") {
+      setPythonStatus(null);
+      return;
+    }
+    api
+      .deployPythonStatus(serverId, currentProject.id)
+      .then((value) => {
+        if (active) setPythonStatus(value);
+      })
+      .catch(() => {
+        if (active) setPythonStatus(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [view, currentProject?.id, currentProject?.stack, serverId]);
+
+  const flowPreflightKey = useMemo(
+    () =>
+      JSON.stringify(
+        flow.stack === "python"
+          ? {
+              stack: flow.stack,
+              source: flow.source,
+              repository: flow.repository,
+              branch: flow.branch,
+              zipPath: flow.zipPath,
+              targetPath: flow.targetPath,
+              rootFolder: flow.rootFolder,
+              services: flow.services.map(deployServiceConfig),
+            }
+          : null,
+      ),
+    [flow.stack, flow.source, flow.repository, flow.branch, flow.zipPath, flow.targetPath, flow.rootFolder, flow.services],
+  );
+  useEffect(() => {
+    if (view !== "flow" || stepIndex !== 7 || flow.stack !== "python" || !flow.source) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      setPreflightBusy(true);
+      api
+        .deployPreflight(serverId, projectFromFlow(flow))
+        .then((pre) => {
+          if (active) setPreflight(pre);
+        })
+        .catch(() => {
+          if (active) setPreflight(null);
+        })
+        .finally(() => {
+          if (active) setPreflightBusy(false);
+        });
+    }, 260);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, stepIndex, flowPreflightKey, serverId]);
+
   const flowServiceKey = useMemo(
     () => JSON.stringify(flow.services.map(deployServiceConfig)),
     [flow.services],
@@ -416,6 +499,7 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
     setDeployKey(null);
     setKeyFeedback(null);
     setRepoError("");
+    setPreflight(null);
     setView("flow");
   }
 
@@ -462,6 +546,11 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
             ? flow.rootFolder
             : scan.suggestedFolder || slugify(suggestedName),
         stack: flow.stack || scan.stack,
+        pythonFramework: scan.pythonFramework || "",
+        pythonServer: scan.pythonServer || "",
+        pythonApp: scan.pythonApp || "",
+        pythonStartCommand: scan.pythonStartCommand || "",
+        pythonDependency: scan.pythonDependency || "",
         privateTestOk: scan.private ? false : flow.privateTestOk,
       });
       setServicesTouched(false);
@@ -495,6 +584,11 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
         stack: scan.stack || flow.stack,
         detectedStack: scan.stack,
         detectedSignals: scan.detectedSignals,
+        pythonFramework: scan.pythonFramework || "",
+        pythonServer: scan.pythonServer || "",
+        pythonApp: scan.pythonApp || "",
+        pythonStartCommand: scan.pythonStartCommand || "",
+        pythonDependency: scan.pythonDependency || "",
       });
       setServicesTouched(false);
       if (scan.stack) {
@@ -524,6 +618,11 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
         detectedSignals: scan.detectedSignals,
         stack: scan.stack || flow.stack,
         rootFolder: scan.suggestedFolder || flow.rootFolder,
+        pythonFramework: scan.pythonFramework || "",
+        pythonServer: scan.pythonServer || "",
+        pythonApp: scan.pythonApp || "",
+        pythonStartCommand: scan.pythonStartCommand || "",
+        pythonDependency: scan.pythonDependency || "",
       });
       toast(scan.stackLabel ? `Detected ${scan.stackLabel}` : "Zip scanned");
     } catch (error) {
@@ -800,6 +899,30 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
     setView("flow");
   }
 
+  function reviewPythonDeployment() {
+    if (flow.stack !== "python" || !flow.source || !flow.name.trim()) return;
+    const rootFolder = flow.rootFolder.trim() || slugify(flow.name);
+    const targetPath = flow.targetPath.trim() || "/var/www";
+    if (folderError(targetPath, rootFolder)) return;
+    setFlow((prev) => ({
+      ...prev,
+      name: prev.name.trim(),
+      rootFolder,
+      targetPath,
+      mode: "managed",
+      services: [],
+      beforeScript: "",
+      afterScript: "",
+      template: "manual",
+      keepReleases: prev.keepReleases || 5,
+      timeoutSecs: prev.timeoutSecs || 300,
+    }));
+    setServicesTouched(true);
+    setMaxStep(7);
+    setStepIndex(7);
+    setView("flow");
+  }
+
   function moveTo(nextIndex: number) {
     if (nextIndex < 0) {
       setView("home");
@@ -938,6 +1061,117 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
     }
   }
 
+  async function recheckProjectPreflight(projectId: string) {
+    setPreflightBusy(true);
+    try {
+      const project = currentProject?.id === projectId ? currentProject : await api.getDeployProject(projectId);
+      const pre = await api.deployPreflight(serverId, project);
+      setPreflight(pre);
+      if ((pre.missing ?? []).length === 0) toast("Deploy prerequisites are ready.");
+    } catch (error) {
+      toast(errorMessage(error), { tone: "error" });
+    } finally {
+      setPreflightBusy(false);
+    }
+  }
+
+  async function applyProjectPreflightFix(projectId: string) {
+    setPreflightBusy(true);
+    try {
+      const project = currentProject?.id === projectId ? currentProject : await api.getDeployProject(projectId);
+      await api.deployApplyPermissionFix(serverId, project);
+      const pre = await api.deployPreflight(serverId, project);
+      setPreflight(pre);
+      if ((pre.missing ?? []).length === 0) {
+        toast("Prerequisites fixed. Continuing deployment…");
+        setPreflightBusy(false);
+        await redeployProject(projectId);
+      } else {
+        toast("Some prerequisites still need an administrator.", { tone: "error" });
+      }
+    } catch (error) {
+      toast(errorMessage(error), { tone: "error" });
+    } finally {
+      setPreflightBusy(false);
+    }
+  }
+
+  async function refreshPythonStatus(projectId: string) {
+    try {
+      setPythonStatus(await api.deployPythonStatus(serverId, projectId));
+    } catch (error) {
+      setPythonStatus(null);
+      toast(errorMessage(error), { tone: "error" });
+    }
+  }
+
+  async function pythonAction(projectId: string, action: string) {
+    setPythonBusy(action);
+    try {
+      const result = await api.deployPythonAction(serverId, projectId, action);
+      toast(result.message || "Done");
+      await refreshPythonStatus(projectId);
+    } catch (error) {
+      toast(errorMessage(error), { tone: "error" });
+    } finally {
+      setPythonBusy("");
+    }
+  }
+
+  async function showPythonLogs(projectId: string) {
+    setPythonLogsOpen(true);
+    setPythonLogs("Loading service logs…");
+    try {
+      setPythonLogs(await api.deployPythonLogs(serverId, projectId, 200));
+    } catch (error) {
+      setPythonLogs(errorMessage(error));
+    }
+  }
+
+  function renderPreflightPanel(project: DeployProject) {
+    if (!preflight || (preflight.missing ?? []).length === 0) return null;
+    return (
+      <section className="dep-preflight-panel" role="alert">
+        <div className="dep-preflight-head">
+          <span className="dep-preflight-icon"><Icon name="warning" size={16} /></span>
+          <div>
+            <strong>Missing prerequisites</strong>
+            <span>{preflight.summary || "Decora needs prerequisite fixes before deploying."}</span>
+          </div>
+        </div>
+        <ul className="dep-preflight-missing">
+          {(preflight.missing ?? []).map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+        <div className="dep-preflight-actions">
+          <button type="button" className="dep-chip-btn" onClick={() => void recheckProjectPreflight(project.id)} disabled={preflightBusy}>
+            {preflightBusy ? <Spinner size={11} /> : <Icon name="refresh" size={12} />} Re-check
+          </button>
+          <button type="button" className="dep-chip-btn" onClick={() => void copyPreflightFix()}>
+            <Icon name="copy" size={12} /> Copy fix commands
+          </button>
+          {preflight.canApply && (
+            <button
+              type="button"
+              className="dep-primary-btn"
+              onClick={() => void applyProjectPreflightFix(project.id)}
+              disabled={preflightBusy}
+            >
+              {preflightBusy ? <Spinner size={12} /> : <Icon name="shield" size={13} />} Apply fix &amp; continue
+            </button>
+          )}
+        </div>
+        <pre className="dep-preflight-script">{preflight.fixScript}</pre>
+        {!preflight.canApply && (
+          <p className="dep-quiet">
+            This connection has no root or passwordless sudo. Copy these commands, run them as an administrator, then press Re-check.
+          </p>
+        )}
+      </section>
+    );
+  }
+
   async function recheckPreflight() {
     setPreflightBusy(true);
     try {
@@ -962,7 +1196,7 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
       const pre = await api.deployPreflight(serverId, projectFromFlow(flow));
       setPreflight(pre);
       if ((pre.missing ?? []).length === 0) {
-        toast("Permissions fixed. Continuing deployment…");
+        toast("Prerequisites fixed. Continuing deployment…");
         setPreflightBusy(false);
         await startDeployment();
       } else {
@@ -1055,6 +1289,21 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
   async function redeployProject(projectId: string) {
     setBusy("redeploy");
     try {
+      const project = currentProject?.id === projectId ? currentProject : await api.getDeployProject(projectId);
+      if (project.stack === "python") {
+        setPreflightBusy(true);
+        const pre = await api.deployPreflight(serverId, project);
+        setPreflight(pre);
+        setPreflightBusy(false);
+        if ((pre.missing ?? []).length > 0) {
+          toast("Fix the missing Python prerequisites before deploying.", { tone: "error" });
+          if (view !== "project" || currentProject?.id !== projectId) {
+            setCurrentProject(project);
+            setView("project");
+          }
+          return;
+        }
+      }
       const job = await api.redeployProject(projectId);
       currentJobIdRef.current = job.id;
       setCurrentJob(job);
@@ -1077,6 +1326,11 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
     try {
       const project = await api.getDeployProject(projectId);
       setCurrentProject(project);
+      setPreflight(null);
+      api
+        .deployAccessForProject(serverId, projectId)
+        .then((access) => setProjectAccess(access && access.url ? access : null))
+        .catch(() => setProjectAccess(null));
       if (targetView === "settings") {
         const draft = flowFromProject(project);
         setSettingsFlow(draft);
@@ -1562,6 +1816,17 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
             </strong>
             <em>Edit</em>
           </button>
+          {flow.stack === "python" && (
+            <button type="button" className="dep-review-row" onClick={() => jumpToStage(1)}>
+              <span>Python runtime</span>
+              <strong>
+                {pythonEngineLabel(flow.pythonServer || "")}
+                {flow.pythonApp ? ` · ${flow.pythonApp}` : " · auto-detected"}
+                {" · auto port · nginx proxy"}
+              </strong>
+              <em>Edit</em>
+            </button>
+          )}
           <button type="button" className="dep-review-row" onClick={() => jumpToStage(2)}>
             <span>Services</span>
             <strong>
@@ -2248,6 +2513,71 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                     </div>
                   </div>
                 )}
+                {flow.stack === "python" && (
+                  <div className="dep-python-quick">
+                    <div className="dep-docker-note compact dep-python-detect">
+                      <BrandIcon id="python" size={15} />
+                      <div>
+                        <strong>
+                          {pythonFrameworkLabel(flow.pythonFramework || "")} ·{" "}
+                          {pythonEngineLabel(flow.pythonServer || "")}
+                        </strong>
+                        <span>
+                          {flow.pythonApp ? (
+                            <span className="mono">{flow.pythonApp}</span>
+                          ) : (
+                            "Detected automatically after the build"
+                          )}
+                          {flow.pythonDependency ? ` · ${flow.pythonDependency}` : ""}
+                          {" · auto port · nginx proxy"}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="dep-python-quick-row">
+                      <div className="dep-row-fields">
+                        <label className="dep-field">
+                          <span className="dep-field-label">Folder path</span>
+                          <input
+                            className="text-input mono"
+                            value={flow.targetPath}
+                            onChange={(event) => updateFlow({ targetPath: event.target.value })}
+                            placeholder="/var/www"
+                            aria-label="Python folder path"
+                            spellCheck={false}
+                          />
+                        </label>
+                        <label className="dep-field">
+                          <span className="dep-field-label">Folder name</span>
+                          <input
+                            className="text-input mono"
+                            value={flow.rootFolder}
+                            onChange={(event) => updateFlow({ rootFolder: event.target.value })}
+                            placeholder={slugify(flow.name || "app")}
+                            aria-label="Python folder name"
+                            spellCheck={false}
+                          />
+                        </label>
+                      </div>
+                      <button
+                        type="button"
+                        className="dep-primary-btn"
+                        onClick={reviewPythonDeployment}
+                        disabled={
+                          !flow.source ||
+                          !flow.name.trim() ||
+                          Boolean(folderError(flow.targetPath, flow.rootFolder || slugify(flow.name)))
+                        }
+                      >
+                        Review &amp; deploy
+                      </button>
+                    </div>
+                    {folderError(flow.targetPath, flow.rootFolder || slugify(flow.name)) && (
+                      <p className="dep-inline-error">
+                        {folderError(flow.targetPath, flow.rootFolder || slugify(flow.name))}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -2612,8 +2942,8 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                 <div className="dep-preflight-head">
                   <span className="dep-preflight-icon"><Icon name="warning" size={16} /></span>
                   <div>
-                    <strong>Missing permissions</strong>
-                    <span>{preflight.summary || "Decora needs permission fixes before deploying."}</span>
+                    <strong>Missing prerequisites</strong>
+                    <span>{preflight.summary || "Decora needs prerequisite fixes before deploying."}</span>
                   </div>
                 </div>
                 <ul className="dep-preflight-missing">
@@ -2810,6 +3140,103 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
               </div>
             </section>
           )}
+
+          {originProject.stack === "python" && (
+            <section className="dep-card dep-docker-card dep-python-card">
+              <div className="dep-card-head">
+                <strong>Python runtime</strong>
+                <span
+                  className={`dep-docker-pill ${
+                    pythonStatus?.running ? "ok" : pythonStatus?.available === false ? "error" : ""
+                  }`}
+                >
+                  <span />{" "}
+                  {pythonStatus?.status === "running"
+                    ? "Running"
+                    : pythonStatus?.status === "stopped"
+                      ? "Stopped"
+                      : pythonStatus
+                        ? "Not deployed"
+                        : "Checking…"}
+                </span>
+              </div>
+              <p className="dep-quiet">
+                {pythonStatus?.message ||
+                  "Checking the Python service…"}
+              </p>
+              {pythonStatus?.configured && (
+                <>
+                  <div className="dep-python-meta">
+                    <span>
+                      <em>Engine</em>
+                      <strong>{pythonEngineLabel(pythonStatus.engine)}</strong>
+                    </span>
+                    <span>
+                      <em>App</em>
+                      <strong className="mono">{pythonStatus.app}</strong>
+                    </span>
+                    <span>
+                      <em>Listen</em>
+                      <strong className="mono">
+                        127.0.0.1:{pythonStatus.port} · {pythonStatus.workers || 1}w
+                      </strong>
+                    </span>
+                    <span>
+                      <em>Service</em>
+                      <strong className="mono">{pythonStatus.serviceName}</strong>
+                    </span>
+                  </div>
+                  {pythonStatus.command && <pre className="dep-docker-containers">{pythonStatus.command}</pre>}
+                </>
+              )}
+              <div className="dep-inline-row">
+                <button
+                  type="button"
+                  className="dep-chip-btn"
+                  onClick={() => void refreshPythonStatus(originProject.id)}
+                >
+                  <Icon name="refresh" size={12} /> Refresh status
+                </button>
+                <button
+                  type="button"
+                  className="dep-chip-btn"
+                  onClick={() => void showPythonLogs(originProject.id)}
+                  disabled={!pythonStatus?.configured}
+                >
+                  <Icon name="terminal" size={12} /> View logs
+                </button>
+                {pythonStatus?.running ? (
+                  <button
+                    type="button"
+                    className="dep-chip-btn"
+                    onClick={() => void pythonAction(originProject.id, "stop")}
+                    disabled={pythonBusy === "stop"}
+                  >
+                    {pythonBusy === "stop" ? <Spinner size={11} /> : <Icon name="pause" size={12} />} Stop
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="dep-chip-btn"
+                    onClick={() => void pythonAction(originProject.id, "start")}
+                    disabled={pythonBusy === "start" || !pythonStatus?.configured}
+                  >
+                    {pythonBusy === "start" ? <Spinner size={11} /> : <Icon name="play" size={12} />} Start
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="dep-chip-btn"
+                  onClick={() => void pythonAction(originProject.id, "restart")}
+                  disabled={pythonBusy === "restart" || !pythonStatus?.configured}
+                >
+                  {pythonBusy === "restart" ? <Spinner size={11} /> : <Icon name="refresh" size={12} />} Restart
+                </button>
+              </div>
+            </section>
+          )}
+
+          {originProject.stack === "python" && renderPreflightPanel(originProject)}
 
           <section className="dep-card">
             <div className="dep-card-head">
@@ -3139,6 +3566,32 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
           }
         >
           <pre className="dep-docker-logs">{dockerLogs || "No logs yet."}</pre>
+        </Modal>
+      )}
+
+      {pythonLogsOpen && (
+        <Modal
+          title={`Python service logs — ${originProject?.name || "project"}`}
+          onClose={() => setPythonLogsOpen(false)}
+          wide
+          footer={
+            <>
+              <button type="button" className="btn secondary" onClick={() => setPythonLogsOpen(false)}>
+                Close
+              </button>
+              {originProject?.id && (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={() => void showPythonLogs(originProject.id)}
+                >
+                  <Icon name="refresh" size={13} /> Refresh
+                </button>
+              )}
+            </>
+          }
+        >
+          <pre className="dep-docker-logs">{pythonLogs || "No logs yet."}</pre>
         </Modal>
       )}
 

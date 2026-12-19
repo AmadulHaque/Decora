@@ -186,6 +186,11 @@ func (s *Service) Preflight(ctx context.Context, serverID string, project Deploy
 			return DeployPreflight{}, fmt.Errorf("docker preflight check failed: %w", err)
 		}
 	}
+	if strings.EqualFold(strings.TrimSpace(project.Stack), "python") {
+		if err := s.pythonPreflight(ctx, serverID, &pre); err != nil {
+			return DeployPreflight{}, fmt.Errorf("python preflight check failed: %w", err)
+		}
+	}
 	return pre, nil
 }
 
@@ -311,6 +316,9 @@ func (s *Service) ApplyPreflightFix(ctx context.Context, serverID string, projec
 	fix := BuildPermissionFixScript(pre.User, target, root)
 	if strings.EqualFold(strings.TrimSpace(project.Stack), "docker") {
 		fix += DockerFixCommands(pre.User)
+	}
+	if strings.EqualFold(strings.TrimSpace(project.Stack), "python") {
+		fix += PythonFixCommands(pre.User)
 	}
 	script := buildApplyScript(fix)
 	result, err := s.remote.Exec(ctx, serverID, script)

@@ -180,15 +180,21 @@ type DeployScriptSuggestion struct {
 }
 
 type DeployZipScan struct {
-	Path            string   `json:"path"`
-	Name            string   `json:"name"`
-	Size            int64    `json:"size"`
-	FileCount       int      `json:"fileCount"`
-	Stack           string   `json:"stack"`
-	StackLabel      string   `json:"stackLabel"`
-	DetectedSignals []string `json:"detectedSignals"`
-	ArchiveRoot     string   `json:"archiveRoot"`
-	SuggestedFolder string   `json:"suggestedFolder"`
+	Path               string   `json:"path"`
+	Name               string   `json:"name"`
+	Size               int64    `json:"size"`
+	FileCount          int      `json:"fileCount"`
+	Stack              string   `json:"stack"`
+	StackLabel         string   `json:"stackLabel"`
+	DetectedSignals    []string `json:"detectedSignals"`
+	ArchiveRoot        string   `json:"archiveRoot"`
+	SuggestedFolder    string   `json:"suggestedFolder"`
+	PythonFramework    string   `json:"pythonFramework,omitempty"`
+	PythonServer       string   `json:"pythonServer,omitempty"`
+	PythonApp          string   `json:"pythonApp,omitempty"`
+	PythonWorkers      int      `json:"pythonWorkers,omitempty"`
+	PythonStartCommand string   `json:"pythonStartCommand,omitempty"`
+	PythonDependency   string   `json:"pythonDependency,omitempty"`
 }
 
 type DeployZipInput struct {
@@ -248,11 +254,17 @@ type GitHubTestResult struct {
 }
 
 type DeployRepoScan struct {
-	Repository      string   `json:"repository"`
-	DefaultBranch   string   `json:"defaultBranch"`
-	Private         bool     `json:"private"`
-	Stack           string   `json:"stack"`
-	StackLabel      string   `json:"stackLabel"`
-	DetectedSignals []string `json:"detectedSignals"`
-	SuggestedFolder string   `json:"suggestedFolder"`
+	Repository         string   `json:"repository"`
+	DefaultBranch      string   `json:"defaultBranch"`
+	Private            bool     `json:"private"`
+	Stack              string   `json:"stack"`
+	StackLabel         string   `json:"stackLabel"`
+	DetectedSignals    []string `json:"detectedSignals"`
+	SuggestedFolder    string   `json:"suggestedFolder"`
+	PythonFramework    string   `json:"pythonFramework,omitempty"`
+	PythonServer       string   `json:"pythonServer,omitempty"`
+	PythonApp          string   `json:"pythonApp,omitempty"`
+	PythonWorkers      int      `json:"pythonWorkers,omitempty"`
+	PythonStartCommand string   `json:"pythonStartCommand,omitempty"`
+	PythonDependency   string   `json:"pythonDependency,omitempty"`
 }

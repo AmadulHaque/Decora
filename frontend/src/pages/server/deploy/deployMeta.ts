@@ -70,6 +70,11 @@ export interface FlowValues {
   notifyFailure: boolean;
   detectedStack?: string;
   detectedSignals?: string[];
+  pythonFramework?: string;
+  pythonServer?: string;
+  pythonApp?: string;
+  pythonStartCommand?: string;
+  pythonDependency?: string;
   zipScan?: DeployZipScan | null;
   repoScan?: DeployRepoScan | null;
   privateTestOk?: boolean;
@@ -266,7 +271,7 @@ const STACK_SUGGESTIONS: Record<string, StackServiceSuggestion[]> = {
   spring: [{ id: "nginx", engine: "nginx" }],
   dotnet: [{ id: "nginx", engine: "nginx" }],
   node: [{ id: "nginx", engine: "nginx" }],
-  python: [{ id: "nginx", engine: "nginx" }],
+  python: [],
   php: [{ id: "nginx", engine: "nginx" }],
   static: [{ id: "nginx", engine: "nginx" }],
   docker: [],

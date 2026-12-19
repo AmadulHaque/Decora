@@ -903,6 +903,23 @@ export interface WebServerInfo {
   package?: string;
   packageStatus?: "available" | "missing" | "unknown" | string;
   packageDetail?: string;
+  kind?: string;
+  unit?: string;
+  configured?: boolean;
+  port?: number;
+  workers?: number;
+  app?: string;
+  workDir?: string;
+  startCommand?: string;
+  configFile?: string;
+}
+
+export interface WebServerConfigureInput {
+  name: string;
+  port: number;
+  workers: number;
+  app: string;
+  workDir: string;
 }
 
 export interface WebServerPrerequisite {
@@ -1641,6 +1658,12 @@ export interface DeployZipScan {
   detectedSignals: string[];
   archiveRoot: string;
   suggestedFolder: string;
+  pythonFramework?: string;
+  pythonServer?: string;
+  pythonApp?: string;
+  pythonWorkers?: number;
+  pythonStartCommand?: string;
+  pythonDependency?: string;
 }
 
 export interface DeployZipInput {
@@ -1707,6 +1730,32 @@ export interface DeployRepoScan {
   stackLabel: string;
   detectedSignals: string[];
   suggestedFolder: string;
+  pythonFramework?: string;
+  pythonServer?: string;
+  pythonApp?: string;
+  pythonWorkers?: number;
+  pythonStartCommand?: string;
+  pythonDependency?: string;
+}
+
+export interface DeployPythonStatus {
+  projectId: string;
+  available: boolean;
+  configured: boolean;
+  running: boolean;
+  status: "running" | "stopped" | "not-deployed" | string;
+  message: string;
+  engine: string;
+  framework: string;
+  app: string;
+  port: number;
+  workers: number;
+  accessPort: number;
+  serviceName: string;
+  command: string;
+  workDir: string;
+  url: string;
+  logUnit: string;
 }
 
 /* ---------------- Domains ---------------- */

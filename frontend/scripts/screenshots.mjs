@@ -17,6 +17,7 @@ const BRAND_NAME = process.env.BRAND_NAME || "Decora";
 const EDITION = process.env.EDITION === "public" ? "public" : "personal";
 const RENAME_SHOTS = process.env.RENAME_SHOTS === "1";
 const DEPLOY_SHOTS = process.env.DEPLOY_SHOTS === "1";
+const PYTHON_SHOTS = process.env.PYTHON_SHOTS === "1";
 const DOCKER_SHOTS = process.env.DOCKER_SHOTS === "1";
 const RUNTIMES_SHOTS = process.env.RUNTIMES_SHOTS === "1";
 const CRON_SHOTS = process.env.CRON_SHOTS === "1";
@@ -939,6 +940,12 @@ function mockBackend({ theme, brandName, edition }) {
     if ((project.beforeScript || "").trim()) steps.push({ id: "before", name: "Running Before script" });
     steps.push({ id: "build", name: "Building" });
     if ((project.afterScript || "").trim()) steps.push({ id: "after", name: "Running After script" });
+    if (project.stack === "python") {
+      if (project.mode === "managed") steps.push({ id: "switch", name: "Switching to the new version" });
+      steps.push({ id: "serve", name: "Starting the Python app" });
+      if ((project.healthCheckUrl || "").trim()) steps.push({ id: "health", name: "Checking the site is up" });
+      return steps.map((step) => ({ ...step, status: "waiting", startedAt: "", durationMs: 0, message: "", log: "" }));
+    }
     if ((project.healthCheckUrl || "").trim()) steps.push({ id: "health", name: "Checking the site is up" });
     if (project.mode === "managed") steps.push({ id: "switch", name: "Switching to the new version" });
     return steps.map((step) => ({ ...step, status: "waiting", startedAt: "", durationMs: 0, message: "", log: "" }));
@@ -987,6 +994,14 @@ function mockBackend({ theme, brandName, edition }) {
       beforeScript: "", afterScript: "", healthCheckUrl: "", keepReleases: 3, environment: "production",
       timeoutSecs: 600, services: [], template: "manual", autoDeploy: false, notifyFailure: true,
       createdAt: "2026-12-19T15:00:00Z", updatedAt: "2026-12-19T15:00:00Z",
+    },
+    {
+      id: "proj-python", serverId: "srv-1", name: "scraper-api", source: "github", stack: "python",
+      repository: "AmadulHaque/scraper-api", branch: "main", zipPath: "", zipName: "", zipSize: 0,
+      private: false, mode: "managed", targetPath: "/var/www", rootFolder: "scraper-api",
+      beforeScript: "", afterScript: "", healthCheckUrl: "", keepReleases: 5, environment: "production",
+      timeoutSecs: 300, services: [], template: "manual", autoDeploy: false, notifyFailure: true,
+      createdAt: "2026-12-19T19:00:00Z", updatedAt: "2026-12-19T19:00:00Z",
     },
   ];
   try {
@@ -1069,6 +1084,28 @@ function mockBackend({ theme, brandName, edition }) {
     ],
     "proj-static": [],
     "proj-docker": [],
+    "proj-python": [
+      {
+        id: "dep-python-1", serverId: "srv-1", projectId: "proj-python", source: "github",
+        sourceDetail: "AmadulHaque/scraper-api@main · 4c1a2f9", trigger: "manual", stack: "python",
+        mode: "managed", targetPath: "/var/www", rootFolder: "scraper-api",
+        repository: "AmadulHaque/scraper-api", branch: "main",
+        beforeScript: "", afterScript: "", healthCheckUrl: "",
+        keepReleases: 5, environment: "production",
+        status: "success",
+        message: "Deployed release 20261219-190500-a1b2 to /var/www/scraper-api/current",
+        release: "20261219-190500-a1b2", siteUrl: "http://203.0.113.10:8102",
+        steps: [
+          stepRow("code", "Getting the code", "done", 3200),
+          stepRow("prepare", "Preparing the new version", "done", 1200),
+          stepRow("build", "Building", "done", 14000, "", "Python engine ready: uvicorn"),
+          stepRow("switch", "Switching to the new version", "done", 800),
+          stepRow("serve", "Starting the Python app", "done", 4500, "", "Python app is running with Uvicorn on 127.0.0.1:8100 (2 workers, app main:app).\nnginx proxy is live at http://203.0.113.10:8102"),
+        ],
+        log: "Detected fastapi with uvicorn (app main:app).\nPython engine ready: uvicorn\nPython app is running with Uvicorn on 127.0.0.1:8100 (2 workers, app main:app).\nnginx proxy is live at http://203.0.113.10:8102",
+        durationMs: 23700, createdAt: "2026-12-19T19:05:00Z", updatedAt: "2026-12-19T19:05:24Z",
+      },
+    ],
   };
   let deployJobSeq = 0;
   let deployCurrentJob = null;
@@ -2905,24 +2942,58 @@ function mockBackend({ theme, brandName, edition }) {
       return { ...job };
     },
     DeployJob: async () => ({ ...(deployCurrentJob || {}) }),
-    DeployPreflight: async (serverId, project) => ({
-      serverId,
-      targetPath: project?.targetPath || "/var/www",
-      rootFolder: project?.rootFolder || "app",
-      user: "root",
-      checks: [
-        { id: "base_dir", label: "Deployment folder", status: "ok", detail: "Writable: /var/www" },
-        { id: "nginx", label: "Web server", status: "ok", detail: "nginx running" },
-      ],
-      missing: [],
-      fixScript: "",
-      canApply: true,
-      summary: "All deploy permissions look good.",
-    }),
-    DeployApplyPermissionFix: async () => "Permissions fixed.",
+    DeployPreflight: async (serverId, project) => {
+      if (project?.stack === "python" && window.__deployPythonMissing) {
+        return {
+          serverId,
+          targetPath: project.targetPath || "/var/www",
+          rootFolder: project.rootFolder || "scraper-api",
+          user: "deploy",
+          checks: [
+            { id: "base_dir", label: "Deployment folder", status: "ok", detail: "Writable: /var/www" },
+            { id: "nginx", label: "Web server", status: "missing", detail: "nginx is not running" },
+            { id: "python3", label: "Python 3", status: "missing", detail: "Python 3 is not installed on this server." },
+            { id: "pip", label: "pip", status: "missing", detail: "pip is not installed for Python 3." },
+            { id: "python_venv", label: "Python venv", status: "missing", detail: "Python virtual environments are not available (python3-venv)." },
+            { id: "systemctl", label: "Service manager", status: "ok", detail: "systemd is available." },
+          ],
+          missing: [
+            "Web server (nginx) is not running: nginx is not installed",
+            "Python 3 is not installed on this server.",
+            "pip is not installed for Python 3.",
+            "Python virtual environments are not available (python3-venv).",
+          ],
+          fixScript: "# Python deploy prerequisites for Decora Deploy (deploy)\napt-get -y install python3 python3-pip python3-venv nginx\nsystemctl enable --now nginx",
+          canApply: true,
+          summary: "4 prerequisite issue(s) found. Apply the fix before deploying.",
+        };
+      }
+      return {
+        serverId,
+        targetPath: project?.targetPath || "/var/www",
+        rootFolder: project?.rootFolder || "app",
+        user: "root",
+        checks: [
+          { id: "base_dir", label: "Deployment folder", status: "ok", detail: "Writable: /var/www" },
+          { id: "nginx", label: "Web server", status: "ok", detail: "nginx running" },
+        ],
+        missing: [],
+        fixScript: "",
+        canApply: true,
+        summary: "All deploy permissions look good.",
+      };
+    },
+    DeployApplyPermissionFix: async () => {
+      window.__deployPythonMissing = false;
+      return "Permissions fixed.";
+    },
     DeployAccessForProject: async (serverId, projectId) => ({
-      projectId, serverId, mode: "auto", port: 8000, url: "http://203.0.113.10:8000",
-      success: true, message: "Live: http://203.0.113.10:8000", firewallNote: "Port 8000 allowed in UFW if active.", vhostPath: "/etc/nginx/sites-available/decora-app",
+      projectId, serverId, mode: "auto", port: projectId === "proj-python" ? 8102 : 8000,
+      url: projectId === "proj-python" ? "http://203.0.113.10:8102" : "http://203.0.113.10:8000",
+      success: true,
+      message: projectId === "proj-python" ? "Live: http://203.0.113.10:8102" : "Live: http://203.0.113.10:8000",
+      firewallNote: "Port allowed in UFW if active.",
+      vhostPath: `/etc/nginx/sites-available/decora-${projectId === "proj-python" ? "scraper-api" : "app"}`,
     }),
     DeployExposeProject: async (serverId, projectId, input) => ({
       projectId, serverId, mode: input?.mode || "auto", port: input?.port || 8000,
@@ -2941,18 +3012,53 @@ function mockBackend({ theme, brandName, edition }) {
     DeployDockerLogs: async () => "resova.app  | Server running on [http://0.0.0.0:8888]\nresova.app  | Migrations complete\nresova.app  | Octane + Horizon + scheduler started",
     DeployDockerStop: async () => {},
     DeployDockerRemove: async () => {},
+    DeployPythonStatus: async (serverId, projectId) => ({
+      projectId, available: true, configured: true, running: !window.__pythonStopped,
+      status: window.__pythonStopped ? "stopped" : "running",
+      message: window.__pythonStopped ? "Uvicorn service is stopped." : "Uvicorn is running on 127.0.0.1:8100.",
+      engine: "uvicorn", framework: "fastapi", app: "main:app", port: 8100, workers: 2,
+      accessPort: 8102, serviceName: "decora-py-scraper-api",
+      command: "uvicorn main:app --host 127.0.0.1 --port 8100 --workers 2",
+      workDir: "/var/www/scraper-api/current", url: "http://203.0.113.10:8102",
+      logUnit: "decora-py-scraper-api",
+    }),
+    DeployPythonAction: async (serverId, projectId, action) => {
+      window.__lastPythonAction = action;
+      if (action === "stop") window.__pythonStopped = true;
+      if (action === "start" || action === "restart") window.__pythonStopped = false;
+      return { output: "", message: `${action === "stop" ? "Stopped" : action === "start" ? "Started" : "Restarted"} decora-py-scraper-api`, exitCode: 0 };
+    },
+    DeployPythonLogs: async () =>
+      "Started server process [4821]\nWaiting for application startup.\nApplication startup complete.\nUvicorn running on http://127.0.0.1:8100 (Press CTRL+C to quit)\nINFO: 127.0.0.1 - \"GET / HTTP/1.1\" 200 OK",
     ServerActiveDeployJob: async () => ({ ...(deployCurrentJob && deployCurrentJob.status === "running" ? deployCurrentJob : {}) }),
     DeployHistory: async (projectId) => (deployHistories[projectId] || []).map((row) => ({ ...row })),
     TestDeployService: async (serverId, service) => mockServiceStatus(service),
     DeployServiceStatuses: async (serverId, services) => services.map(mockServiceStatus),
     DeployScriptSuggestion: async (stack) => ({
       stack,
-      before: "composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction\nphp artisan migrate --force",
-      after: "php artisan config:cache\nphp artisan route:cache\nphp artisan view:cache\nphp artisan queue:restart 2>/dev/null || true",
+      before: stack === "python" ? "" : "composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction\nphp artisan migrate --force",
+      after: stack === "python" ? "" : "php artisan config:cache\nphp artisan route:cache\nphp artisan view:cache\nphp artisan queue:restart 2>/dev/null || true",
     }),
     DeployRepositoryScan: async (repository) => {
       const repo = String(repository || "owner/repo").replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "");
       const isPrivate = repo.toLowerCase().includes("private");
+      if (/scraper|fastapi|python/i.test(repo)) {
+        return {
+          repository: repo,
+          defaultBranch: "main",
+          private: false,
+          stack: "python",
+          stackLabel: "Python",
+          detectedSignals: ["Found Python project files", "requirements.txt requires fastapi"],
+          suggestedFolder: "scraper-api",
+          pythonFramework: "fastapi",
+          pythonServer: "uvicorn",
+          pythonApp: "main:app",
+          pythonWorkers: 2,
+          pythonStartCommand: "uvicorn main:app",
+          pythonDependency: "requirements.txt",
+        };
+      }
       return {
         repository: repo,
         defaultBranch: "main",
@@ -3333,8 +3439,10 @@ function mockBackend({ theme, brandName, edition }) {
     WebServerStatus: async () => {
       const sudoMissing = Boolean(window.__webSudoMissing);
       const phpMissing = Boolean(window.__webPhpMissing);
-      return {
-        installed: [
+      const pythonMissing = Boolean(window.__webPythonMissing);
+      const gunicornInstalled = Boolean(window.__webGunicornInstalled);
+      const uvicornCfg = window.__uvicornConfig || { port: 8100, workers: 2, app: "main:app", workDir: "/var/www/scraper-api" };
+      const installed = [
           {
             name: "nginx",
             label: "Nginx",
@@ -3347,55 +3455,52 @@ function mockBackend({ theme, brandName, edition }) {
             logError: "/var/log/nginx/error.log",
             description: "High-performance web server and reverse proxy",
           },
-        ],
-        sites: [
           {
-            name: "default",
-            domains: [],
-            kind: "static",
-            default: true,
-            enabled: true,
-            folder: "/var/www/html",
-            configPath: "/etc/nginx/sites-available/default",
-            lines: "1-78",
-            proxyTarget: "",
-            https: false,
-            logAccess: "/var/log/nginx/access.log",
-            logError: "/var/log/nginx/error.log",
-            sharedLogs: true,
-            serverIp: "103.42.5.212",
+            name: "uvicorn",
+            label: "Uvicorn",
+            version: "v0.30.1",
+            active: true,
+            bootEnabled: true,
+            bootState: "enabled",
+            configDir: "/etc/decora",
+            logAccess: "",
+            logError: "journal",
+            description: "ASGI server for FastAPI and Starlette apps",
+            kind: "python",
+            unit: "/etc/systemd/system/decora-uvicorn.service",
+            configured: true,
+            port: uvicornCfg.port,
+            workers: uvicornCfg.workers,
+            app: uvicornCfg.app,
+            workDir: uvicornCfg.workDir,
+            startCommand: `uvicorn ${uvicornCfg.app} --host 127.0.0.1 --port ${uvicornCfg.port} --workers ${uvicornCfg.workers}`,
+            configFile: "/etc/decora/uvicorn.env",
           },
-          {
-            name: "rongomonch",
-            domains: ["www.rongomonch.com", "rongomonch.com"],
-            kind: "proxy",
-            default: false,
-            enabled: true,
-            folder: "/var/www/rongomonch/current/public",
-            configPath: "/etc/nginx/sites-available/rongomonch",
-            lines: "6-62, 65-77",
-            proxyTarget: "http://127.0.0.1:8010",
-            https: true,
-            certificate: {
-              path: "/etc/nginx/ssl/rongomonch.pem",
-              subject:
-                'C=US, O="CloudFlare, Inc.", OU=CloudFlare Origin SSL Certificate Authority, L=San Francisco, ST=California',
-              expires: "Dec 1 23:59:59 2041 GMT",
-              days: 5468,
-            },
-            logAccess: "/var/log/nginx/access.log",
-            logError: "/var/log/nginx/error.log",
-            sharedLogs: true,
-            serverIp: "103.42.5.212",
-          },
-        ],
-        ports: [
-          { proto: "tcp", local: "0.0.0.0:443", process: "nginx", raw: 'LISTEN 0      511          0.0.0.0:443      0.0.0.0:*    users:(("nginx",pid=904,fd=10),("nginx",pid=903,fd=10))' },
-          { proto: "tcp", local: "0.0.0.0:80", process: "nginx", raw: 'LISTEN 0      511          0.0.0.0:80       0.0.0.0:*    users:(("nginx",pid=904,fd=7),("nginx",pid=903,fd=7))' },
-          { proto: "tcp", local: "[::]:443", process: "nginx", raw: 'LISTEN 0      511             [::]:443         [::]:*    users:(("nginx",pid=904,fd=9),("nginx",pid=903,fd=9))' },
-          { proto: "tcp", local: "[::]:80", process: "nginx", raw: 'LISTEN 0      511             [::]:80          [::]:*    users:(("nginx",pid=904,fd=8),("nginx",pid=903,fd=8))' },
-        ],
-        available: [
+        ];
+      if (gunicornInstalled) {
+        installed.push({
+          name: "gunicorn",
+          label: "Gunicorn",
+          version: "v23.0.0",
+          active: false,
+          bootEnabled: false,
+          bootState: "disabled",
+          configDir: "/etc/decora",
+          logAccess: "",
+          logError: "journal",
+          description: "WSGI server for Flask and Django apps",
+          kind: "python",
+          unit: "/etc/systemd/system/decora-gunicorn.service",
+          configured: false,
+          port: 0,
+          workers: 0,
+          app: "",
+          workDir: "",
+          startCommand: "",
+          configFile: "/etc/decora/gunicorn.env",
+        });
+      }
+      const available = [
           {
             name: "apache2",
             label: "Apache HTTP Server",
@@ -3458,7 +3563,79 @@ function mockBackend({ theme, brandName, edition }) {
             packageStatus: "available",
             packageDetail: "lighttpd 1.4.73-1ubuntu3 is available from configured apt sources.",
           },
+        ];
+      if (!gunicornInstalled) {
+        available.push({
+          name: "gunicorn",
+          label: "Gunicorn",
+          version: "",
+          active: false,
+          bootEnabled: false,
+          bootState: "",
+          configDir: "/etc/decora",
+          logAccess: "",
+          logError: "journal",
+          description: "WSGI server for Flask and Django apps",
+          package: "gunicorn",
+          kind: "python",
+          unit: "decora-gunicorn.service",
+          configFile: "/etc/decora/gunicorn.env",
+          packageStatus: pythonMissing ? "missing" : "available",
+          packageDetail: pythonMissing
+            ? "Python 3 is required before installing Gunicorn."
+            : "Installed with pip using Python 3.",
+        });
+      }
+      return {
+        installed,
+        sites: [
+          {
+            name: "default",
+            domains: [],
+            kind: "static",
+            default: true,
+            enabled: true,
+            folder: "/var/www/html",
+            configPath: "/etc/nginx/sites-available/default",
+            lines: "1-78",
+            proxyTarget: "",
+            https: false,
+            logAccess: "/var/log/nginx/access.log",
+            logError: "/var/log/nginx/error.log",
+            sharedLogs: true,
+            serverIp: "103.42.5.212",
+          },
+          {
+            name: "rongomonch",
+            domains: ["www.rongomonch.com", "rongomonch.com"],
+            kind: "proxy",
+            default: false,
+            enabled: true,
+            folder: "/var/www/rongomonch/current/public",
+            configPath: "/etc/nginx/sites-available/rongomonch",
+            lines: "6-62, 65-77",
+            proxyTarget: "http://127.0.0.1:8010",
+            https: true,
+            certificate: {
+              path: "/etc/nginx/ssl/rongomonch.pem",
+              subject:
+                'C=US, O="CloudFlare, Inc.", OU=CloudFlare Origin SSL Certificate Authority, L=San Francisco, ST=California',
+              expires: "Dec 1 23:59:59 2041 GMT",
+              days: 5468,
+            },
+            logAccess: "/var/log/nginx/access.log",
+            logError: "/var/log/nginx/error.log",
+            sharedLogs: true,
+            serverIp: "103.42.5.212",
+          },
         ],
+        ports: [
+          { proto: "tcp", local: "0.0.0.0:443", process: "nginx", raw: 'LISTEN 0      511          0.0.0.0:443      0.0.0.0:*    users:(("nginx",pid=904,fd=10),("nginx",pid=903,fd=10))' },
+          { proto: "tcp", local: "0.0.0.0:80", process: "nginx", raw: 'LISTEN 0      511          0.0.0.0:80       0.0.0.0:*    users:(("nginx",pid=904,fd=7),("nginx",pid=903,fd=7))' },
+          { proto: "tcp", local: "[::]:443", process: "nginx", raw: 'LISTEN 0      511             [::]:443         [::]:*    users:(("nginx",pid=904,fd=9),("nginx",pid=903,fd=9))' },
+          { proto: "tcp", local: "[::]:80", process: "nginx", raw: 'LISTEN 0      511             [::]:80          [::]:*    users:(("nginx",pid=904,fd=8),("nginx",pid=903,fd=8))' },
+        ],
+        available,
         configFiles: ["/etc/nginx/nginx.conf", "/etc/nginx/sites-available/default", "/etc/nginx/sites-available/rongomonch"],
         serverIp: "103.42.5.212",
         prerequisites: [
@@ -3480,10 +3657,37 @@ function mockBackend({ theme, brandName, edition }) {
               ? "PHP-FPM is required before adding PHP sites."
               : "PHP-FPM is ready for PHP sites",
           },
+          {
+            key: "python",
+            label: "Python 3",
+            status: pythonMissing ? "missing" : "ok",
+            detail: pythonMissing
+              ? "Python 3 is required to install and configure Uvicorn or Gunicorn."
+              : "Python 3.12.3",
+          },
+          {
+            key: "pip",
+            label: "pip",
+            status: pythonMissing ? "missing" : "ok",
+            detail: pythonMissing
+              ? "pip is required for Python to install Uvicorn and Gunicorn."
+              : "pip 24.0",
+          },
         ],
       };
     },
-    WebServerAction: async (serverId, action, name) => ({ output: `${action} ${name}`, message: `${name}: ${action} ok`, exitCode: 0 }),
+    WebServerAction: async (serverId, action, name) => {
+      if (name === "gunicorn") {
+        if (action === "install") window.__webGunicornInstalled = true;
+        if (action === "uninstall") window.__webGunicornInstalled = false;
+      }
+      return { output: `${action} ${name}`, message: `${name}: ${action} ok`, exitCode: 0 };
+    },
+    WebServerConfigure: async (serverId, input) => {
+      window.__lastWebConfigure = { ...input };
+      if (input.name === "uvicorn") window.__uvicornConfig = { ...input };
+      return { output: "", message: `${input.name} configured`, exitCode: 0 };
+    },
     WebServerLogs: async () =>
       "2026/12/12 09:14:02 [error] 904#904: *182 upstream timed out (110: Connection timed out) while reading response header\n2026/12/12 09:15:44 [warn] 904#904: *183 an upstream response is buffered to a temporary file",
     AddWebServerSite: async (serverId, input) => ({ output: "", message: `Site ${input.domain} added`, exitCode: 0 }),
@@ -4864,6 +5068,184 @@ async function shot(page, name) {
   await page.screenshot({ path: file, fullPage: false });
   shots.push(file);
   console.log("captured", file);
+}
+
+async function capturePythonShots(page, theme) {
+  const clear = async () => {
+    try {
+      await page.evaluate(() => document.querySelectorAll(".toast-close").forEach((button) => button.click()));
+    } catch {}
+    await page.waitForTimeout(120);
+  };
+  await page
+    .locator(".service-row")
+    .filter({ hasText: "root@168.144.65.12" })
+    .getByRole("button", { name: "Connect" })
+    .click();
+  await page.waitForTimeout(250);
+  await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
+  const sidebar = page.locator(".service-sidebar");
+  await sidebar.getByRole("button", { name: "Web server", exact: true }).click();
+  await page.waitForSelector(".wsp-prereq-chip", { timeout: 5000 });
+  await page.waitForSelector(".wsp-server-card", { timeout: 5000 });
+  await clear();
+
+  const uvicornCard = page.locator(".wsp-server-card").filter({ hasText: "Uvicorn" });
+  await uvicornCard.waitFor({ timeout: 4000 });
+  if (!(await uvicornCard.locator(".wsp-chip").filter({ hasText: "Configured" }).count())) {
+    throw new Error("Uvicorn card did not show the configured state");
+  }
+  if (!(await uvicornCard.getByRole("button", { name: "Configure", exact: true }).count())) {
+    throw new Error("Uvicorn card is missing the Configure button");
+  }
+  const gunicornAvailable = page.locator(".wsp-available-card").filter({ hasText: "Gunicorn" });
+  await gunicornAvailable.waitFor({ timeout: 4000 });
+  if (await gunicornAvailable.getByRole("button", { name: "Install", exact: true }).isDisabled()) {
+    throw new Error("Gunicorn install should be enabled when Python prerequisites are ready");
+  }
+  await shot(page, `web-python-servers-${theme}`);
+  await uvicornCard.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(200);
+  await shot(page, `web-python-uvicorn-${theme}`);
+
+  await uvicornCard.getByRole("button", { name: "Configure", exact: true }).click();
+  await page.waitForSelector('[role="dialog"][aria-label="Configure Uvicorn"]');
+  const dialog = page.locator('[role="dialog"][aria-label="Configure Uvicorn"]');
+  const initialApp = await dialog.locator("input").nth(0).inputValue();
+  if (initialApp !== "main:app") throw new Error(`Configure dialog app field = ${initialApp}`);
+  await page.waitForTimeout(200);
+  await shot(page, `web-python-configure-${theme}`);
+  await dialog.locator('input[type="number"]').nth(0).fill("8100");
+  await dialog.locator('input[type="number"]').nth(1).fill("3");
+  await dialog.getByRole("button", { name: /Save & start/ }).click();
+  await page.waitForFunction(
+    () => window.__lastWebConfigure && window.__lastWebConfigure.port === 8100 && window.__lastWebConfigure.workers === 3,
+    null,
+    { timeout: 4000 },
+  );
+  await page.waitForSelector('[role="dialog"]', { state: "detached" });
+  await clear();
+
+  await page.evaluate(() => {
+    window.__webGunicornInstalled = true;
+  });
+  await page.locator(".wsp-refresh").click();
+  await page.waitForTimeout(450);
+  const gunicornCard = page.locator(".wsp-server-card").filter({ hasText: "Gunicorn" });
+  await gunicornCard.waitFor({ timeout: 4000 });
+  if (!(await gunicornCard.locator(".wsp-chip").filter({ hasText: "Not configured" }).count())) {
+    throw new Error("Gunicorn card did not show the not-configured state");
+  }
+  await gunicornCard.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(200);
+  await shot(page, `web-python-gunicorn-${theme}`);
+
+  await page.evaluate(() => {
+    window.__webGunicornInstalled = false;
+    window.__webPythonMissing = true;
+  });
+  await page.locator(".wsp-refresh").click();
+  await page.waitForTimeout(450);
+  if ((await page.locator(".wsp-alert.danger").count()) !== 1) {
+    throw new Error("Python prerequisite alert did not render");
+  }
+  const blockedGunicorn = page.locator(".wsp-available-card").filter({ hasText: "Gunicorn" });
+  if (!(await blockedGunicorn.getByRole("button", { name: "Install", exact: true }).isDisabled())) {
+    throw new Error("Gunicorn install should be disabled when Python 3 or pip is missing");
+  }
+  await page.locator(".content-scroll").evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await page.locator(".wsp-hero").scrollIntoViewIfNeeded();
+  await page.waitForTimeout(200);
+  await shot(page, `web-python-prereq-missing-${theme}`);
+  await page.evaluate(() => {
+    window.__webPythonMissing = false;
+  });
+
+  await sidebar.getByRole("button", { name: "Deploy", exact: true }).click();
+  await page.waitForSelector(".dep-page .dep-project-grid", { timeout: 5000 });
+  const pythonProjectCard = page.locator(".dep-project-card").filter({ hasText: "scraper-api" });
+  await pythonProjectCard.waitFor({ timeout: 4000 });
+  await page.waitForTimeout(250);
+  await shot(page, `python-deploy-home-${theme}`);
+  await pythonProjectCard.click();
+  await page.waitForSelector(".dep-python-card", { timeout: 5000 });
+  await page.waitForFunction(
+    () => document.querySelector(".dep-python-card")?.textContent?.includes("Uvicorn is running"),
+    null,
+    { timeout: 4000 },
+  );
+  await page.waitForTimeout(250);
+  await shot(page, `python-deploy-project-${theme}`);
+
+  await page.locator(".dep-python-card").getByRole("button", { name: "View logs", exact: true }).click();
+  await page.waitForSelector(".dep-docker-logs", { timeout: 4000 });
+  await page.waitForTimeout(220);
+  await shot(page, `python-deploy-logs-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(180);
+
+  await page.locator(".dep-python-card").getByRole("button", { name: "Stop", exact: true }).click();
+  await page.waitForFunction(
+    () => document.querySelector(".dep-python-card")?.textContent?.includes("Stopped"),
+    null,
+    { timeout: 4000 },
+  );
+  if ((await page.evaluate(() => window.__lastPythonAction)) !== "stop") {
+    throw new Error("Python stop action did not reach the backend");
+  }
+  await clear();
+  await page.locator(".dep-icon-btn").first().click();
+  await page.waitForSelector(".dep-home", { timeout: 4000 });
+
+  await page.locator(".dep-header .dep-primary-btn").click();
+  await page.waitForSelector(".dep-source-grid");
+  if (!(await page.getByRole("button", { name: /GitHub repository/ }).getAttribute("class"))?.includes("selected")) {
+    await page.getByRole("button", { name: /GitHub repository/ }).click();
+  }
+  await page.getByLabel("GitHub repository").fill("AmadulHaque/scraper-api");
+  await page.getByRole("button", { name: "Read repository" }).click();
+  await page.waitForSelector(".dep-detected-tag");
+  await page.locator(".dep-footer-right").getByRole("button", { name: "Next" }).click();
+  await page.waitForSelector(".dep-stack-grid");
+  await page.waitForSelector(".dep-python-detect", { timeout: 4000 });
+  const detectText = await page.locator(".dep-python-detect").innerText();
+  if (!detectText.includes("FastAPI · Uvicorn") || !detectText.includes("main:app")) {
+    throw new Error(`Python detection note incomplete: ${detectText}`);
+  }
+  const quickPanel = page.locator(".dep-python-quick");
+  await quickPanel.waitFor({ timeout: 4000 });
+  if ((await quickPanel.getByLabel("Python folder path").inputValue()) !== "/var/www") {
+    throw new Error("Python folder path default missing");
+  }
+  if ((await quickPanel.getByLabel("Python folder name").inputValue()) !== "scraper-api") {
+    throw new Error("Python folder name was not auto-filled");
+  }
+  await page.waitForTimeout(220);
+  await shot(page, `python-deploy-stack-${theme}`);
+
+  await page.evaluate(() => {
+    window.__deployPythonMissing = true;
+  });
+  await quickPanel.getByRole("button", { name: "Review & deploy", exact: true }).click();
+  await page.waitForSelector(".dep-review-list");
+  await page.waitForSelector(".dep-preflight-panel", { timeout: 5000 });
+  const preflightText = await page.locator(".dep-preflight-panel").innerText();
+  if (!preflightText.includes("Python 3 is not installed") || !preflightText.includes("Apply fix")) {
+    throw new Error(`Python preflight panel is incomplete: ${preflightText}`);
+  }
+  await page.waitForTimeout(220);
+  await shot(page, `python-deploy-review-prereq-${theme}`);
+  await page.locator(".dep-preflight-panel").getByRole("button", { name: /Apply fix & continue/ }).click();
+  await page.waitForSelector(".dep-deploying-screen", { timeout: 6000 });
+  const stepsText = await page.locator(".dep-step-list-card").innerText();
+  if (!stepsText.includes("Starting the Python app")) {
+    throw new Error(`Python deploy steps missing serve step: ${stepsText}`);
+  }
+  await page.waitForTimeout(250);
+  await shot(page, `python-deploy-deploying-${theme}`);
+  await clear();
 }
 
 async function captureDeploy(page, theme) {
@@ -8442,6 +8824,15 @@ async function run(theme) {
     console.log(`[${theme}] unexpected page title: ${pageTitle}`);
   }
 
+  if (PYTHON_SHOTS) {
+    await capturePythonShots(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
+  }
+
   if (DEPLOY_SHOTS) {
     await captureDeploy(page, theme);
     if (errors.length) {
@@ -9549,7 +9940,7 @@ async function run(theme) {
       if ((await page.locator(".wsp-alert.danger").count()) !== 1) {
         throw new Error("missing prerequisite alert did not render");
       }
-      if (!(await page.locator(".wsp-server-card").getByRole("button", { name: "Stop", exact: true }).isDisabled())) {
+      if (!(await page.locator(".wsp-server-card").filter({ hasText: "Nginx" }).getByRole("button", { name: "Stop", exact: true }).isDisabled())) {
         throw new Error("Stop should be disabled when privileged access is missing");
       }
       if (!(await apacheCard.getByRole("button", { name: "Install", exact: true }).isDisabled())) {

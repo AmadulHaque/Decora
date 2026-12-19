@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -23,6 +24,23 @@ type WebServerInfo struct {
 	Package       string `json:"package,omitempty"`
 	PackageStatus string `json:"packageStatus,omitempty"`
 	PackageDetail string `json:"packageDetail,omitempty"`
+	Kind          string `json:"kind,omitempty"`
+	Unit          string `json:"unit,omitempty"`
+	Configured    bool   `json:"configured,omitempty"`
+	Port          int    `json:"port,omitempty"`
+	Workers       int    `json:"workers,omitempty"`
+	App           string `json:"app,omitempty"`
+	WorkDir       string `json:"workDir,omitempty"`
+	StartCommand  string `json:"startCommand,omitempty"`
+	ConfigFile    string `json:"configFile,omitempty"`
+}
+
+type WebServerConfigureInput struct {
+	Name    string `json:"name"`
+	Port    int    `json:"port"`
+	Workers int    `json:"workers"`
+	App     string `json:"app"`
+	WorkDir string `json:"workDir"`
 }
 
 type WebServerPrerequisite struct {
@@ -128,6 +146,18 @@ if [ -n "$PHP_FPM" ]; then
 else
   printf 'PREREQ\tphp_fpm\tmissing\tPHP-FPM is required before adding PHP sites.\n'
 fi
+if command -v python3 >/dev/null 2>&1; then
+  printf 'PREREQ\tpython\tok\tPython %s\n' "$(python3 --version 2>&1 | awk '{print $2}')"
+else
+  printf 'PREREQ\tpython\tmissing\tPython 3 is required to install and configure Uvicorn or Gunicorn.\n'
+fi
+if command -v python3 >/dev/null 2>&1 && python3 -m pip --version >/dev/null 2>&1; then
+  printf 'PREREQ\tpip\tok\t%s\n' "$(python3 -m pip --version 2>/dev/null | awk '{print $1" "$2}')"
+elif command -v pip3 >/dev/null 2>&1; then
+  printf 'PREREQ\tpip\tok\t%s\n' "$(pip3 --version 2>/dev/null | awk '{print $1" "$2}')"
+else
+  printf 'PREREQ\tpip\tmissing\tpip is required for Python to install Uvicorn and Gunicorn.\n'
+fi
 for name in nginx apache2 httpd caddy openlitespeed lighttpd; do
   if command -v "$name" >/dev/null 2>&1 || systemctl cat "$name.service" >/dev/null 2>&1; then
     ver=""
@@ -161,6 +191,37 @@ for name in apache2 caddy openlitespeed lighttpd nginx; do
   else
     printf 'PKG\t%s\tmissing\tCannot check package %s without a supported package manager.\n' "$name" "$pkg"
   fi
+done
+for name in uvicorn gunicorn; do
+  found=0
+  ver=""
+  if command -v "$name" >/dev/null 2>&1; then
+    found=1
+    ver=$("$name" --version 2>&1 | head -1)
+  elif command -v python3 >/dev/null 2>&1 && python3 -c "import $name" >/dev/null 2>&1; then
+    found=1
+    ver=$(python3 -m "$name" --version 2>&1 | head -1)
+  fi
+  [ "$found" = "1" ] || continue
+  unit="decora-$name"
+  active=""
+  enabled=""
+  if command -v systemctl >/dev/null 2>&1; then
+    active=$(systemctl is-active "$unit" 2>/dev/null)
+    enabled=$(systemctl is-enabled "$unit" 2>/dev/null)
+  fi
+  port=""; workers=""; app=""; workdir=""; configured=0; unitpath=""
+  if [ -f "/etc/decora/$name.env" ]; then
+    configured=1
+    port=$(sed -n 's/^PORT=//p' "/etc/decora/$name.env" 2>/dev/null | head -1)
+    workers=$(sed -n 's/^WORKERS=//p' "/etc/decora/$name.env" 2>/dev/null | head -1)
+    app=$(sed -n 's/^APP=//p' "/etc/decora/$name.env" 2>/dev/null | head -1)
+    workdir=$(sed -n 's/^WORKDIR=//p' "/etc/decora/$name.env" 2>/dev/null | head -1)
+  fi
+  if systemctl cat "$unit" >/dev/null 2>&1 || [ -f "/etc/systemd/system/$unit.service" ]; then
+    unitpath="/etc/systemd/system/$unit.service"
+  fi
+  printf 'PYSRV\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$ver" "$active" "$enabled" "$port" "$workers" "$app" "$workdir" "$configured" "$unitpath"
 done
 if command -v nginx >/dev/null 2>&1; then
   for f in /etc/nginx/sites-available/* /etc/nginx/conf.d/*.conf; do
@@ -196,6 +257,12 @@ var (
 	nginxVersionRe    = regexp.MustCompile(`nginx/([0-9][0-9A-Za-z._-]*)`)
 	apacheVersionRe   = regexp.MustCompile(`Apache/([0-9][0-9A-Za-z._-]*)`)
 	lighttpdVersionRe = regexp.MustCompile(`lighttpd/([0-9][0-9A-Za-z._-]*)`)
+	pythonVersionRe   = regexp.MustCompile(`([0-9]+\.[0-9]+(?:\.[0-9]+)?)`)
+
+	safePythonApp     = regexp.MustCompile(`^[A-Za-z0-9_./:-]+$`)
+	safePythonModule  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$`)
+	safePythonAttr    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	safePythonWorkDir = regexp.MustCompile(`^/[A-Za-z0-9._/-]*$`)
 
 	serverNameRe  = regexp.MustCompile(`server_name\s+([^;]+);`)
 	listenRe      = regexp.MustCompile(`listen\s+([^;]+);`)
@@ -225,7 +292,12 @@ var webServicePackages = map[string]string{
 	"lighttpd":      "lighttpd",
 }
 
-var webProcessNames = []string{"nginx", "apache", "httpd", "caddy", "litespeed", "lighttpd"}
+var pythonWebServers = map[string]bool{
+	"uvicorn":  true,
+	"gunicorn": true,
+}
+
+var webProcessNames = []string{"nginx", "apache", "httpd", "caddy", "litespeed", "lighttpd", "uvicorn", "gunicorn"}
 
 var availableWebServerOrder = []struct {
 	name string
@@ -235,6 +307,16 @@ var availableWebServerOrder = []struct {
 	{"openlitespeed"},
 	{"lighttpd"},
 	{"nginx"},
+	{"uvicorn"},
+	{"gunicorn"},
+}
+
+func isPythonWebServer(name string) bool {
+	return pythonWebServers[name]
+}
+
+func pythonWebUnit(name string) string {
+	return "decora-" + name
 }
 
 func webSpecFor(name string) (label, description, configDir, logAccess, logError string) {
@@ -251,6 +333,10 @@ func webSpecFor(name string) (label, description, configDir, logAccess, logError
 		return "OpenLiteSpeed", "Event-driven server with built-in caching and web admin", "/usr/local/lsws/conf", "/usr/local/lsws/logs/access.log", "/usr/local/lsws/logs/error.log"
 	case "lighttpd":
 		return "Lighttpd", "Lightweight server for low-resource machines", "/etc/lighttpd", "/var/log/lighttpd/access.log", "/var/log/lighttpd/error.log"
+	case "uvicorn":
+		return "Uvicorn", "ASGI server for FastAPI and Starlette apps", "/etc/decora", "", "journal"
+	case "gunicorn":
+		return "Gunicorn", "WSGI server for Flask and Django apps", "/etc/decora", "", "journal"
 	default:
 		return name, "", "", "", ""
 	}
@@ -348,6 +434,13 @@ func parseWebServerStatus(out string) WebServerStatus {
 				status.Installed = append(status.Installed, info)
 				installedNames[fields[1]] = true
 			}
+		case strings.HasPrefix(line, "PYSRV\t"):
+			fields := strings.Split(line, "\t")
+			if len(fields) >= 11 {
+				info := buildPythonWebServerInfo(fields)
+				status.Installed = append(status.Installed, info)
+				installedNames[info.Name] = true
+			}
 		case strings.HasPrefix(line, "SITE\t"):
 			flush()
 			fields := strings.Split(line, "\t")
@@ -379,8 +472,28 @@ func parseWebServerStatus(out string) WebServerStatus {
 	}
 	status.Ports = parseListeningPorts(portLines)
 	status.Available = availableWebServers(installedNames)
+	pythonReady := true
+	pipReady := true
+	for _, prereq := range status.Prerequisites {
+		if prereq.Key == "python" && prereq.Status != "ok" {
+			pythonReady = false
+		}
+		if prereq.Key == "pip" && prereq.Status != "ok" {
+			pipReady = false
+		}
+	}
 	for i := range status.Available {
 		name := status.Available[i].Name
+		if isPythonWebServer(name) {
+			switch {
+			case pythonReady && pipReady:
+				pkgChecks[name] = packageCheck{status: "available", detail: "Installed with pip using Python 3."}
+			case !pythonReady:
+				pkgChecks[name] = packageCheck{status: "missing", detail: "Python 3 is required before installing " + labelFor(name) + "."}
+			default:
+				pkgChecks[name] = packageCheck{status: "missing", detail: "pip is required before installing " + labelFor(name) + "."}
+			}
+		}
 		if check, ok := pkgChecks[name]; ok {
 			status.Available[i].PackageStatus = check.status
 			status.Available[i].PackageDetail = check.detail
@@ -390,6 +503,67 @@ func parseWebServerStatus(out string) WebServerStatus {
 		}
 	}
 	return status
+}
+
+func buildPythonWebServerInfo(fields []string) WebServerInfo {
+	name := strings.TrimSpace(fields[1])
+	label, description, configDir, logAccess, logError := webSpecFor(name)
+	state := strings.TrimSpace(fields[4])
+	port := parsePortNumber(fields[5])
+	workers := parsePortNumber(fields[6])
+	if workers <= 0 {
+		workers = 1
+	}
+	app := strings.TrimSpace(fields[7])
+	workDir := strings.TrimSpace(fields[8])
+	configured := strings.TrimSpace(fields[9]) == "1"
+	unit := strings.TrimSpace(fields[10])
+	if unit == "" {
+		unit = "/etc/systemd/system/" + pythonWebUnit(name) + ".service"
+	}
+	if configured && app == "" {
+		app = "main:app"
+	}
+	return WebServerInfo{
+		Name:         name,
+		Label:        label,
+		Version:      normalizeWebServerVersion(name, fields[2]),
+		Active:       strings.TrimSpace(fields[3]) == "active",
+		BootEnabled:  isEnabledState(state),
+		BootState:    state,
+		ConfigDir:    configDir,
+		LogAccess:    logAccess,
+		LogError:     logError,
+		Description:  description,
+		Package:      name,
+		Kind:         "python",
+		Unit:         unit,
+		Configured:   configured,
+		Port:         port,
+		Workers:      workers,
+		App:          app,
+		WorkDir:      workDir,
+		StartCommand: pythonStartCommand(name, app, port, workers),
+		ConfigFile:   "/etc/decora/" + name + ".env",
+	}
+}
+
+func parsePortNumber(raw string) int {
+	value, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || value < 0 || value > 65535 {
+		return 0
+	}
+	return value
+}
+
+func pythonStartCommand(name, app string, port, workers int) string {
+	if port <= 0 || workers <= 0 || strings.TrimSpace(app) == "" {
+		return ""
+	}
+	if name == "gunicorn" {
+		return "gunicorn --bind 127.0.0.1:" + strconv.Itoa(port) + " --workers " + strconv.Itoa(workers) + " " + app
+	}
+	return "uvicorn " + app + " --host 127.0.0.1 --port " + strconv.Itoa(port) + " --workers " + strconv.Itoa(workers)
 }
 
 func prerequisiteLabel(key string) string {
@@ -402,6 +576,10 @@ func prerequisiteLabel(key string) string {
 		return "Service manager"
 	case "php_fpm":
 		return "PHP-FPM"
+	case "python":
+		return "Python 3"
+	case "pip":
+		return "pip"
 	default:
 		return key
 	}
@@ -463,6 +641,10 @@ func normalizeWebServerVersion(name, raw string) string {
 	case "caddy":
 		if fields := strings.Fields(raw); len(fields) > 0 {
 			return fields[0]
+		}
+	case "uvicorn", "gunicorn":
+		if m := pythonVersionRe.FindStringSubmatch(raw); len(m) == 2 {
+			return "v" + m[1]
 		}
 	}
 	if len(raw) > 60 {
@@ -674,7 +856,7 @@ func availableWebServers(installed map[string]bool) []WebServerInfo {
 			continue
 		}
 		label, description, configDir, logAccess, logError := webSpecFor(spec.name)
-		out = append(out, WebServerInfo{
+		info := WebServerInfo{
 			Name:        spec.name,
 			Label:       label,
 			Description: description,
@@ -682,7 +864,13 @@ func availableWebServers(installed map[string]bool) []WebServerInfo {
 			LogAccess:   logAccess,
 			LogError:    logError,
 			Package:     webPackageFor(spec.name),
-		})
+		}
+		if isPythonWebServer(spec.name) {
+			info.Kind = "python"
+			info.Unit = "decora-" + spec.name + ".service"
+			info.ConfigFile = "/etc/decora/" + spec.name + ".env"
+		}
+		out = append(out, info)
 	}
 	return out
 }
@@ -799,17 +987,225 @@ echo ` + quote(label+" removed.") + `
 `
 }
 
-// RunWebServerActionScript builds the shell script for a mutating web server
-// action. It is a pure function so callers can validate input before running.
+func pythonInstalledCondition(name string) string {
+	return fmt.Sprintf("! command -v %s >/dev/null 2>&1 && ! python3 -c 'import %s' >/dev/null 2>&1", quote(name), name)
+}
+
+func pythonActionPreamble(name string, requireConfigured bool) string {
+	script := sudoPreamble +
+		`if [ "$(id -u)" != "0" ] && [ -z "$SUDO" ]; then echo 'Root or passwordless sudo is required to manage Python app servers on this server.' >&2; exit 1; fi` + "\n" +
+		"if ! command -v python3 >/dev/null 2>&1; then echo 'Python 3 is required. Install it first, then try again.' >&2; exit 1; fi\n" +
+		"if ! { python3 -m pip --version >/dev/null 2>&1 || command -v pip3 >/dev/null 2>&1; }; then echo 'pip is required. Install it first, then try again.' >&2; exit 1; fi\n"
+	if requireConfigured {
+		unit := pythonWebUnit(name)
+		script += "if [ ! -f " + quote("/etc/decora/"+name+".env") + " ] || [ ! -f " + quote("/etc/systemd/system/"+unit+".service") + " ]; then echo " + quote(labelFor(name)+" is not configured yet. Configure it first.") + " >&2; exit 1; fi\n"
+	}
+	return script
+}
+
+func installPythonWebServerScript(name string) string {
+	label := labelFor(name)
+	return `pip_install() {
+  if command -v python3 >/dev/null 2>&1 && python3 -m pip --version >/dev/null 2>&1; then
+    $SUDO env PIP_BREAK_SYSTEM_PACKAGES=1 python3 -m pip install --upgrade ` + quote(name) + ` >/dev/null 2>&1 || \
+    $SUDO python3 -m pip install --upgrade --break-system-packages ` + quote(name) + ` >/dev/null 2>&1 || \
+    $SUDO python3 -m pip install --upgrade ` + quote(name) + ` >/dev/null 2>&1
+  elif command -v pip3 >/dev/null 2>&1; then
+    $SUDO env PIP_BREAK_SYSTEM_PACKAGES=1 pip3 install --upgrade ` + quote(name) + ` >/dev/null 2>&1 || $SUDO pip3 install --upgrade --break-system-packages ` + quote(name) + ` >/dev/null 2>&1 || $SUDO pip3 install --upgrade ` + quote(name) + ` >/dev/null 2>&1
+  else
+    return 1
+  fi
+}
+if command -v ` + quote(name) + ` >/dev/null 2>&1 || python3 -c 'import ` + name + `' >/dev/null 2>&1; then
+  echo ` + quote(label+" is already installed.") + `
+  exit 0
+fi
+if ! pip_install; then
+  echo ` + quote("Could not install "+label+" with pip. Check the network connection and Python pip setup, then try again.") + ` >&2
+  exit 1
+fi
+if ` + pythonInstalledCondition(name) + `; then
+  echo ` + quote(label+" package installed, but the module could not be imported.") + ` >&2
+  exit 1
+fi
+echo ` + quote(label+" installed.") + `
+`
+}
+
+func uninstallPythonWebServerScript(name string) string {
+	label := labelFor(name)
+	unit := pythonWebUnit(name)
+	return `$SUDO systemctl stop ` + quote(unit) + ` >/dev/null 2>&1 || true
+$SUDO systemctl disable ` + quote(unit) + ` >/dev/null 2>&1 || true
+$SUDO rm -f ` + quote("/etc/systemd/system/"+unit+".service") + ` ` + quote("/etc/decora/"+name+".env") + `
+if command -v systemctl >/dev/null 2>&1; then $SUDO systemctl daemon-reload >/dev/null 2>&1 || true; fi
+if command -v python3 >/dev/null 2>&1 && python3 -m pip --version >/dev/null 2>&1; then
+  $SUDO env PIP_BREAK_SYSTEM_PACKAGES=1 python3 -m pip uninstall -y ` + quote(name) + ` >/dev/null 2>&1 || $SUDO python3 -m pip uninstall -y --break-system-packages ` + quote(name) + ` >/dev/null 2>&1 || $SUDO python3 -m pip uninstall -y ` + quote(name) + ` >/dev/null 2>&1 || true
+elif command -v pip3 >/dev/null 2>&1; then
+  $SUDO env PIP_BREAK_SYSTEM_PACKAGES=1 pip3 uninstall -y ` + quote(name) + ` >/dev/null 2>&1 || $SUDO pip3 uninstall -y ` + quote(name) + ` >/dev/null 2>&1 || true
+fi
+echo ` + quote(label+" removed.") + `
+`
+}
+
+func RunWebServerConfigureScript(in WebServerConfigureInput) (string, string, error) {
+	name := strings.ToLower(strings.TrimSpace(in.Name))
+	if !isPythonWebServer(name) {
+		return "", "", fmt.Errorf("configure is only supported for uvicorn and gunicorn")
+	}
+	if in.Port < 1 || in.Port > 65535 {
+		return "", "", errors.New("port must be between 1 and 65535")
+	}
+	if in.Workers < 1 || in.Workers > 32 {
+		return "", "", errors.New("workers must be between 1 and 32")
+	}
+	rawApp := strings.TrimSpace(in.App)
+	if rawApp == "" {
+		return "", "", errors.New("enter the app module, for example main:app")
+	}
+	if !safePythonApp.MatchString(rawApp) || strings.Contains(rawApp, "..") {
+		return "", "", errors.New("enter a valid app module or file path, for example main:app")
+	}
+	workDir := strings.TrimSpace(in.WorkDir)
+	if workDir == "" {
+		workDir = "/var/www"
+	}
+	if !safePythonWorkDir.MatchString(workDir) || strings.Contains(workDir, "..") {
+		return "", "", errors.New("enter an absolute working folder without ..")
+	}
+	moduleTarget, normalizedDir, err := normalizePythonAppTarget(rawApp, workDir, name)
+	if err != nil {
+		return "", "", err
+	}
+	workDir = normalizedDir
+	label := labelFor(name)
+	unit := pythonWebUnit(name)
+	var execStart string
+	if name == "gunicorn" {
+		execStart = "/usr/bin/env python3 -m gunicorn --bind 127.0.0.1:" + strconv.Itoa(in.Port) + " --workers " + strconv.Itoa(in.Workers) + " " + moduleTarget
+	} else {
+		execStart = "/usr/bin/env python3 -m uvicorn " + moduleTarget + " --host 127.0.0.1 --port " + strconv.Itoa(in.Port) + " --workers " + strconv.Itoa(in.Workers)
+	}
+	envContent := "PORT=" + strconv.Itoa(in.Port) + "\nWORKERS=" + strconv.Itoa(in.Workers) + "\nAPP=" + moduleTarget + "\nWORKDIR=" + workDir + "\n"
+	unitContent := "[Unit]\nDescription=Decora " + label + " app server\nAfter=network.target\n\n" +
+		"[Service]\nType=simple\n$UNIT_USER\nWorkingDirectory=" + workDir + "\nExecStart=" + execStart + "\nRestart=always\nRestartSec=3\n\n" +
+		"[Install]\nWantedBy=multi-user.target\n"
+	script := sudoPreamble +
+		`if [ "$(id -u)" != "0" ] && [ -z "$SUDO" ]; then echo 'Root or passwordless sudo is required to configure Python app servers on this server.' >&2; exit 1; fi` + "\n" +
+		"if ! command -v python3 >/dev/null 2>&1; then echo 'Python 3 is required. Install it first, then try again.' >&2; exit 1; fi\n" +
+		"if ! { python3 -m pip --version >/dev/null 2>&1 || command -v pip3 >/dev/null 2>&1; }; then echo 'pip is required. Install it first, then try again.' >&2; exit 1; fi\n" +
+		"if " + pythonInstalledCondition(name) + "; then echo " + quote(label+" is not installed on this server. Install it first.") + " >&2; exit 1; fi\n" +
+		"if [ ! -d " + quote(workDir) + " ]; then echo " + quote("Working folder does not exist: "+workDir) + " >&2; exit 1; fi\n" +
+		"if [ \"$(id -u)\" = \"0\" ]; then UNIT_USER=\"\"; else UNIT_USER=\"User=$(id -un)\"; fi\n" +
+		"$SUDO mkdir -p /etc/decora\n" +
+		"$SUDO tee " + quote("/etc/decora/"+name+".env") + " >/dev/null <<'DECORA_ENV'\n" + envContent + "DECORA_ENV\n" +
+		"$SUDO tee " + quote("/etc/systemd/system/"+unit+".service") + " >/dev/null <<DECORA_UNIT\n" + unitContent + "DECORA_UNIT\n" +
+		"$SUDO systemctl daemon-reload\n" +
+		"$SUDO systemctl enable " + quote(unit) + " >/dev/null 2>&1 || true\n" +
+		"if ! $SUDO systemctl restart " + quote(unit) + " >/dev/null 2>&1; then echo " + quote(label+" did not start. Check the app module, working folder and installed packages.") + " >&2; exit 1; fi\n" +
+		"sleep 1\n" +
+		"if ! $SUDO systemctl is-active --quiet " + quote(unit) + "; then echo " + quote(label+" did not stay running. Check the app module, working folder and installed packages.") + " >&2; $SUDO journalctl -u " + quote(unit) + " -n 20 --no-pager >&2 2>/dev/null || true; exit 1; fi\n" +
+		"echo " + quote(fmt.Sprintf("%s is running on 127.0.0.1:%d with %d worker(s).", label, in.Port, in.Workers)) + "\n"
+	return script, label + " configured", nil
+}
+
+func normalizePythonAppTarget(rawApp, workDir, engine string) (string, string, error) {
+	app := rawApp
+	attr := ""
+	if i := strings.LastIndex(app, ":"); i >= 0 {
+		attr = app[i+1:]
+		app = app[:i]
+	}
+	if strings.Contains(app, "/") || strings.HasSuffix(app, ".py") {
+		file := app
+		if !strings.HasPrefix(file, "/") {
+			file = strings.TrimRight(workDir, "/") + "/" + strings.TrimLeft(file, "/")
+		}
+		if strings.Contains(file, "..") || !safePythonWorkDir.MatchString(file) {
+			return "", "", errors.New("enter a valid Python file path")
+		}
+		dir := file
+		base := ""
+		if i := strings.LastIndex(file, "/"); i >= 0 {
+			dir = file[:i]
+			if dir == "" {
+				dir = "/"
+			}
+			base = file[i+1:]
+		} else {
+			base = file
+			dir = "."
+		}
+		if dir != "/" {
+			if dir == "." {
+				dir = workDir
+			}
+		}
+		base = strings.TrimSuffix(base, ".py")
+		if base == "__init__" {
+			if j := strings.LastIndex(strings.TrimRight(dir, "/"), "/"); j >= 0 {
+				base = strings.TrimRight(dir, "/")[j+1:]
+			}
+		}
+		if base == "" || !safePythonModule.MatchString(base) {
+			return "", "", errors.New("the Python file name cannot be used as a module")
+		}
+		if attr == "" {
+			if engine == "gunicorn" && (base == "wsgi" || strings.HasSuffix(file, "wsgi.py")) {
+				attr = "application"
+			} else {
+				attr = "app"
+			}
+		}
+		if !safePythonAttr.MatchString(attr) {
+			return "", "", errors.New("enter a valid app attribute, for example app or application")
+		}
+		return base + ":" + attr, dir, nil
+	}
+	if !safePythonModule.MatchString(app) {
+		return "", "", errors.New("enter a valid app module, for example main:app")
+	}
+	if attr == "" {
+		if engine == "gunicorn" && strings.HasSuffix(app, ".wsgi") {
+			attr = "application"
+		} else {
+			attr = "app"
+		}
+	}
+	if !safePythonAttr.MatchString(attr) {
+		return "", "", errors.New("enter a valid app attribute, for example app or application")
+	}
+	return app + ":" + attr, workDir, nil
+}
+
+func (s *Service) WebServerConfigure(ctx context.Context, serverID string, in WebServerConfigureInput) (WebServerActionResult, error) {
+	script, message, err := RunWebServerConfigureScript(in)
+	if err != nil {
+		return WebServerActionResult{}, err
+	}
+	out, code, err := s.run(ctx, serverID, script)
+	if err != nil {
+		return WebServerActionResult{}, err
+	}
+	result := WebServerActionResult{Output: strings.TrimSpace(out), Message: message, ExitCode: code}
+	if code != 0 {
+		return result, errors.New(outputTail(out))
+	}
+	return result, nil
+}
+
 func RunWebServerActionScript(action, name string) (string, string, error) {
 	name = strings.TrimSpace(name)
 	if !safeWebServiceName.MatchString(name) {
 		return "", "", fmt.Errorf("invalid web server name %q", name)
 	}
-	if _, known := webServicePackages[name]; !known {
+	if _, known := webServicePackages[name]; !known && !isPythonWebServer(name) {
 		return "", "", fmt.Errorf("unknown web server %q", name)
 	}
 	action = strings.ToLower(strings.TrimSpace(action))
+	if isPythonWebServer(name) {
+		return runPythonWebServerActionScript(action, name)
+	}
 
 	switch action {
 	case "reload", "restart", "start", "stop":
@@ -841,6 +1237,39 @@ func RunWebServerActionScript(action, name string) (string, string, error) {
 	}
 }
 
+func runPythonWebServerActionScript(action, name string) (string, string, error) {
+	label := labelFor(name)
+	unit := pythonWebUnit(name)
+	switch action {
+	case "install":
+		return pythonActionPreamble(name, false) + installPythonWebServerScript(name), label + " installed", nil
+	case "uninstall":
+		return pythonActionPreamble(name, false) + uninstallPythonWebServerScript(name), label + " removed", nil
+	case "start", "restart", "reload", "stop":
+		past := map[string]string{"start": "Started", "restart": "Restarted", "reload": "Reloaded", "stop": "Stopped"}[action]
+		script := pythonActionPreamble(name, true) +
+			"if ! $SUDO systemctl " + action + " " + quote(unit) + " >/dev/null 2>&1; then echo " +
+			quote(label+" did not "+map[string]string{"start": "start", "restart": "restart", "reload": "reload", "stop": "stop"}[action]+". Check the service log and its configuration.") + " >&2; exit 1; fi\n" +
+			"echo " + quote(past+" "+label) + "\n"
+		return script, past + " " + label, nil
+	case "enable", "disable":
+		past := "Enabled"
+		if action == "disable" {
+			past = "Disabled"
+		}
+		script := pythonActionPreamble(name, true) + "$SUDO systemctl " + action + " " + quote(unit) + "\necho " + quote(past+" "+label) + "\n"
+		return script, past + " " + label, nil
+	case "test":
+		script := pythonActionPreamble(name, true) +
+			"python3 -c 'import " + name + "'\n" +
+			"if command -v " + quote(name) + " >/dev/null 2>&1; then " + quote(name) + " --version; else python3 -m " + name + " --version; fi 2>&1\n" +
+			"echo " + quote("Configuration tested") + "\n"
+		return script, "Configuration tested", nil
+	default:
+		return "", "", fmt.Errorf("unknown action %q", action)
+	}
+}
+
 func (s *Service) WebServerAction(ctx context.Context, serverID, action, name string) (WebServerActionResult, error) {
 	script, message, err := RunWebServerActionScript(action, name)
 	if err != nil {
@@ -859,12 +1288,24 @@ func (s *Service) WebServerAction(ctx context.Context, serverID, action, name st
 
 func (s *Service) WebServerLogs(ctx context.Context, serverID, name, kind string) (string, error) {
 	name = strings.TrimSpace(name)
-	if _, ok := webServicePackages[name]; !ok {
+	if _, ok := webServicePackages[name]; !ok && !isPythonWebServer(name) {
 		return "", fmt.Errorf("unknown web server %q", name)
 	}
 	kind = strings.ToLower(strings.TrimSpace(kind))
 	if kind != "access" && kind != "error" {
 		return "", fmt.Errorf("unknown log kind %q", kind)
+	}
+	if isPythonWebServer(name) {
+		script := sudoMaybePreamble + "journalctl -u " + quote(pythonWebUnit(name)) + " -n 300 --no-pager 2>&1 | tail -n 300"
+		out, _, err := s.run(ctx, serverID, script)
+		if err != nil {
+			return "", err
+		}
+		out = strings.TrimSpace(out)
+		if out == "" {
+			return "No log output yet.", nil
+		}
+		return out, nil
 	}
 
 	script := sudoMaybePreamble

@@ -439,6 +439,9 @@ func (s *Service) DeleteDeployProject(ctx context.Context, id string, deleteServ
 		if s.remote == nil {
 			return errors.New("remote service is unavailable")
 		}
+		if project.Stack == "python" {
+			_ = s.removePythonRuntime(ctx, project.ServerID, project)
+		}
 		base := deployBasePath(project.TargetPath, project.RootFolder)
 		result, err := s.remote.Exec(ctx, project.ServerID, "rm -rf -- "+shQuote(base))
 		if err != nil {
@@ -451,6 +454,7 @@ func (s *Service) DeleteDeployProject(ctx context.Context, id string, deleteServ
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM deploy_projects WHERE id = ?`, project.ID); err != nil {
 		return err
 	}
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM deploy_access WHERE project_id = ?`, project.ID)
 	return nil
 }
 
@@ -529,7 +533,7 @@ var stackScriptSuggestions = map[string]DeployScriptSuggestion{
 	},
 	"python": {
 		Stack:  "python",
-		Before: "python3 -m venv .venv\n. .venv/bin/activate\npython -m pip install --upgrade pip\nif [ -f requirements.txt ]; then pip install -r requirements.txt; fi\nif [ -f manage.py ]; then python manage.py migrate --noinput; fi",
+		Before: "",
 		After:  "",
 	},
 	"php": {

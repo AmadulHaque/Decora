@@ -10,6 +10,18 @@ import type {
 import { EmptyState, Icon, Modal, Spinner } from "../../components/ui";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import { useCachedQuery } from "../../lib/cache";
+import { BrandIcon } from "./deploy/brandIcons";
+
+function isPythonServer(server: WebServerInfo): boolean {
+  return server.kind === "python" || server.name === "uvicorn" || server.name === "gunicorn";
+}
+
+function ServerMark({ server, size = 20 }: { server: WebServerInfo; size?: number }) {
+  if (isPythonServer(server)) {
+    return <BrandIcon id="python" size={size} />;
+  }
+  return <Icon name="globe" size={size} />;
+}
 
 type SiteKind = "static" | "php" | "proxy";
 
@@ -63,6 +75,7 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
   const [configOpen, setConfigOpen] = useState(false);
   const [removeSite, setRemoveSite] = useState<WebServerSite | null>(null);
   const [uninstall, setUninstall] = useState<WebServerInfo | null>(null);
+  const [configure, setConfigure] = useState<WebServerInfo | null>(null);
 
   const query = useCachedQuery<WebServerStatus>(
     `server:${props.serverId}:web`,
@@ -112,15 +125,28 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
   const availableCount = availableServers.length;
   const prerequisites = status?.prerequisites ?? [];
   const blockingPrereqs = prerequisites.filter(
-    (prerequisite) => prerequisite.status === "missing" && prerequisite.key !== "php_fpm",
+    (prerequisite) =>
+      prerequisite.status === "missing" &&
+      prerequisite.key !== "php_fpm" &&
+      prerequisite.key !== "python" &&
+      prerequisite.key !== "pip",
   );
   const phpFpmMissing = prerequisites.some(
     (prerequisite) => prerequisite.key === "php_fpm" && prerequisite.status === "missing",
+  );
+  const pythonMissing = prerequisites.filter(
+    (prerequisite) =>
+      (prerequisite.key === "python" || prerequisite.key === "pip") && prerequisite.status === "missing",
   );
   const actionsBlocked = blockingPrereqs.length > 0;
   const blockedReason = actionsBlocked
     ? blockingPrereqs.map((prerequisite) => prerequisite.detail || `${prerequisite.label} is missing.`).join(" ")
     : "";
+  const pythonBlockedReason = pythonMissing
+    .map((prerequisite) => prerequisite.detail || `${prerequisite.label} is missing.`)
+    .join(" ");
+  const serverBlockedReason = (server: WebServerInfo) =>
+    actionsBlocked ? blockedReason : isPythonServer(server) && pythonMissing.length > 0 ? pythonBlockedReason : ""
   const primaryServer = installedServers.find((server) => server.active) ?? installedServers[0];
   const prerequisiteStatusLabel = (value: string) =>
     value === "missing" ? "Missing" : value === "warning" ? "Fallback" : "Ready";
@@ -128,6 +154,7 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
     value === "missing" ? "error" : value === "warning" ? "warn" : "";
   const installBlockedReason = (server: WebServerInfo) => {
     if (actionsBlocked) return blockedReason;
+    if (isPythonServer(server) && pythonMissing.length > 0) return pythonBlockedReason;
     if (server.packageStatus === "missing") {
       return (
         server.packageDetail ||
@@ -168,13 +195,14 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
   ) {
     const key = options.key ?? `${server.name}:${action}`;
     const isBusy = busy === key;
+    const serverBlocked = serverBlockedReason(server);
     return (
       <button
         key={key}
         type="button"
         className={`btn ${options.danger ? "danger" : options.ghost ? "ghost" : "secondary"} small`}
-        disabled={isBusy || actionsBlocked}
-        title={actionsBlocked ? `Unavailable: ${blockedReason}` : undefined}
+        disabled={isBusy || Boolean(serverBlocked)}
+        title={serverBlocked ? `Unavailable: ${serverBlocked}` : undefined}
         onClick={() => void act(server.name, action)}
       >
         {isBusy ? <Spinner size={12} /> : options.icon ? <Icon name={options.icon} size={13} /> : null}
@@ -272,6 +300,15 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
             </div>
           </div>
         )}
+        {!actionsBlocked && pythonMissing.length > 0 && (
+          <div className="wsp-alert danger" role="alert">
+            <Icon name="warning" size={17} />
+            <div>
+              <strong>Uvicorn and Gunicorn need Python 3 and pip</strong>
+              <p>{pythonBlockedReason} Other web servers stay available.</p>
+            </div>
+          </div>
+        )}
       </section>
 
       <div className="wsp-tabs" role="tablist" aria-label="Web server sections">
@@ -359,8 +396,8 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                   <article className="wsp-server-card" key={server.name}>
                     <div className="wsp-server-top">
                       <div className="wsp-server-id">
-                        <span className="wsp-server-logo">
-                          <Icon name="globe" size={20} />
+                        <span className={`wsp-server-logo ${isPythonServer(server) ? "python" : ""}`}>
+                          <ServerMark server={server} size={20} />
                         </span>
                         <div className="wsp-server-heading">
                           <div className="wsp-server-name-row">
@@ -370,33 +407,67 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                               <span className={`status-dot ${server.active ? "" : "off"}`} />
                               {server.active ? "Running" : "Stopped"}
                             </span>
-                            <span className="wsp-chip">
-                              <Icon name="power" size={11} />
-                              {server.bootEnabled ? "Starts on boot" : "Manual start"}
-                            </span>
+                            {isPythonServer(server) ? (
+                              <span className="wsp-chip">
+                                <Icon name="power" size={11} />
+                                {server.configured ? "Configured" : "Not configured"}
+                              </span>
+                            ) : (
+                              <span className="wsp-chip">
+                                <Icon name="power" size={11} />
+                                {server.bootEnabled ? "Starts on boot" : "Manual start"}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
-                      <dl className="wsp-facts">
-                        <div>
-                          <dt>Service</dt>
-                          <dd className="mono">{server.name}</dd>
-                        </div>
-                        <div>
-                          <dt>Version</dt>
-                          <dd>{server.version || "—"}</dd>
-                        </div>
-                        <div>
-                          <dt>Config</dt>
-                          <dd className="mono" title={server.configDir}>
-                            {server.configDir || "—"}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>Boot</dt>
-                          <dd>{server.bootState || (server.bootEnabled ? "enabled" : "disabled")}</dd>
-                        </div>
-                      </dl>
+                      {isPythonServer(server) ? (
+                        <dl className="wsp-facts">
+                          <div>
+                            <dt>Unit</dt>
+                            <dd className="mono" title={server.unit || server.name}>
+                              {server.unit ? server.unit.split("/").pop() : server.name}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>Version</dt>
+                            <dd>{server.version || "—"}</dd>
+                          </div>
+                          <div>
+                            <dt>App</dt>
+                            <dd title={server.app || ""}>{server.configured ? server.app || "—" : "Not configured"}</dd>
+                          </div>
+                          <div>
+                            <dt>Listen</dt>
+                            <dd className="mono">
+                              {server.configured && server.port
+                                ? `127.0.0.1:${server.port} · ${server.workers || 1}w`
+                                : "—"}
+                            </dd>
+                          </div>
+                        </dl>
+                      ) : (
+                        <dl className="wsp-facts">
+                          <div>
+                            <dt>Service</dt>
+                            <dd className="mono">{server.name}</dd>
+                          </div>
+                          <div>
+                            <dt>Version</dt>
+                            <dd>{server.version || "—"}</dd>
+                          </div>
+                          <div>
+                            <dt>Config</dt>
+                            <dd className="mono" title={server.configDir}>
+                              {server.configDir || "—"}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>Boot</dt>
+                            <dd>{server.bootState || (server.bootEnabled ? "enabled" : "disabled")}</dd>
+                          </div>
+                        </dl>
+                      )}
                     </div>
 
                     <div className="wsp-server-actions">
@@ -410,9 +481,13 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                               disabled={
                                 busy === `${server.name}:stop` ||
                                 busy === `${server.name}:start` ||
-                                actionsBlocked
+                                Boolean(serverBlockedReason(server))
                               }
-                              title={actionsBlocked ? `Unavailable: ${blockedReason}` : "Stop service"}
+                              title={
+                                serverBlockedReason(server)
+                                  ? `Unavailable: ${serverBlockedReason(server)}`
+                                  : "Stop service"
+                              }
                               onClick={() => void act(server.name, "stop")}
                             >
                               {busy === `${server.name}:stop` ? (
@@ -429,9 +504,16 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                               disabled={
                                 busy === `${server.name}:stop` ||
                                 busy === `${server.name}:start` ||
-                                actionsBlocked
+                                Boolean(serverBlockedReason(server)) ||
+                                (isPythonServer(server) && !server.configured)
                               }
-                              title={actionsBlocked ? `Unavailable: ${blockedReason}` : "Start service"}
+                              title={
+                                serverBlockedReason(server)
+                                  ? `Unavailable: ${serverBlockedReason(server)}`
+                                  : isPythonServer(server) && !server.configured
+                                    ? `Configure ${server.label} first`
+                                    : "Start service"
+                              }
                               onClick={() => void act(server.name, "start")}
                             >
                               {busy === `${server.name}:start` ? (
@@ -443,48 +525,68 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                             </button>
                           )}
                           {renderAction(server, "restart", "Restart", { icon: "refresh" })}
-                          {renderAction(server, "reload", "Reload", { icon: "refresh" })}
-                          {renderAction(server, "test", "Test config", { icon: "shield", ghost: true })}
+                          {isPythonServer(server) ? (
+                            <button
+                              type="button"
+                              className="btn primary small"
+                              disabled={Boolean(serverBlockedReason(server))}
+                              title={
+                                serverBlockedReason(server)
+                                  ? `Unavailable: ${serverBlockedReason(server)}`
+                                  : `Configure ${server.label}`
+                              }
+                              onClick={() => setConfigure(server)}
+                            >
+                              <Icon name="gear" size={13} /> Configure
+                            </button>
+                          ) : (
+                            <>
+                              {renderAction(server, "reload", "Reload", { icon: "refresh" })}
+                              {renderAction(server, "test", "Test config", { icon: "shield", ghost: true })}
+                            </>
+                          )}
                         </div>
                       </div>
 
-                      <div className="wsp-action-group">
-                        <span className="wsp-action-label">Boot</span>
-                        <div className="wsp-action-buttons">
-                          <button
-                            type="button"
-                            className="btn secondary small"
-                            disabled={
-                              busy === `${server.name}:enable` ||
-                              busy === `${server.name}:disable` ||
-                              actionsBlocked
-                            }
-                            title={
-                              actionsBlocked
-                                ? `Unavailable: ${blockedReason}`
-                                : server.bootEnabled
-                                  ? "Do not start on boot"
-                                  : "Start automatically on boot"
-                            }
-                            onClick={() =>
-                              void act(server.name, server.bootEnabled ? "disable" : "enable")
-                            }
-                          >
-                            {busy === `${server.name}:enable` ||
-                            busy === `${server.name}:disable` ? (
-                              <Spinner size={12} />
-                            ) : (
-                              <Icon name="power" size={13} />
-                            )}{" "}
-                            {server.bootEnabled ? "Disable at boot" : "Enable at boot"}
-                          </button>
+                      {!isPythonServer(server) && (
+                        <div className="wsp-action-group">
+                          <span className="wsp-action-label">Boot</span>
+                          <div className="wsp-action-buttons">
+                            <button
+                              type="button"
+                              className="btn secondary small"
+                              disabled={
+                                busy === `${server.name}:enable` ||
+                                busy === `${server.name}:disable` ||
+                                Boolean(serverBlockedReason(server))
+                              }
+                              title={
+                                serverBlockedReason(server)
+                                  ? `Unavailable: ${serverBlockedReason(server)}`
+                                  : server.bootEnabled
+                                    ? "Do not start on boot"
+                                    : "Start automatically on boot"
+                              }
+                              onClick={() =>
+                                void act(server.name, server.bootEnabled ? "disable" : "enable")
+                              }
+                            >
+                              {busy === `${server.name}:enable` ||
+                              busy === `${server.name}:disable` ? (
+                                <Spinner size={12} />
+                              ) : (
+                                <Icon name="power" size={13} />
+                              )}{" "}
+                              {server.bootEnabled ? "Disable at boot" : "Enable at boot"}
+                            </button>
+                          </div>
                         </div>
-                      </div>
+                      )}
 
                       <div className="wsp-action-group">
-                        <span className="wsp-action-label">Logs & config</span>
+                        <span className="wsp-action-label">{isPythonServer(server) ? "Logs" : "Logs & config"}</span>
                         <div className="wsp-action-buttons">
-                          {server.logError && (
+                          {isPythonServer(server) ? (
                             <button
                               type="button"
                               className="btn ghost small"
@@ -492,27 +594,41 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                                 setLogs({ name: server.name, kind: "error", label: server.label })
                               }
                             >
-                              <Icon name="file" size={13} /> Error log
+                              <Icon name="file" size={13} /> Service log
                             </button>
+                          ) : (
+                            <>
+                              {server.logError && (
+                                <button
+                                  type="button"
+                                  className="btn ghost small"
+                                  onClick={() =>
+                                    setLogs({ name: server.name, kind: "error", label: server.label })
+                                  }
+                                >
+                                  <Icon name="file" size={13} /> Error log
+                                </button>
+                              )}
+                              {server.logAccess && (
+                                <button
+                                  type="button"
+                                  className="btn ghost small"
+                                  onClick={() =>
+                                    setLogs({ name: server.name, kind: "access", label: server.label })
+                                  }
+                                >
+                                  <Icon name="file" size={13} /> Access log
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="btn ghost small"
+                                onClick={() => setConfigOpen(true)}
+                              >
+                                <Icon name="file" size={13} /> Config files
+                              </button>
+                            </>
                           )}
-                          {server.logAccess && (
-                            <button
-                              type="button"
-                              className="btn ghost small"
-                              onClick={() =>
-                                setLogs({ name: server.name, kind: "access", label: server.label })
-                              }
-                            >
-                              <Icon name="file" size={13} /> Access log
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="btn ghost small"
-                            onClick={() => setConfigOpen(true)}
-                          >
-                            <Icon name="file" size={13} /> Config files
-                          </button>
                         </div>
                       </div>
 
@@ -520,8 +636,12 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                         <button
                           type="button"
                           className="btn danger small"
-                          disabled={actionsBlocked}
-                          title={actionsBlocked ? `Unavailable: ${blockedReason}` : `Uninstall ${server.label}`}
+                          disabled={Boolean(serverBlockedReason(server))}
+                          title={
+                            serverBlockedReason(server)
+                              ? `Unavailable: ${serverBlockedReason(server)}`
+                              : `Uninstall ${server.label}`
+                          }
                           onClick={() => setUninstall(server)}
                         >
                           <Icon name="trash" size={13} /> Uninstall
@@ -548,9 +668,7 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
 
             {availableServers.length === 0 ? (
               <div className="ws-panel ws-panel-empty wsp-available-empty">
-                <p className="ws-empty-text">
-                  Nginx, Apache HTTP Server, Caddy, OpenLiteSpeed and Lighttpd are already installed.
-                </p>
+                <p className="ws-empty-text">All web servers and Python app servers are installed.</p>
               </div>
             ) : (
               <div className="wsp-available-grid">
@@ -561,8 +679,8 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
                   return (
                     <article key={server.name} className="wsp-available-card">
                       <div className="wsp-available-head">
-                        <span className="wsp-available-icon">
-                          <Icon name="globe" size={18} />
+                        <span className={`wsp-available-icon ${isPythonServer(server) ? "python" : ""}`}>
+                          <ServerMark server={server} size={18} />
                         </span>
                         <div className="wsp-available-text">
                           <div className="wsp-available-title-row">
@@ -936,13 +1054,26 @@ export default function ServerWebServer(props: { serverId: string; reloadKey?: n
         />
       )}
 
+      {configure && (
+        <ConfigurePythonDialog
+          serverId={props.serverId}
+          server={configure}
+          onClose={() => setConfigure(null)}
+          onConfigured={async () => {
+            await load();
+            setConfigure(null);
+          }}
+        />
+      )}
+
       {uninstall && (
         <ConfirmDialog
           title={`Uninstall ${uninstall.label}`}
           message={
             <p>
-              This stops and disables the {uninstall.label} service and removes its package. Site
-              files and configuration are left on disk.
+              {isPythonServer(uninstall)
+                ? `This stops and removes the ${uninstall.label} service, its configuration and pip package. Python and app folders stay on disk.`
+                : `This stops and disables the ${uninstall.label} service and removes its package. Site files and configuration are left on disk.`}
             </p>
           }
           confirmLabel="Uninstall"
@@ -1140,6 +1271,125 @@ function SiteDialog(props: {
         {showConfig ? "Hide the configuration" : "Show the configuration"}
       </button>
       {showConfig && <pre className="code-block ws-preview">{preview || "…"}</pre>}
+      {error && <div className="form-error">{error}</div>}
+    </Modal>
+  );
+}
+
+function ConfigurePythonDialog(props: {
+  serverId: string;
+  server: WebServerInfo;
+  onClose: () => void;
+  onConfigured: () => Promise<void>;
+}) {
+  const [port, setPort] = useState(String(props.server.port || 8000));
+  const [workers, setWorkers] = useState(String(props.server.workers || 2));
+  const [app, setApp] = useState(props.server.app || "main:app");
+  const [workDir, setWorkDir] = useState(props.server.workDir || "/var/www");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const portNumber = Number(port);
+  const workerNumber = Number(workers);
+  const validation =
+    !Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535
+      ? "Enter a port between 1 and 65535."
+      : !Number.isInteger(workerNumber) || workerNumber < 1 || workerNumber > 32
+        ? "Enter between 1 and 32 workers."
+        : !app.trim()
+          ? "Enter the app module, for example main:app."
+          : !workDir.trim().startsWith("/")
+            ? "Enter an absolute working folder."
+            : "";
+
+  async function submit() {
+    if (validation) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.webServerConfigure(props.serverId, {
+        name: props.server.name,
+        port: portNumber,
+        workers: workerNumber,
+        app: app.trim(),
+        workDir: workDir.trim(),
+      });
+      toast(`${props.server.label} configured and started`);
+      await props.onConfigured();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={`Configure ${props.server.label}`}
+      onClose={props.onClose}
+      footer={
+        <>
+          <button type="button" className="btn secondary" onClick={props.onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => void submit()}
+            disabled={busy || Boolean(validation)}
+          >
+            {busy && <Spinner size={13} />} Save &amp; start
+          </button>
+        </>
+      }
+    >
+      <div className="wsp-config-grid">
+        <label className="field">
+          <span>App path or module</span>
+          <input
+            className="text-input mono"
+            value={app}
+            placeholder="main:app"
+            onChange={(event) => setApp(event.target.value)}
+            spellCheck={false}
+          />
+        </label>
+        <label className="field">
+          <span>Working folder</span>
+          <input
+            className="text-input mono"
+            value={workDir}
+            placeholder="/var/www/app"
+            onChange={(event) => setWorkDir(event.target.value)}
+            spellCheck={false}
+          />
+        </label>
+        <div className="wsp-config-row">
+          <label className="field">
+            <span>Port</span>
+            <input
+              className="text-input mono"
+              type="number"
+              min={1}
+              max={65535}
+              value={port}
+              onChange={(event) => setPort(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>Workers</span>
+            <input
+              className="text-input mono"
+              type="number"
+              min={1}
+              max={32}
+              value={workers}
+              onChange={(event) => setWorkers(event.target.value)}
+            />
+          </label>
+        </div>
+      </div>
+      {validation && <p className="dep-inline-error">{validation}</p>}
       {error && <div className="form-error">{error}</div>}
     </Modal>
   );

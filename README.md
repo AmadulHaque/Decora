@@ -55,8 +55,10 @@ The shell follows the Serverias-inspired design language:
 - Docker workspace: containers, images, volumes and networks with start/stop/restart,
   logs, pull, run, inspect and network creation, disk usage and prune tools, plus a
   one-click Docker Compose app catalog (install, start, stop, update, remove).
-- Read-only web server, databases, runtimes, cron, processes, users and firewall
-  sections.
+- Web server workspace: Nginx, Apache, Caddy, OpenLiteSpeed, Lighttpd plus **Uvicorn**
+  and **Gunicorn** (Python 3 + pip prerequisites, install/uninstall, configure port,
+  workers and app path/module, start/stop/restart, service log).
+- Databases, runtimes, cron, processes, users and firewall sections.
 
 ### Deploy
 
@@ -71,6 +73,12 @@ The shell follows the Serverias-inspired design language:
   elapsed times, toggleable live log, retry, rollback on failure, deploy lock, 5-minute
   script timeout, health-check gate before the live symlink switch, managed rollback-safe
   releases, and secrets kept in the OS keychain + shared `.env` only.
+- Python deploy: detects `requirements.txt`/`pyproject.toml` and FastAPI → Uvicorn or
+  Flask/Django → Gunicorn, builds a per-release virtualenv, starts an isolated systemd
+  service on an auto-picked free port, writes the nginx reverse proxy and access URL,
+  and manages start/stop/restart/logs on the project page. Review runs a plain
+  missing-prerequisite list with one-click Apply fix; folder path/name can be set right
+  on the Stack stage with **Review & deploy**.
 
 ### Databases
 

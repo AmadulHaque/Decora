@@ -269,8 +269,12 @@ func (r *deployRun) runSwitch(stepIndex int) error {
 		deployLockPreamble(lockPathFor(r.project.TargetPath, r.project.RootFolder)) +
 		deployAtomicSymlinkHelper() +
 		"CURRENT=\"$BASE/current\"\n" +
-		"RELEASES=\"$BASE/releases\"\n" +
-		"ln -s \"releases/$RELEASE_ID\" \"$CURRENT.next\"\n" +
+		"RELEASES=\"$BASE/releases\"\n"
+	if r.project.Stack == "python" {
+		script += "PREV=$(readlink \"$CURRENT\" 2>/dev/null || true)\n" +
+			"if [ -n \"$PREV\" ]; then printf '%s' \"$PREV\" > " + shQuote(pythonPrevTargetFile(r.base)) + "; else rm -f " + shQuote(pythonPrevTargetFile(r.base)) + "; fi\n"
+	}
+	script += "ln -s \"releases/$RELEASE_ID\" \"$CURRENT.next\"\n" +
 		"if ! replace_symlink \"$CURRENT.next\" \"$CURRENT\"; then\n" +
 		"  rm -f \"$CURRENT.next\"\n" +
 		"  echo 'Could not switch the current symlink.' >&2\n" +

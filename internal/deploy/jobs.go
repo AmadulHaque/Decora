@@ -89,6 +89,16 @@ func buildDeploySteps(project DeployProject) []DeployStep {
 	if strings.TrimSpace(project.AfterScript) != "" {
 		add("after", "Running After script")
 	}
+	if project.Stack == "python" {
+		if project.Mode == "managed" {
+			add("switch", "Switching to the new version")
+		}
+		add("serve", "Starting the Python app")
+		if strings.TrimSpace(project.HealthCheckURL) != "" {
+			add("health", "Checking the site is up")
+		}
+		return steps
+	}
 	if project.Stack != "docker" {
 		if strings.TrimSpace(project.HealthCheckURL) != "" {
 			add("health", "Checking the site is up")
@@ -269,6 +279,15 @@ func (s *Service) RedeployProject(ctx context.Context, projectID string) (Deploy
 }
 
 func (s *Service) startDeployForProject(ctx context.Context, project DeployProject) (DeployJob, error) {
+	if project.Stack == "python" && s.remote != nil {
+		pre, err := s.Preflight(ctx, project.ServerID, project)
+		if err != nil {
+			return DeployJob{}, fmt.Errorf("could not check Python prerequisites: %w", err)
+		}
+		if len(pre.Missing) > 0 {
+			return DeployJob{}, errors.New("Missing prerequisites: " + strings.Join(pre.Missing, " "))
+		}
+	}
 	s.jobMu.Lock()
 	if existingID := s.active[project.ID]; existingID != "" {
 		if existing := s.jobs[existingID]; existing != nil {
@@ -343,6 +362,7 @@ type deployRun struct {
 	timeoutSecs int
 	secrets     []string
 	env         preparedServices
+	switched    bool
 }
 
 func (r *deployRun) log(line string) {
@@ -453,6 +473,8 @@ func (s *Service) runDeployJob(jobID string, project DeployProject, d *Deploymen
 			err = run.runHealth(i)
 		case "docker":
 			err = run.dockerStart(i)
+		case "serve":
+			err = run.pythonServe(i)
 		case "switch":
 			err = run.runSwitch(i)
 		}
@@ -466,6 +488,9 @@ func (s *Service) runDeployJob(jobID string, project DeployProject, d *Deploymen
 			run.logStep(i, "ERROR: "+message)
 			return
 		}
+		if step.ID == "switch" {
+			run.switched = true
+		}
 		run.setStepDone(i, duration)
 	}
 
@@ -477,6 +502,23 @@ func (s *Service) failDeployment(run *deployRun, failedStep int, message string,
 	if run.project.Mode == "managed" && run.releaseDir != "" && s.remote != nil {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
+		if run.project.Stack == "python" && run.switched {
+			serviceName := pythonServiceName(run.project.RootFolder)
+			restore := deploySudoPreamble +
+				"if [ -f " + shQuote(pythonPrevTargetFile(run.base)) + " ]; then\n" +
+				"  PREV=$(cat " + shQuote(pythonPrevTargetFile(run.base)) + " 2>/dev/null)\n" +
+				"  if [ -n \"$PREV\" ] && [ -e " + shQuote(run.base) + "/\"$PREV\" ]; then\n" +
+				"    $SUDO ln -sfn \"$PREV\" " + shQuote(run.base+"/current") + "\n" +
+				"    $SUDO systemctl restart " + shQuote(serviceName) + " >/dev/null 2>&1 || true\n" +
+				"    echo \"Previous release restored\"\n" +
+				"  else\n" +
+				"    $SUDO systemctl stop " + shQuote(serviceName) + " >/dev/null 2>&1 || true\n" +
+				"  fi\n" +
+				"else\n" +
+				"  $SUDO systemctl stop " + shQuote(serviceName) + " >/dev/null 2>&1 || true\n" +
+				"fi\n"
+			_, _ = s.remote.Exec(cleanupCtx, run.serverID, restore)
+		}
 		_, _ = s.remote.Exec(cleanupCtx, run.serverID, "rm -rf -- "+shQuote(run.releaseDir))
 	}
 	total := time.Since(parseTimeOrDefault(run.deployment.CreatedAt, s.now())).Milliseconds()
@@ -531,6 +573,16 @@ func (s *Service) completeDeployment(run *deployRun, durationMs int64) {
 	siteURL := run.deployment.SiteURL
 	if siteURL == "" {
 		siteURL = run.project.HealthCheckURL
+	}
+	if siteURL == "" {
+		if cfg, err := s.pythonRuntime(context.Background(), run.project.ID); err == nil && cfg != nil && strings.TrimSpace(cfg.URL) != "" {
+			siteURL = cfg.URL
+		}
+	}
+	if siteURL == "" {
+		if access := s.getAccess(context.Background(), run.project.ID); strings.TrimSpace(access.URL) != "" {
+			siteURL = access.URL
+		}
 	}
 	if siteURL == "" {
 		for _, svc := range run.project.Services {
