@@ -2511,7 +2511,7 @@ textarea.text-input {
   width: 8px;
   height: 8px;
   border: 1.5px solid #4a505a;
-  border-top-color: #9ec5f0;
+  border-top-color: #8bd7c2;
   border-radius: 50%;
   animation: term-spin 0.8s linear infinite;
 }
@@ -2577,9 +2577,9 @@ textarea.text-input {
 }
 
 .term-action.active {
-  border-color: #3f6ea8;
-  background: #1d2a3a;
-  color: #cfe4ff;
+  border-color: #2f7f6e;
+  background: #153d35;
+  color: #d9f4ec;
 }
 
 .terminal-body {
@@ -2772,8 +2772,8 @@ textarea.text-input {
 }
 
 .terminal-library-search:focus {
-  border-color: #3f6ea8;
-  box-shadow: 0 0 0 3px rgba(63, 110, 168, 0.18);
+  border-color: #2f7f6e;
+  box-shadow: 0 0 0 3px rgba(0, 155, 112, 0.20);
 }
 
 .terminal-library-form {
@@ -2797,7 +2797,7 @@ textarea.text-input {
 }
 
 .terminal-library-form input:focus {
-  border-color: #3f6ea8;
+  border-color: #2f7f6e;
 }
 
 .terminal-library-form-actions {
@@ -2868,8 +2868,8 @@ textarea.text-input {
 .terminal-snippet-tag {
   padding: 1px 5px;
   border-radius: 4px;
-  background: #243040;
-  color: #9ec5f0;
+  background: #1b473d;
+  color: #8bd7c2;
   font-size: 9.5px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -2937,10 +2937,10 @@ textarea.text-input {
 /* ---------------- Terminal files, editor & permissions ---------------- */
 
 .ft-folder { color: var(--accent-text); }
-.ft-code { color: #7c6fe8; }
+.ft-code { color: #007264; }
 .ft-config { color: var(--warning); }
 .ft-script { color: var(--income); }
-.ft-docker { color: #2f8fd8; }
+.ft-docker { color: #008f70; }
 .ft-key { color: var(--expense); }
 .ft-doc { color: var(--text-muted); }
 .ft-data { color: #0f8f8f; }
@@ -2952,11 +2952,11 @@ textarea.text-input {
   width: min(500px, calc(100vw - 24px));
 }
 
-.terminal-files .ft-folder { color: #7fb3ff; }
-.terminal-files .ft-code { color: #c9a6ff; }
+.terminal-files .ft-folder { color: #6ed4ba; }
+.terminal-files .ft-code { color: #7dd8c2; }
 .terminal-files .ft-config { color: #e5c07b; }
 .terminal-files .ft-script { color: #a9d48a; }
-.terminal-files .ft-docker { color: #74b9ff; }
+.terminal-files .ft-docker { color: #6ed4ba; }
 .terminal-files .ft-key { color: #f2a6ad; }
 .terminal-files .ft-doc { color: #b9c0ca; }
 .terminal-files .ft-data { color: #6fd6d6; }
@@ -2975,7 +2975,7 @@ textarea.text-input {
 .tf-title-icon {
   display: grid;
   place-items: center;
-  color: #8fb7f0;
+  color: #7fd8c2;
 }
 
 .tf-header-folder {
@@ -3043,8 +3043,8 @@ textarea.text-input {
 }
 
 .tf-path-input:focus-within {
-  border-color: #3f6ea8;
-  box-shadow: 0 0 0 3px rgba(63, 110, 168, 0.18);
+  border-color: #2f7f6e;
+  box-shadow: 0 0 0 3px rgba(0, 155, 112, 0.20);
 }
 
 .tf-path-input input {
@@ -3065,17 +3065,17 @@ textarea.text-input {
 .tf-go-btn {
   height: 30px;
   padding: 0 11px;
-  border: 1px solid #38659c;
+  border: 1px solid #0c6b5a;
   border-radius: 6px;
-  background: #1d2a3a;
-  color: #cfe4ff;
+  background: #153d35;
+  color: #d9f4ec;
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .tf-go-btn:hover:not(:disabled) {
-  background: #243649;
+  background: #1d4a40;
   color: #ffffff;
 }
 
@@ -3146,13 +3146,13 @@ textarea.text-input {
 }
 
 .tf-action-btn.primary {
-  border-color: #38659c;
-  background: #2563eb;
+  border-color: #0c6b5a;
+  background: #007264;
   color: #ffffff;
 }
 
 .tf-action-btn.primary:hover {
-  background: #3572f0;
+  background: #00906f;
 }
 
 .tf-list {
@@ -3175,8 +3175,8 @@ textarea.text-input {
 }
 
 .tf-entry.selected {
-  background: #1d2a3a;
-  box-shadow: inset 2px 0 0 #5a95f5;
+  background: #153d35;
+  box-shadow: inset 2px 0 0 #2fb391;
 }
 
 .tf-row {
@@ -3196,7 +3196,7 @@ textarea.text-input {
 
 .tf-row:focus-visible,
 .tf-row-tool:focus-visible {
-  outline: 2px solid #3f6ea8;
+  outline: 2px solid #2f7f6e;
   outline-offset: -2px;
 }
 
@@ -6421,32 +6421,15 @@ textarea.text-input {
 }
 
 .service-hub-card.service-finance .service-hub-icon,
-.service-settings-row.service-finance .service-settings-icon {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
+.service-settings-row.service-finance .service-settings-icon,
 .service-hub-card.service-servers .service-hub-icon,
-.service-settings-row.service-servers .service-settings-icon {
-  background: var(--income-soft);
-  color: var(--income);
-}
-
+.service-settings-row.service-servers .service-settings-icon,
 .service-hub-card.service-databases .service-hub-icon,
-.service-settings-row.service-databases .service-settings-icon {
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-
+.service-settings-row.service-databases .service-settings-icon,
 .service-hub-card.service-notes .service-hub-icon,
 .service-settings-row.service-notes .service-settings-icon {
-  background: color-mix(in srgb, #7c3aed 13%, var(--surface));
-  color: #7c3aed;
-}
-
-:root[data-theme="dark"] .service-hub-card.service-notes .service-hub-icon,
-:root[data-theme="dark"] .service-settings-row.service-notes .service-settings-icon {
-  color: #a78bfa;
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 
 .service-hub-main {
@@ -6525,20 +6508,11 @@ textarea.text-input {
   color: var(--text);
 }
 
-.service-add-chip.service-finance svg:first-child {
-  color: var(--accent-text);
-}
-
-.service-add-chip.service-servers svg:first-child {
-  color: var(--income);
-}
-
-.service-add-chip.service-databases svg:first-child {
-  color: var(--warning);
-}
-
+.service-add-chip.service-finance svg:first-child,
+.service-add-chip.service-servers svg:first-child,
+.service-add-chip.service-databases svg:first-child,
 .service-add-chip.service-notes svg:first-child {
-  color: #7c3aed;
+  color: var(--accent-text);
 }
 
 .service-hub-empty {

@@ -23,7 +23,7 @@ type Tab = "users" | "groups" | "sessions";
 function avatarColor(user: SystemUser): string {
   if (user.root) return "#cf5b5b";
   if (user.admin) return "#c9a24a";
-  const palette = ["#5b8fcf", "#6ea98a", "#a57bcf", "#cf8a5b", "#5bb3b8", "#b06a9a"];
+  const palette = ["#008767", "#6ea98a", "#a57bcf", "#cf8a5b", "#4cc3a5", "#b06a9a"];
   let hash = 0;
   for (const char of user.name) hash = (hash * 31 + char.charCodeAt(0)) % 997;
   return palette[hash % palette.length];

@@ -1689,7 +1689,7 @@ function mockBackend({ theme, brandName, edition }) {
     mockAgentAudit.unshift({ id: "aud-" + (mockAgentAudit.length + 1), serverId: "srv-1", conversationId: "conv-1", createdAt: new Date().toISOString(), ...event });
   }
   const httpGo = {
-    GetVersion: async () => "0.3.0",
+    GetVersion: async () => "0.3.1",
     GetSettings: async () => settings,
     SetSetting: async (k, v) => { settings[k] = v; },
     GetDashboard: async () => {

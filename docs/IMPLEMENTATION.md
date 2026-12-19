@@ -46,7 +46,7 @@ palette colours; the few `var(--...)` usages in SVG/data views are intentional.
 
 - Light: `#f4f2ed` warm background, `#fbfaf6` surfaces, `#e3ded4` borders.
 - Dark: `#16181d` charcoal background, `#1b1e24` surfaces, `#2a2f38` borders.
-- Accent: one blue (`#2563eb` light / `#3f82f7` dark) for primary buttons and active states.
+- Accent: one emerald-teal (`#007264` light / `#009b70` dark, brand family `#007264–#009b70`) for primary buttons, active states and focus.
 - Income/expense use muted green/red for data, never as UI chrome.
 
 Theme is persisted in settings and mirrored to `localStorage` so the inline boot script in

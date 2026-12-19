@@ -1,7 +1,7 @@
 /*
  * Decora design tokens
  * Soft charcoal dark / warm off-white light. Thin 1px borders, compact type,
- * one blue accent for primary actions and active states.
+ * one emerald-teal accent (#007264–#009b70 family) for primary actions and active states.
  */
 
 :root {
@@ -23,12 +23,12 @@
   --text-faint: #6f737a;
   --text-inverse: #f7f8fa;
 
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-strong: #1e40af;
-  --accent-soft: #e7edfd;
-  --accent-soft-hover: #dbe5fc;
-  --accent-text: #1d4ed8;
+  --accent: #007264;
+  --accent-hover: #005d52;
+  --accent-strong: #004a41;
+  --accent-soft: #e1f2ef;
+  --accent-soft-hover: #d1eae6;
+  --accent-text: #006052;
   --accent-contrast: #ffffff;
 
   --income: #3f7d5c;
@@ -39,7 +39,7 @@
   --warning-soft: #f6eddd;
   --neutral-soft: #ece9e2;
 
-  --focus: rgb(37 99 235 / 0.35);
+  --focus: rgb(0 114 100 / 0.30);
   --shadow-card: 0 1px 2px rgb(30 28 24 / 0.05);
   --shadow-pop: 0 16px 48px rgb(30 28 24 / 0.16), 0 2px 8px rgb(30 28 24 / 0.06);
 
@@ -123,13 +123,13 @@
   --text-faint: #8a919c;
   --text-inverse: #16181d;
 
-  --accent: #3f82f7;
-  --accent-hover: #5b97ff;
-  --accent-strong: #2f6fe0;
-  --accent-soft: #1c2a43;
-  --accent-soft-hover: #213252;
-  --accent-text: #7ea9fb;
-  --accent-contrast: #ffffff;
+  --accent: #009b70;
+  --accent-hover: #0bab82;
+  --accent-strong: #007264;
+  --accent-soft: #0e2f29;
+  --accent-soft-hover: #153d35;
+  --accent-text: #66d8bd;
+  --accent-contrast: #041a14;
 
   --income: #6ea98a;
   --income-soft: #1a2a22;
@@ -139,7 +139,7 @@
   --warning-soft: #2a2419;
   --neutral-soft: #242931;
 
-  --focus: rgb(85 140 250 / 0.45);
+  --focus: rgb(0 155 112 / 0.45);
   --shadow-card: none;
   --shadow-pop: 0 20px 56px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.4);
 

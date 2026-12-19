@@ -20,7 +20,7 @@ The shell follows the Serverias-inspired design language:
 
 - soft charcoal dark theme and warm off-white light theme
 - thin 1px borders, compact rows, small type
-- one blue accent for primary actions and active states
+- one emerald-teal accent (`#007264–#009b70` brand family) for primary actions and active states
 - no gradients or saturated chrome
 - English UI; user data (including Bengali) is stored and shown exactly as entered
 - prices stay in ৳ BDT

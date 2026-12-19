@@ -18,7 +18,7 @@ import ConfirmDialog from "../components/ConfirmDialog";
 const EMPTY_CATEGORIES: Category[] = [];
 
 const KINDS: CategoryKind[] = ["expense", "income", "transfer"];
-const COLORS = ["#64748b", "#16a34a", "#0284c7", "#7c3aed", "#ea580c", "#ca8a04", "#db2777"];
+const COLORS = ["#64748b", "#16a34a", "#007264", "#7c3aed", "#ea580c", "#ca8a04", "#db2777"];
 
 function countText(template: string, count: number): string {
   return template.replace("{count}", String(count));
