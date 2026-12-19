@@ -112,6 +112,7 @@ import type {
   DeployKeyResult,
   DeployHome,
   DeployPreflight,
+  DeployAccess,
   DeployProject,
   DeployJob,
   DeployRecord,
@@ -717,6 +718,10 @@ export const api = {
 
   deployStatus: (serverId: string) => call<DeployStatus>("DeployStatus", serverId),
   deployHome: (serverId: string) => call<DeployHome>("DeployHome", serverId),
+  deployAccessForProject: (serverId: string, projectId: string) =>
+    call<DeployAccess>("DeployAccessForProject", serverId, projectId),
+  deployExposeProject: (serverId: string, projectId: string, input: { mode: string; port?: number; domain?: string; appPort?: number; disablePort?: boolean }) =>
+    call<DeployAccess>("DeployExposeProject", serverId, projectId, input),
   deployPreflight: (serverId: string, project: DeployProject) =>
     call<DeployPreflight>("DeployPreflight", serverId, project),
   deployApplyPermissionFix: (serverId: string, project: DeployProject) =>

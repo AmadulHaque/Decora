@@ -2298,3 +2298,18 @@ export interface FolderPermissionResult {
   output?: string;
   error?: string;
 }
+
+export interface DeployAccess {
+  projectId: string;
+  serverId: string;
+  mode: "auto" | "port" | "domain" | string;
+  port: number;
+  domain?: string;
+  url?: string;
+  firewallNote?: string;
+  success: boolean;
+  message?: string;
+  error?: string;
+  vhostPath?: string;
+  updatedAt?: string;
+}

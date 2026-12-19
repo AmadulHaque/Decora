@@ -2190,6 +2190,14 @@ func (a *App) DeployHistory(projectID string, limit, offset int) ([]deploy.Deplo
 	return a.deploy.DeployHistory(context.Background(), projectID, limit, offset)
 }
 
+func (a *App) DeployAccessForProject(serverID, projectID string) (deploy.DeployAccess, error) {
+	return a.deploy.AccessForProject(context.Background(), serverID, projectID)
+}
+
+func (a *App) DeployExposeProject(serverID, projectID string, input deploy.DeployAccessInput) (deploy.DeployAccess, error) {
+	return a.deploy.ExposeProject(context.Background(), serverID, projectID, input)
+}
+
 func (a *App) DeployApplyPermissionFix(serverID string, project deploy.DeployProject) (string, error) {
 	return a.deploy.ApplyPreflightFix(context.Background(), serverID, project)
 }

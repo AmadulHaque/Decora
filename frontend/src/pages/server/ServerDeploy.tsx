@@ -5,6 +5,7 @@ import { useCachedQuery } from "../../lib/cache";
 import { toast } from "../../lib/toast";
 import type {
   DeployPreflight,
+  DeployAccess,
   DeployHome,
   DeployJob,
   DeployKeyResult,
@@ -175,6 +176,11 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
   const [expandedServiceId, setExpandedServiceId] = useState("");
   const [busy, setBusy] = useState("");
   const [preflight, setPreflight] = useState<DeployPreflight | null>(null);
+  const [projectAccess, setProjectAccess] = useState<DeployAccess | null>(null);
+  const [accessMode, setAccessMode] = useState<"auto" | "port" | "domain">("auto");
+  const [accessPort, setAccessPort] = useState("");
+  const [accessDomain, setAccessDomain] = useState("");
+  const [accessBusy, setAccessBusy] = useState(false);
   const [preflightBusy, setPreflightBusy] = useState(false);
   const [activeJob, setActiveJob] = useState<DeployJob | null>(null);
   const [currentJob, setCurrentJob] = useState<DeployJob | null>(null);
@@ -951,6 +957,26 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
       toast("Fix commands copied");
     } catch {
       toast("Could not copy the fix commands", { tone: "error" });
+    }
+  }
+
+  async function exposeProjectAccess() {
+    if (!originProject) return;
+    setAccessBusy(true);
+    try {
+      const result = await api.deployExposeProject(serverId, originProject.id, {
+        mode: accessMode,
+        port: accessMode === "port" ? Number(accessPort) || 0 : undefined,
+        domain: accessMode === "domain" ? accessDomain.trim() : undefined,
+      });
+      setProjectAccess(result);
+      if (result.url) {
+        toast(result.message || "Access ready: " + result.url);
+      }
+    } catch (error) {
+      toast(errorMessage(error), { tone: "error" });
+    } finally {
+      setAccessBusy(false);
     }
   }
 
@@ -2600,6 +2626,59 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
               <Spinner size={13} /> Deploying… {activeJob.message} — view progress
             </button>
           )}
+
+          <section className="dep-card dep-access-card">
+            <div className="dep-card-head">
+              <strong>Access</strong>
+              {projectAccess?.url && (
+                <span className="dep-access-url mono">{projectAccess.url}</span>
+              )}
+            </div>
+            {projectAccess?.url ? (
+              <div className="dep-access-live">
+                <span className="status-dot" />
+                <span>Live · {projectAccess.url}</span>
+                <div className="ws-grow" />
+                <button type="button" className="dep-chip-btn" onClick={() => openExternal(projectAccess.url!)}>
+                  <Icon name="external" size={12} /> Open
+                </button>
+                <button type="button" className="dep-chip-btn" onClick={() => void navigator.clipboard.writeText(projectAccess.url!).then(() => toast("URL copied")).catch(() => toast("Could not copy URL", { tone: "error" }))}>
+                  <Icon name="copy" size={12} /> Copy
+                </button>
+              </div>
+            ) : (
+              <p className="dep-quiet">No access URL assigned yet. Choose Auto, a port (8000–8999), or connect a domain.</p>
+            )}
+            <div className="dep-access-form">
+              <label className="field">
+                <span>Access mode</span>
+                <select value={accessMode} onChange={(event) => setAccessMode(event.target.value as "auto" | "port" | "domain")} aria-label="Access mode">
+                  <option value="auto">Auto — free port</option>
+                  <option value="port">Port</option>
+                  <option value="domain">Domain</option>
+                </select>
+              </label>
+              {accessMode === "port" && (
+                <label className="field">
+                  <span>Port (8000–8999)</span>
+                  <input type="number" min={8000} max={8999} value={accessPort} onChange={(event) => setAccessPort(event.target.value)} aria-label="Access port" />
+                </label>
+              )}
+              {accessMode === "domain" && (
+                <label className="field dep-access-domain">
+                  <span>Domain</span>
+                  <input value={accessDomain} placeholder="app.example.com" onChange={(event) => setAccessDomain(event.target.value)} aria-label="Access domain" />
+                </label>
+              )}
+              <button type="button" className="dep-primary-btn" onClick={() => void exposeProjectAccess()} disabled={accessBusy}>
+                {accessBusy ? <Spinner size={12} /> : <Icon name="globe" size={13} />}
+                {projectAccess?.url ? "Update access" : accessMode === "domain" ? "Connect domain" : "Expose on port"}
+              </button>
+            </div>
+            {projectAccess?.firewallNote && <p className="dep-quiet">{projectAccess.firewallNote}</p>}
+            {projectAccess?.error && <p className="dep-inline-error">{projectAccess.error}</p>}
+            {projectAccess?.vhostPath && <p className="dep-quiet mono">{projectAccess.vhostPath}</p>}
+          </section>
 
           <section className="dep-card">
             <div className="dep-card-head">

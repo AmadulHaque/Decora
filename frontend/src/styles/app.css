@@ -22296,3 +22296,10 @@ textarea.svc-raw-input {
   .folder-perm-row { grid-template-columns: minmax(0,1fr) 60px 110px; }
   .folder-perm-row > span:last-child { display: none; }
 }
+
+.dep-access-card { display: flex; flex-direction: column; gap: 8px; }
+.dep-access-url { margin-left: auto; color: var(--accent-text); font-size: 11px; }
+.dep-access-live { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding: 7px 9px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); font-size: var(--fs-xs); }
+.dep-access-form { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
+.dep-access-form .field { width: 150px; }
+.dep-access-form .dep-access-domain { width: 220px; }
