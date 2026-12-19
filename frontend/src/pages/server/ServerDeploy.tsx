@@ -19,6 +19,7 @@ import type {
   DeployTemplateInput,
   DeployTemplateResult,
   DeployZipScan,
+  DockerDeployStatus,
   GitHubTestResult,
   ServerRecord,
 } from "../../lib/types";
@@ -71,6 +72,7 @@ const FALLBACK_STACKS: DeployStack[] = [
   { id: "python", label: "Python", description: "Django, Flask, FastAPI or other WSGI apps.", icon: "activity" },
   { id: "php", label: "PHP", description: "Plain PHP apps and Composer projects.", icon: "code" },
   { id: "static", label: "Static site", description: "Prebuilt HTML, CSS and browser assets.", icon: "file" },
+  { id: "docker", label: "Docker", description: "Build and run docker-compose.yml or a Dockerfile on the server.", icon: "docker" },
 ];
 
 const FALLBACK_SERVICES: DeployServiceSpec[] = [
@@ -177,6 +179,11 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
   const [busy, setBusy] = useState("");
   const [preflight, setPreflight] = useState<DeployPreflight | null>(null);
   const [projectAccess, setProjectAccess] = useState<DeployAccess | null>(null);
+  const [dockerStatus, setDockerStatus] = useState<DockerDeployStatus | null>(null);
+  const [dockerBusy, setDockerBusy] = useState("");
+  const [dockerLogs, setDockerLogs] = useState("");
+  const [dockerLogsOpen, setDockerLogsOpen] = useState(false);
+  const [dockerRemoveConfirm, setDockerRemoveConfirm] = useState<DeployProject | null>(null);
   const [accessMode, setAccessMode] = useState<"auto" | "port" | "domain">("auto");
   const [accessPort, setAccessPort] = useState("");
   const [accessDomain, setAccessDomain] = useState("");
@@ -329,6 +336,25 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
       active = false;
     };
   }, [suggestionStack]);
+
+  useEffect(() => {
+    let active = true;
+    if (view !== "project" || currentProject?.stack !== "docker") {
+      setDockerStatus(null);
+      return;
+    }
+    api
+      .deployDockerStatus(serverId, currentProject.id)
+      .then((value) => {
+        if (active) setDockerStatus(value);
+      })
+      .catch(() => {
+        if (active) setDockerStatus(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [view, currentProject?.id, currentProject?.stack, serverId]);
 
   const flowServiceKey = useMemo(
     () => JSON.stringify(flow.services.map(deployServiceConfig)),
@@ -980,6 +1006,52 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
     }
   }
 
+  async function refreshDockerStatus(projectId: string) {
+    try {
+      setDockerStatus(await api.deployDockerStatus(serverId, projectId));
+    } catch (error) {
+      toast(errorMessage(error), { tone: "error" });
+    }
+  }
+
+  async function showDockerLogs(projectId: string) {
+    setDockerLogsOpen(true);
+    setDockerLogs("Loading container logs…");
+    try {
+      setDockerLogs(await api.deployDockerLogs(serverId, projectId, 200));
+    } catch (error) {
+      setDockerLogs(errorMessage(error));
+    }
+  }
+
+  async function stopDocker(projectId: string) {
+    setDockerBusy("stop");
+    try {
+      await api.deployDockerStop(serverId, projectId);
+      toast("Docker containers stopped.");
+      await refreshDockerStatus(projectId);
+    } catch (error) {
+      toast(errorMessage(error), { tone: "error" });
+    } finally {
+      setDockerBusy("");
+    }
+  }
+
+  async function removeDocker(projectId: string) {
+    setDockerBusy("remove");
+    try {
+      await api.deployDockerRemove(serverId, projectId);
+      toast("Docker containers removed.");
+      setDockerRemoveConfirm(null);
+      await refreshDockerStatus(projectId);
+      await homeQuery.revalidate();
+    } catch (error) {
+      toast(errorMessage(error), { tone: "error" });
+    } finally {
+      setDockerBusy("");
+    }
+  }
+
   async function redeployProject(projectId: string) {
     setBusy("redeploy");
     try {
@@ -1548,6 +1620,16 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
             <em>Edit</em>
           </button>
         </div>
+        {flow.stack === "docker" && (
+          <div className="dep-docker-note compact">
+            <BrandIcon id="docker" size={15} />
+            <div>
+              <span>
+                Docker deploy: build image → start containers on an internal port → run checks → switch current. After deploy, use Access to expose it on a free port; Open, logs, stop and remove are on the project page.
+              </span>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -2155,6 +2237,17 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                 {flow.detectedSignals?.length ? (
                   <p className="dep-quiet">Detected from {flow.detectedSignals.slice(0, 2).join(", ")}.</p>
                 ) : null}
+                {flow.stack === "docker" && (
+                  <div className="dep-docker-note">
+                    <BrandIcon id="docker" size={15} />
+                    <div>
+                      <strong>How Docker deploy works</strong>
+                      <span>
+                        Decora runs <span className="mono">docker compose</span> when a Compose file exists, otherwise builds the Dockerfile. It creates a shared <span className="mono">.env</span> on the server from your example file if needed, builds the image, starts containers on an internal port, and proxies Auto/Port/Domain access through nginx. Stop, remove, logs and status are on the project page.
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -2166,6 +2259,14 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
                     Skip this stage
                   </button>
                 </div>
+                {flow.stack === "docker" && (
+                  <div className="dep-docker-note compact">
+                    <BrandIcon id="docker" size={15} />
+                    <div>
+                      <span>Docker Compose manages its own containers and services. Skip this stage unless you also want Decora to prepare a host database, Redis or storage.</span>
+                    </div>
+                  </div>
+                )}
                 <div className="dep-service-grid">
                   {serviceSpecs.map((spec) => {
                     const service = flow.services.find((item) => item.id === spec.id);
@@ -2680,6 +2781,36 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
             {projectAccess?.vhostPath && <p className="dep-quiet mono">{projectAccess.vhostPath}</p>}
           </section>
 
+          {originProject.stack === "docker" && (
+            <section className="dep-card dep-docker-card">
+              <div className="dep-card-head">
+                <strong>Docker</strong>
+                <span className={`dep-docker-pill ${dockerStatus?.running ? "ok" : dockerStatus?.available === false ? "error" : ""}`}>
+                  <span /> {dockerStatus?.available === false ? "Unavailable" : dockerStatus?.running ? "Running" : dockerStatus ? "Stopped" : "Checking…"}
+                </span>
+              </div>
+              <p className="dep-quiet">
+                {dockerStatus?.message || "Checking container status…"}
+                {dockerStatus?.port ? ` Internal app port: ${dockerStatus.port}.` : ""}
+              </p>
+              {dockerStatus?.containers && <pre className="dep-docker-containers">{dockerStatus.containers}</pre>}
+              <div className="dep-inline-row">
+                <button type="button" className="dep-chip-btn" onClick={() => void refreshDockerStatus(originProject.id)}>
+                  <Icon name="refresh" size={12} /> Refresh status
+                </button>
+                <button type="button" className="dep-chip-btn" onClick={() => void showDockerLogs(originProject.id)}>
+                  <Icon name="terminal" size={12} /> View logs
+                </button>
+                <button type="button" className="dep-chip-btn" onClick={() => void stopDocker(originProject.id)} disabled={dockerBusy === "stop" || !dockerStatus?.running}>
+                  {dockerBusy === "stop" ? <Spinner size={11} /> : <Icon name="pause" size={12} />} Stop containers
+                </button>
+                <button type="button" className="dep-chip-btn danger" onClick={() => setDockerRemoveConfirm(originProject)} disabled={dockerBusy === "remove"}>
+                  <Icon name="trash" size={12} /> Remove containers
+                </button>
+              </div>
+            </section>
+          )}
+
           <section className="dep-card">
             <div className="dep-card-head">
               <strong>Last deploy</strong>
@@ -2993,6 +3124,36 @@ export default function ServerDeploy(props: { server: ServerRecord; reloadKey?: 
           danger
           onConfirm={() => void deleteProject()}
           onClose={() => { setDeleteConfirm(null); setDeleteServerFiles(false); }}
+        />
+      )}
+
+      {dockerLogsOpen && (
+        <Modal
+          title={`Docker logs — ${originProject?.name || "project"}`}
+          onClose={() => setDockerLogsOpen(false)}
+          wide
+          footer={
+            <button type="button" className="btn secondary" onClick={() => setDockerLogsOpen(false)}>
+              Close
+            </button>
+          }
+        >
+          <pre className="dep-docker-logs">{dockerLogs || "No logs yet."}</pre>
+        </Modal>
+      )}
+
+      {dockerRemoveConfirm && (
+        <ConfirmDialog
+          title="Remove Docker containers?"
+          message={
+            <p>
+              Stop and remove the containers for <strong>{dockerRemoveConfirm.name}</strong>? Named volumes and deployed files stay; you can deploy again to recreate them.
+            </p>
+          }
+          confirmLabel="Remove containers"
+          danger
+          onConfirm={() => void removeDocker(dockerRemoveConfirm.id)}
+          onClose={() => setDockerRemoveConfirm(null)}
         />
       )}
 

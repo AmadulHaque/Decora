@@ -99,6 +99,12 @@ func (r *deployRun) prepareVersion(stepIndex int) error {
 	if r.project.Mode == "managed" {
 		r.releaseDir = r.base + "/releases/" + r.releaseID
 		r.workDir = r.releaseDir
+		storagePrep := ""
+		storageLink := ""
+		if r.project.Stack != "docker" {
+			storagePrep = "if [ -d \"$RELEASE_DIR/storage\" ] && [ ! -L \"$RELEASE_DIR/storage\" ]; then\n  cp -a \"$RELEASE_DIR/storage/.\" \"$BASE/shared/storage/\" 2>/dev/null || true\n  rm -rf \"$RELEASE_DIR/storage\"\nfi\n"
+			storageLink = "if [ ! -e \"$RELEASE_DIR/storage\" ]; then ln -s \"$BASE/shared/storage\" \"$RELEASE_DIR/storage\" || true; fi\n"
+		}
 		script := "set -e\n" +
 			lock +
 			deployPermissionsPreamble() +
@@ -113,12 +119,9 @@ func (r *deployRun) prepareVersion(stepIndex int) error {
 			"mkdir -p \"$RELEASE_DIR\"\n" +
 			"cp -a \"$TMP_SRC\"/. \"$RELEASE_DIR\"/\n" +
 			"rm -rf \"$RELEASE_DIR/.git\"\n" +
-			"if [ -d \"$RELEASE_DIR/storage\" ] && [ ! -L \"$RELEASE_DIR/storage\" ]; then\n" +
-			"  cp -a \"$RELEASE_DIR/storage/.\" \"$BASE/shared/storage/\" 2>/dev/null || true\n" +
-			"  rm -rf \"$RELEASE_DIR/storage\"\n" +
-			"fi\n" +
+			storagePrep +
 			"mkdir -p \"$BASE/shared/storage\"\n" +
-			"if [ ! -e \"$RELEASE_DIR/storage\" ]; then ln -s \"$BASE/shared/storage\" \"$RELEASE_DIR/storage\" || true; fi\n" +
+			storageLink +
 			"if [ -d \"$RELEASE_DIR/bootstrap/cache\" ]; then $SUDO chown -R \"$DEPLOY_USER\":\"$WEB_USER\" \"$RELEASE_DIR/bootstrap/cache\" 2>/dev/null || true; $SUDO chmod -R ug+rwX \"$RELEASE_DIR/bootstrap/cache\" 2>/dev/null || true; fi\n" +
 			"apply_app_ownership \"$BASE\" \"$STACK\"\n"
 		_, code, err := r.runRemoteScript(stepIndex, "prepare", script, r.timeoutSecs)
@@ -150,7 +153,7 @@ func (r *deployRun) prepareVersion(stepIndex int) error {
 	}
 
 	envLines := mergeEnvLines(buildServiceEnv(r.project, r.base), r.env.Env)
-	if len(envLines) > 0 {
+	if len(envLines) > 0 && r.project.Stack != "docker" {
 		envPath := r.base + "/.env"
 		if r.project.Mode == "managed" {
 			envPath = r.base + "/shared/.env"
@@ -201,6 +204,9 @@ func (r *deployRun) runBefore(stepIndex int) error {
 }
 
 func (r *deployRun) runBuild(stepIndex int) error {
+	if r.project.Stack == "docker" {
+		return r.dockerBuild(stepIndex)
+	}
 	script := "set -u\n" +
 		deployEnvPreamble() +
 		"export APP_NAME=" + shQuote(r.project.RootFolder) + "\n" +

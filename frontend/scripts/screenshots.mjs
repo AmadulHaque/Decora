@@ -881,6 +881,7 @@ function mockBackend({ theme, brandName, edition }) {
     { id: "python", label: "Python", description: "Django, Flask, FastAPI or other WSGI apps.", icon: "activity" },
     { id: "php", label: "PHP", description: "Plain PHP apps and Composer projects.", icon: "code" },
     { id: "static", label: "Static site", description: "Prebuilt HTML, CSS and browser assets.", icon: "file" },
+    { id: "docker", label: "Docker", description: "Build and run docker-compose.yml or a Dockerfile on the server.", icon: "docker" },
   ];
   const deployMockScan = {
     path: "/tmp/laravel-shop.zip",
@@ -979,6 +980,14 @@ function mockBackend({ theme, brandName, edition }) {
       timeoutSecs: 300, services: [], template: "manual", autoDeploy: false, notifyFailure: true,
       createdAt: "2026-12-13T10:00:00Z", updatedAt: "2026-12-13T10:00:00Z",
     },
+    {
+      id: "proj-docker", serverId: "srv-1", name: "resova-docker", source: "github", stack: "docker",
+      repository: "AmadulHaque/resova", branch: "main", zipPath: "", zipName: "", zipSize: 0,
+      private: true, mode: "managed", targetPath: "/var/www", rootFolder: "resova-docker",
+      beforeScript: "", afterScript: "", healthCheckUrl: "", keepReleases: 3, environment: "production",
+      timeoutSecs: 600, services: [], template: "manual", autoDeploy: false, notifyFailure: true,
+      createdAt: "2026-12-19T15:00:00Z", updatedAt: "2026-12-19T15:00:00Z",
+    },
   ];
   try {
     if (localStorage.getItem("__deployEmpty") === "1") deployProjects.length = 0;
@@ -1059,6 +1068,7 @@ function mockBackend({ theme, brandName, edition }) {
       },
     ],
     "proj-static": [],
+    "proj-docker": [],
   };
   let deployJobSeq = 0;
   let deployCurrentJob = null;
@@ -2895,6 +2905,42 @@ function mockBackend({ theme, brandName, edition }) {
       return { ...job };
     },
     DeployJob: async () => ({ ...(deployCurrentJob || {}) }),
+    DeployPreflight: async (serverId, project) => ({
+      serverId,
+      targetPath: project?.targetPath || "/var/www",
+      rootFolder: project?.rootFolder || "app",
+      user: "root",
+      checks: [
+        { id: "base_dir", label: "Deployment folder", status: "ok", detail: "Writable: /var/www" },
+        { id: "nginx", label: "Web server", status: "ok", detail: "nginx running" },
+      ],
+      missing: [],
+      fixScript: "",
+      canApply: true,
+      summary: "All deploy permissions look good.",
+    }),
+    DeployApplyPermissionFix: async () => "Permissions fixed.",
+    DeployAccessForProject: async (serverId, projectId) => ({
+      projectId, serverId, mode: "auto", port: 8000, url: "http://203.0.113.10:8000",
+      success: true, message: "Live: http://203.0.113.10:8000", firewallNote: "Port 8000 allowed in UFW if active.", vhostPath: "/etc/nginx/sites-available/decora-app",
+    }),
+    DeployExposeProject: async (serverId, projectId, input) => ({
+      projectId, serverId, mode: input?.mode || "auto", port: input?.port || 8000,
+      domain: input?.domain || "", url: "http://203.0.113.10:8000", success: true,
+      message: "Live: http://203.0.113.10:8000", firewallNote: "Port 8000 allowed in UFW if active.",
+      vhostPath: "/etc/nginx/sites-available/decora-app",
+    }),
+    DeployDockerStatus: async () => ({
+      available: true,
+      running: true,
+      status: "running",
+      message: "Docker containers are running.",
+      port: 17000,
+      containers: "resova.app running Up 12 seconds",
+    }),
+    DeployDockerLogs: async () => "resova.app  | Server running on [http://0.0.0.0:8888]\nresova.app  | Migrations complete\nresova.app  | Octane + Horizon + scheduler started",
+    DeployDockerStop: async () => {},
+    DeployDockerRemove: async () => {},
     ServerActiveDeployJob: async () => ({ ...(deployCurrentJob && deployCurrentJob.status === "running" ? deployCurrentJob : {}) }),
     DeployHistory: async (projectId) => (deployHistories[projectId] || []).map((row) => ({ ...row })),
     TestDeployService: async (serverId, service) => mockServiceStatus(service),
@@ -4881,6 +4927,19 @@ async function captureDeploy(page, theme) {
   await page.locator(".dep-icon-btn").first().click().catch(() => undefined);
   await page.waitForSelector(".dep-home");
 
+  await page.locator(".dep-project-card").filter({ hasText: "resova-docker" }).click();
+  await page.waitForSelector(".dep-docker-card");
+  await page.waitForTimeout(300);
+  await shot(page, `deploy-docker-project-${theme}`);
+  await page.locator(".dep-docker-card").getByRole("button", { name: "View logs" }).click();
+  await page.waitForSelector(".dep-docker-logs");
+  await page.waitForTimeout(200);
+  await shot(page, `deploy-docker-logs-${theme}`);
+  await page.locator(".modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(150);
+  await page.locator(".dep-icon-btn").first().click().catch(() => undefined);
+  await page.waitForSelector(".dep-home");
+
   // New deployment: GitHub full stage walk.
   await page.locator(".dep-header .dep-primary-btn").click();
   await page.waitForSelector(".dep-source-grid");
@@ -4898,6 +4957,12 @@ async function captureDeploy(page, theme) {
   await page.waitForSelector(".dep-stack-grid");
   await page.waitForTimeout(200);
   await shot(page, `deploy-stage2-stack-${theme}`);
+  await page.locator(".dep-stack-tile").filter({ hasText: "Docker" }).click();
+  await page.waitForSelector(".dep-docker-note");
+  await page.waitForTimeout(200);
+  await shot(page, `deploy-stage2-docker-${theme}`);
+  await page.locator(".dep-stack-tile").filter({ hasText: "Laravel" }).click();
+  await page.waitForTimeout(200);
 
   await nextStage();
   await page.waitForSelector(".dep-service-grid");

@@ -2349,6 +2349,15 @@ export interface FolderPermissionResult {
   error?: string;
 }
 
+export interface DockerDeployStatus {
+  available: boolean;
+  running: boolean;
+  status: string;
+  message: string;
+  port: number;
+  containers: string;
+}
+
 export interface DeployAccess {
   projectId: string;
   serverId: string;

@@ -203,6 +203,12 @@ func detectZipStack(archive *zipArchive) (string, []string) {
 	}
 	composer, hasComposer := archive.content("composer.json")
 	composerLower := strings.ToLower(composer)
+	if archive.findByName("docker-compose.yml") != nil || archive.findByName("docker-compose.yaml") != nil || archive.findByName("compose.yml") != nil || archive.findByName("compose.yaml") != nil {
+		choose("docker", "Found Docker Compose file")
+	}
+	if archive.findByName("Dockerfile") != nil {
+		choose("docker", "Found Dockerfile")
+	}
 	if archive.findByName("artisan") != nil {
 		choose("laravel", "Found artisan")
 	}
