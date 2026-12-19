@@ -257,6 +257,9 @@ export default function ServerAgent(props: { serverId: string }) {
   const [renamingId, setRenamingId] = useState("");
   const [renameDraft, setRenameDraft] = useState("");
   const [editingMessageId, setEditingMessageId] = useState("");
+  const [workingChatId, setWorkingChatId] = useState("");
+  const [unreadChats, setUnreadChats] = useState<Set<string>>(new Set());
+  const conversationIdRef = useRef("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const conversationEndRef = useRef<HTMLDivElement | null>(null);
@@ -380,6 +383,10 @@ export default function ServerAgent(props: { serverId: string }) {
       alive = false;
     };
   }, [props.serverId, syncFromState, loadModels]);
+
+  useEffect(() => {
+    conversationIdRef.current = conversationId;
+  }, [conversationId]);
 
   useEffect(() => {
     const el = composerRef.current;
@@ -944,6 +951,11 @@ export default function ServerAgent(props: { serverId: string }) {
       return;
     }
     try {
+      setUnreadChats((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
       const detail = await api.agentGetConversation(props.serverId, id);
       setConversationId(detail.conversation.id);
       applyConversationDetail(detail, new Set(), false);
@@ -1041,6 +1053,7 @@ export default function ServerAgent(props: { serverId: string }) {
     setElapsedMs(0);
     setOptimisticUser({ text, attachments: atts.map((att) => att.name), createdAt: new Date().toISOString() });
     setSending(true);
+    if (conversationId) setWorkingChatId(conversationId);
     setDraft("");
     setAttachments([]);
     const previousIds = messageIds(active?.messages);
@@ -1052,6 +1065,8 @@ export default function ServerAgent(props: { serverId: string }) {
           ? await api.agentEditAndResend(props.serverId, conversationId, editingId, text, atts, runId)
           : await api.agentSendMessage(props.serverId, conversationId, text, atts, runId);
       if (seq !== runSeqRef.current) return;
+      const activeConv = conversationIdRef.current;
+      const switchedAway = Boolean(activeConv && activeConv !== detail.conversation.id);
       const hadLive = liveTextRef.current.length > 0;
       setOptimisticUser(null);
       setEditingMessageId("");
@@ -1060,7 +1075,19 @@ export default function ServerAgent(props: { serverId: string }) {
       setToolTags([]);
       setSelectedTool(null);
       setLiveStage({ stage: "", message: "" });
+      if (switchedAway) {
+        setUnreadChats((prev) => new Set(prev).add(detail.conversation.id));
+        await loadConversationPage(conversationPage);
+        return;
+      }
       applyConversationDetail(detail, previousIds, !hadLive);
+      if (detail.conversation.id) {
+        setUnreadChats((prev) => {
+          const next = new Set(prev);
+          next.delete(detail.conversation.id);
+          return next;
+        });
+      }
       await reloadState({ preserveActive: true, preserveDrafts: true, preserveHistory: true });
       await loadConversationPage(conversationSearch.trim() ? conversationPage : 1);
     } catch (e) {
@@ -1082,6 +1109,7 @@ export default function ServerAgent(props: { serverId: string }) {
     } finally {
       if (seq === runSeqRef.current) {
         setSending(false);
+        setWorkingChatId("");
         setRunStartedAt(null);
         setElapsedMs(0);
         setLiveStage({ stage: "", message: "" });
@@ -1300,7 +1328,8 @@ export default function ServerAgent(props: { serverId: string }) {
                 <div className="agent-history-empty">No chats yet</div>
               ) : (
                 conversationList.map((conv) => {
-                  const workingHere = sending && conversationId === conv.id;
+                  const workingHere = sending && (workingChatId ? workingChatId === conv.id : conversationId === conv.id);
+                  const isUnread = unreadChats.has(conv.id);
                   return (
                     <div
                       key={conv.id}
@@ -1335,6 +1364,7 @@ export default function ServerAgent(props: { serverId: string }) {
                             <span className="agent-history-title">{conv.title}</span>
                             <span className="agent-history-meta">
                               {workingHere && <span className="agent-working-dot" title="Working" />}
+                              {isUnread && <span className="agent-unread-dot" title="New reply" />}
                               {conv.pendingCount > 0 && <span className="agent-tab-badge">{conv.pendingCount}</span>}
                               {formatDay(conv.updatedAt)}
                             </span>
