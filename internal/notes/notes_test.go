@@ -260,3 +260,64 @@ func TestCreateInMissingFolderIsRejected(t *testing.T) {
 		t.Fatalf("code = %q, err = %v", noteErrorCode(err), err)
 	}
 }
+
+func TestNoteEditFolderAndSavePersistAcrossReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "notes.db")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	svc := notes.New(st.DB)
+	work, err := svc.CreateFolder(ctx, "Clients", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := svc.CreateFolder(ctx, "Acme", work.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := svc.CreateIn(ctx, client.ID, "Kickoff", "first draft", "notes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := svc.Update(ctx, page.ID, "Acme kickoff", "# Agenda\n- intro\n- **budget**", "")
+	if err != nil {
+		t.Fatalf("update note: %v", err)
+	}
+	if updated.Title != "Acme kickoff" || !strings.Contains(updated.Content, "**budget**") {
+		t.Fatalf("updated note = %+v", updated)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st2, err := store.Open(path)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer st2.Close()
+	svc2 := notes.New(st2.DB)
+	reopened, err := svc2.Get(ctx, page.ID)
+	if err != nil {
+		t.Fatalf("get reopened note: %v", err)
+	}
+	if reopened.Title != "Acme kickoff" || reopened.Content != "# Agenda\n- intro\n- **budget**" || reopened.FolderID != client.ID {
+		t.Fatalf("reopened note lost data: %+v", reopened)
+	}
+	folders, err := svc2.ListFolders(ctx)
+	if err != nil || len(folders) != 2 {
+		t.Fatalf("reopened folders = %+v err=%v", folders, err)
+	}
+	byID := map[string]notes.Folder{}
+	for _, f := range folders {
+		byID[f.ID] = f
+	}
+	if byID[client.ID].ParentID != work.ID || byID[client.ID].PageCount != 1 {
+		t.Errorf("reopened nested folder wrong: %+v", byID[client.ID])
+	}
+	list, _ := svc2.List(ctx)
+	if len(list) != 1 || list[0].Title != "Acme kickoff" || !strings.Contains(list[0].Preview, "Agenda") {
+		t.Errorf("reopened list = %+v", list)
+	}
+}
