@@ -18,6 +18,8 @@ import type {
   DockerApp,
   DockerStatus,
   FileEntry,
+  FolderPermissionResult,
+  UserFolderPermissions,
   FinanceDashboardInput,
   PeriodDashboard,
   FirewallActionInput,
@@ -110,6 +112,7 @@ import type {
   DeployKeyResult,
   DeployHome,
   DeployPreflight,
+  DeployAccess,
   DeployProject,
   DeployJob,
   DeployRecord,
@@ -522,6 +525,10 @@ export const api = {
     call<UsersStatus>("UsersStatus", serverId),
   sudoRules: (serverId: string) =>
     call<string>("SudoRules", serverId),
+  userFolderPermissions: (serverId: string, user: string) =>
+    call<UserFolderPermissions>("UserFolderPermissions", serverId, user),
+  applyUserFolderPermission: (serverId: string, user: string, folder: string, access: string, revoke: boolean, confirm: boolean) =>
+    call<FolderPermissionResult>("ApplyUserFolderPermission", serverId, user, folder, access, revoke, confirm),
   userSessions: (serverId: string) =>
     call<SessionInfo[]>("UserSessions", serverId),
   createUser: (serverId: string, input: CreateUserInput) =>
@@ -711,6 +718,10 @@ export const api = {
 
   deployStatus: (serverId: string) => call<DeployStatus>("DeployStatus", serverId),
   deployHome: (serverId: string) => call<DeployHome>("DeployHome", serverId),
+  deployAccessForProject: (serverId: string, projectId: string) =>
+    call<DeployAccess>("DeployAccessForProject", serverId, projectId),
+  deployExposeProject: (serverId: string, projectId: string, input: { mode: string; port?: number; domain?: string; appPort?: number; disablePort?: boolean }) =>
+    call<DeployAccess>("DeployExposeProject", serverId, projectId, input),
   deployPreflight: (serverId: string, project: DeployProject) =>
     call<DeployPreflight>("DeployPreflight", serverId, project),
   deployApplyPermissionFix: (serverId: string, project: DeployProject) =>

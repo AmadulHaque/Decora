@@ -1094,6 +1094,14 @@ func (a *App) Pm2Action(serverID string, in remote.Pm2ActionInput) (remote.Syste
 
 // ---- Users & groups ----
 
+func (a *App) UserFolderPermissions(serverID, user string) (remote.UserFolderPermissions, error) {
+	return a.remote.UserFolderPermissions(context.Background(), serverID, user)
+}
+
+func (a *App) ApplyUserFolderPermission(serverID, user, folder, access string, revoke, confirm bool) (remote.FolderPermissionResult, error) {
+	return a.remote.ApplyUserFolderPermission(context.Background(), serverID, user, folder, access, revoke, confirm)
+}
+
 func (a *App) UsersStatus(serverID string) (remote.UsersStatus, error) {
 	return a.remote.UsersStatus(context.Background(), serverID)
 }
@@ -2180,6 +2188,14 @@ func (a *App) ServerActiveDeployJob(serverID string) (deploy.DeployJob, error) {
 
 func (a *App) DeployHistory(projectID string, limit, offset int) ([]deploy.Deployment, error) {
 	return a.deploy.DeployHistory(context.Background(), projectID, limit, offset)
+}
+
+func (a *App) DeployAccessForProject(serverID, projectID string) (deploy.DeployAccess, error) {
+	return a.deploy.AccessForProject(context.Background(), serverID, projectID)
+}
+
+func (a *App) DeployExposeProject(serverID, projectID string, input deploy.DeployAccessInput) (deploy.DeployAccess, error) {
+	return a.deploy.ExposeProject(context.Background(), serverID, projectID, input)
 }
 
 func (a *App) DeployApplyPermissionFix(serverID string, project deploy.DeployProject) (string, error) {
