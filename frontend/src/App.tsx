@@ -81,6 +81,30 @@ export default function App() {
   );
   const enabledSet = useMemo(() => new Set(enabledServices), [enabledServices]);
 
+  // Ctrl+B (Cmd+B on macOS) collapses / uncollapses the server sidebar,
+  // same as the topbar toggle button. Never hijack it inside the terminal
+  // (tmux prefix) or while typing in a text field.
+  useEffect(() => {
+    function onKey(e: globalThis.KeyboardEvent) {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() !== "b") return;
+      const active = tabs.find((tab) => tab.id === activeId);
+      if (active?.kind !== "server") return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest(
+          'input, textarea, select, [contenteditable="true"], .terminal-xterm, .xterm',
+        )
+      ) {
+        return;
+      }
+      e.preventDefault();
+      setSidebarCollapsed((value) => !value);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [tabs, activeId]);
+
   // Home is a singleton: if any restore path brings duplicates, collapse them.
   useEffect(() => {
     const normalized = normalizeTabs(tabs);

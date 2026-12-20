@@ -180,7 +180,7 @@ export default function TabBar(props: {
         <button
           className="topbar-icon-button"
           type="button"
-          title={activeIsServer ? "Toggle sidebar" : "Open a server tab to toggle its sidebar"}
+          title={activeIsServer ? "Toggle sidebar (Ctrl+B)" : "Open a server tab to toggle its sidebar"}
           aria-label="Toggle sidebar"
           aria-pressed={props.sidebarCollapsed}
           disabled={!activeIsServer}
