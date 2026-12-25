@@ -172,7 +172,7 @@ cd frontend && node scripts/screenshots.mjs final
 
 `docs/screenshots/finance-2026-12-11` contains the finance/Home/settings captures in light
 and dark. `docs/verification/window-behavior-2026-12-11.txt` records the native window
-bounds checks. `docs/screenshots/final` contains the earlier phase 5 capture set.
+bounds checks.
 
 ## Known limitations / next steps
 

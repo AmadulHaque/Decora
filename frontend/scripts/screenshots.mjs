@@ -3,7 +3,7 @@
 // Usage: node scripts/screenshots.mjs [phase] [--only=name]
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { mkdirSync, existsSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { chromium } from "playwright";
 
@@ -25,6 +25,7 @@ const PROCESSES_SHOTS = process.env.PROCESSES_SHOTS === "1";
 const USERS_SHOTS = process.env.USERS_SHOTS === "1";
 const FIREWALL_SHOTS = process.env.FIREWALL_SHOTS === "1";
 const DESIGN_SHOTS = process.env.DESIGN_SHOTS === "1";
+const DOCS_SHOTS = process.env.DOCS_SHOTS === "1";
 const BACKUPS_SHOTS = process.env.BACKUPS_SHOTS === "1";
 const DATABASES_SHOTS = process.env.DATABASES_SHOTS === "1";
 const AGENT_SHOTS = process.env.AGENT_SHOTS === "1";
@@ -33,7 +34,10 @@ const CHAT_ADVANCED_SHOTS = process.env.CHAT_ADVANCED_SHOTS === "1";
 const NOTES_FIX_SHOTS = process.env.NOTES_FIX_SHOTS === "1";
 const DATABASES_FIX_SHOTS = process.env.DATABASES_FIX_SHOTS === "1";
 const STOP_AFTER_HOME = process.env.STOP_AFTER_HOME === "1";
-const OUT = join(OUT_ROOT, PHASE);
+const OUT = DOCS_SHOTS
+  ? resolve(ROOT, "..", "docs", "assets", "screenshots")
+  : join(OUT_ROOT, PHASE);
+if (DOCS_SHOTS) mkdirSync(OUT, { recursive: true });
 const PORT = 4173;
 const [VIEW_W, VIEW_H] = (process.env.VIEWPORT || "1440x900")
   .split("x")
@@ -251,9 +255,9 @@ function mockBackend({ theme, brandName, edition }) {
   ];
 
   let servers = [
-    { id: "srv-1", name: "Production VPS", host: "168.144.65.12", port: 22, username: "root", authType: "key", keyPath: "~/.ssh/id_ed25519", groupName: "Production", sortOrder: 1, hasSecret: true, createdAt: now, updatedAt: now },
-    { id: "srv-2", name: "Staging", host: "10.0.0.24", port: 22, username: "deploy", authType: "password", groupName: "Production", sortOrder: 2, hasSecret: true, createdAt: now, updatedAt: now },
-    { id: "srv-3", name: "Home NAS", host: "192.168.0.18", port: 22, username: "admin", authType: "key", groupName: "Home", sortOrder: 3, hasSecret: true, createdAt: now, updatedAt: now },
+    { id: "srv-1", name: "demo-server", host: "203.0.113.10", port: 22, username: "root", authType: "key", keyPath: "~/.ssh/id_ed25519", groupName: "Demo", sortOrder: 1, hasSecret: true, createdAt: now, updatedAt: now },
+    { id: "srv-2", name: "demo-staging", host: "203.0.113.11", port: 22, username: "deploy", authType: "password", groupName: "Demo", sortOrder: 2, hasSecret: true, createdAt: now, updatedAt: now },
+    { id: "srv-3", name: "demo-nas", host: "192.0.2.12", port: 22, username: "admin", authType: "key", groupName: "Home", sortOrder: 3, hasSecret: true, createdAt: now, updatedAt: now },
   ];
 
   let sshKeys = [
@@ -273,7 +277,7 @@ function mockBackend({ theme, brandName, edition }) {
           id: "inst-1",
           keyId: "key-deploy",
           serverId: "srv-1",
-          serverName: "Production VPS",
+          serverName: "demo-server",
           remoteUser: "root",
           installedAt: now,
           lastVerifiedAt: now,
@@ -364,7 +368,7 @@ function mockBackend({ theme, brandName, edition }) {
   let databases = [
     { id: "db-1", name: "Prod PostgreSQL", engine: "postgresql", host: "127.0.0.1", port: 5432, username: "app", databaseName: "decora", serverId: "srv-1", sortOrder: 1, hasSecret: true, createdAt: now, updatedAt: now },
     { id: "db-2", name: "Local SQLite", engine: "sqlite", host: "", port: 0, username: "", databaseName: "", filePath: "~/Projects/decora/data.db", sortOrder: 2, hasSecret: false, createdAt: now, updatedAt: now },
-    { id: "db-3", name: "MariaDB", engine: "mysql", host: "10.0.0.24", port: 3306, username: "root", databaseName: "analytics", serverId: "srv-2", sortOrder: 3, hasSecret: true, createdAt: now, updatedAt: now },
+    { id: "db-3", name: "MariaDB", engine: "mysql", host: "203.0.113.11", port: 3306, username: "root", databaseName: "analytics", serverId: "srv-2", sortOrder: 3, hasSecret: true, createdAt: now, updatedAt: now },
   ];
 
   let noteFolders = [
@@ -373,8 +377,8 @@ function mockBackend({ theme, brandName, edition }) {
   ];
 
   let notes = [
-    { id: "note-1", title: "Runbook — production", icon: "server", folderId: "nf-projects", preview: "Restart nginx, check certificates, tail the app log…", createdAt: now, updatedAt: now },
-    { id: "note-2", title: "December budget notes", icon: "wallet", preview: "Keep groceries under ৳8,000. Rent is paid on the 2nd.", createdAt: now, updatedAt: now },
+    { id: "note-1", title: "Runbook — demo-server", icon: "server", folderId: "nf-projects", preview: "Restart nginx, check certificates, tail the app log…", createdAt: now, updatedAt: now },
+    { id: "note-2", title: "Backup checklist", icon: "shield", preview: "Nightly backups land in object storage; test one restore monthly.", createdAt: now, updatedAt: now },
     { id: "note-3", title: "Reading list", icon: "notes", preview: "Designing Data-Intensive Applications — chapter 5", createdAt: now, updatedAt: now },
     { id: "note-4", title: "Deploy checklist", icon: "notes", folderId: "nf-work", preview: "Pull, build, verify health, then announce.", createdAt: now, updatedAt: now },
   ];
@@ -394,8 +398,8 @@ function mockBackend({ theme, brandName, edition }) {
   };
 
   const noteContent = {
-    "note-1": "# Runbook — production\n\n## Deploy\n1. Pull the latest build\n2. Restart the service\n3. Check health\n\n```bash\nsystemctl restart decora\ncurl -s localhost:8080/health\n```\n\n> Keep a backup before every migration.\n",
-    "note-2": "# December budget notes\n\n- Groceries under ৳8,000\n- Rent paid on the 2nd\n- Move ৳5,000 to savings\n",
+    "note-1": "# Runbook — demo-server\n\n## Deploy\n1. Pull the latest build\n2. Restart the service\n3. Check health\n\n```bash\nsystemctl restart decora\ncurl -s localhost:8080/health\n```\n\n> Keep a backup before every migration.\n",
+    "note-2": "# Backup checklist\n\n- [ ] Check last night's run\n- [ ] Test one restore\n- [ ] Confirm the off-site copy\n",
     "note-3": "# Reading list\n\n- **Designing Data-Intensive Applications** — chapter 5\n- The Art of Doing Science and Engineering\n",
     "note-4": "# Deploy checklist\n\n- [ ] Pull the latest build\n- [ ] Run the test suite\n- [ ] Verify /health\n",
   };
@@ -446,7 +450,7 @@ function mockBackend({ theme, brandName, edition }) {
       { filesystem: "/dev/vdb1", mount: "/data", size: "500G", used: "210G", available: "265G", percent: "44%" },
     ],
     network: [
-      { name: "eth0", address: "168.144.65.12/24" },
+      { name: "eth0", address: "203.0.113.10/24" },
       { name: "docker0", address: "172.17.0.1/16" },
     ],
     services: [
@@ -469,9 +473,9 @@ function mockBackend({ theme, brandName, edition }) {
   ];
   const defaultDbRows = () => ({
     users: [
-      ["1", "Amadul", "amadul@example.com", "2026-12-01T09:12:00Z"],
-      ["2", "Rafiq", "rafiq@example.com", "2026-12-02T10:08:00Z"],
-      ["3", "Sumi", "sumi@example.com", null],
+      ["1", "Alex", "alex@example.com", "2026-12-01T09:12:00Z"],
+      ["2", "Sam", "sam@example.com", "2026-12-02T10:08:00Z"],
+      ["3", "Riley", "riley@example.com", null],
     ],
     accounts: [
       ["1", "Cash", "bdt"],
@@ -789,8 +793,8 @@ function mockBackend({ theme, brandName, edition }) {
     const session = {
       id,
       serverId,
-      user: serverId ? "root" : "amadul",
-      host: serverId ? "adaptiveproof" : "amaduls-macbook",
+      user: serverId ? "root" : "demo",
+      host: serverId ? "demo-server" : "demo-laptop",
       cwd: "~",
       line: "",
       history: [],
@@ -953,7 +957,7 @@ function mockBackend({ theme, brandName, edition }) {
   const deployProjects = [
     {
       id: "proj-laravel", serverId: "srv-1", name: "laravel-shop", source: "github", stack: "laravel",
-      repository: "AmadulHaque/decora-shop", branch: "main", zipPath: "", zipName: "", zipSize: 0,
+      repository: "demo-org/decora-shop", branch: "main", zipPath: "", zipName: "", zipSize: 0,
       private: true, mode: "managed", targetPath: "/var/www", rootFolder: "laravel-shop",
       beforeScript: "php artisan down --retry=30", afterScript: "php artisan migrate --force\nphp artisan config:cache",
       healthCheckUrl: "https://shop.example.com/health", keepReleases: 5, environment: "production",
@@ -971,7 +975,7 @@ function mockBackend({ theme, brandName, edition }) {
     },
     {
       id: "proj-next", serverId: "srv-1", name: "storefront-next", source: "github", stack: "nextjs",
-      repository: "AmadulHaque/storefront-next", branch: "main", zipPath: "", zipName: "", zipSize: 0,
+      repository: "demo-org/storefront-next", branch: "main", zipPath: "", zipName: "", zipSize: 0,
       private: false, mode: "simple", targetPath: "/var/www", rootFolder: "storefront-next",
       beforeScript: "", afterScript: "", healthCheckUrl: "", keepReleases: 5, environment: "production",
       timeoutSecs: 300,
@@ -988,16 +992,16 @@ function mockBackend({ theme, brandName, edition }) {
       createdAt: "2026-12-13T10:00:00Z", updatedAt: "2026-12-13T10:00:00Z",
     },
     {
-      id: "proj-docker", serverId: "srv-1", name: "resova-docker", source: "github", stack: "docker",
-      repository: "AmadulHaque/resova", branch: "main", zipPath: "", zipName: "", zipSize: 0,
-      private: true, mode: "managed", targetPath: "/var/www", rootFolder: "resova-docker",
+      id: "proj-docker", serverId: "srv-1", name: "demo-app-docker", source: "github", stack: "docker",
+      repository: "demo-org/demo-app", branch: "main", zipPath: "", zipName: "", zipSize: 0,
+      private: true, mode: "managed", targetPath: "/var/www", rootFolder: "demo-app-docker",
       beforeScript: "", afterScript: "", healthCheckUrl: "", keepReleases: 3, environment: "production",
       timeoutSecs: 600, services: [], template: "manual", autoDeploy: false, notifyFailure: true,
       createdAt: "2026-12-19T15:00:00Z", updatedAt: "2026-12-19T15:00:00Z",
     },
     {
       id: "proj-python", serverId: "srv-1", name: "scraper-api", source: "github", stack: "python",
-      repository: "AmadulHaque/scraper-api", branch: "main", zipPath: "", zipName: "", zipSize: 0,
+      repository: "demo-org/scraper-api", branch: "main", zipPath: "", zipName: "", zipSize: 0,
       private: false, mode: "managed", targetPath: "/var/www", rootFolder: "scraper-api",
       beforeScript: "", afterScript: "", healthCheckUrl: "", keepReleases: 5, environment: "production",
       timeoutSecs: 300, services: [], template: "manual", autoDeploy: false, notifyFailure: true,
@@ -1014,15 +1018,15 @@ function mockBackend({ theme, brandName, edition }) {
     "proj-laravel": [
       {
         id: "dep-laravel-1", serverId: "srv-1", projectId: "proj-laravel", source: "github",
-        sourceDetail: "AmadulHaque/decora-shop@main · 8f2a1c4", trigger: "manual", stack: "laravel",
+        sourceDetail: "demo-org/decora-shop@main · 8f2a1c4", trigger: "manual", stack: "laravel",
         mode: "managed", targetPath: "/var/www", rootFolder: "laravel-shop",
-        repository: "AmadulHaque/decora-shop", branch: "main",
+        repository: "demo-org/decora-shop", branch: "main",
         beforeScript: "php artisan down --retry=30", afterScript: "php artisan migrate --force\nphp artisan config:cache",
         healthCheckUrl: "https://shop.example.com/health", keepReleases: 5, environment: "production",
         status: "success", message: "Deployed release 20261216-142200-9f2a to /var/www/laravel-shop/current",
         release: "20261216-142200-9f2a", siteUrl: "https://shop.example.com",
         steps: [
-          stepRow("code", "Getting the code", "done", 4200, "", "Cloning AmadulHaque/decora-shop (main)…\nCloning into '/tmp/decora-deploy-…/src'...\nReceiving objects: 100% (128/128), done."),
+          stepRow("code", "Getting the code", "done", 4200, "", "Cloning demo-org/decora-shop (main)…\nCloning into '/tmp/decora-deploy-…/src'...\nReceiving objects: 100% (128/128), done."),
           stepRow("prepare", "Preparing the new version", "done", 1800, "", "Prepared /var/www/laravel-shop/releases/20261216-142200-9f2a"),
           stepRow("before", "Running Before script", "done", 1200, "", "==> Before deploy\nApplication is now in maintenance mode."),
           stepRow("build", "Building", "done", 18400, "", "Installing dependencies from lock file\nGenerating optimized autoload files\nBuild complete."),
@@ -1030,14 +1034,14 @@ function mockBackend({ theme, brandName, edition }) {
           stepRow("health", "Checking the site is up", "done", 8200, "", "Checking https://shop.example.com/health … ok"),
           stepRow("switch", "Switching to the new version", "done", 900, "", "Release 20261216-142200-9f2a is live at /var/www/laravel-shop/current"),
         ],
-        log: "Cloning AmadulHaque/decora-shop (main)…\nPrepared /var/www/laravel-shop/releases/20261216-142200-9f2a\n==> Before deploy\nApplication is now in maintenance mode.\n==> Building\nInstalling dependencies from lock file\n==> After deploy\nConfiguration cached successfully.\nChecking https://shop.example.com/health … ok\nRelease 20261216-142200-9f2a is live at /var/www/laravel-shop/current",
+        log: "Cloning demo-org/decora-shop (main)…\nPrepared /var/www/laravel-shop/releases/20261216-142200-9f2a\n==> Before deploy\nApplication is now in maintenance mode.\n==> Building\nInstalling dependencies from lock file\n==> After deploy\nConfiguration cached successfully.\nChecking https://shop.example.com/health … ok\nRelease 20261216-142200-9f2a is live at /var/www/laravel-shop/current",
         durationMs: 38600, createdAt: "2026-12-16T14:22:00Z", updatedAt: "2026-12-16T14:22:40Z",
       },
       {
         id: "dep-laravel-2", serverId: "srv-1", projectId: "proj-laravel", source: "github",
-        sourceDetail: "AmadulHaque/decora-shop@main · 5b991de", trigger: "manual", stack: "laravel",
+        sourceDetail: "demo-org/decora-shop@main · 5b991de", trigger: "manual", stack: "laravel",
         mode: "managed", targetPath: "/var/www", rootFolder: "laravel-shop",
-        repository: "AmadulHaque/decora-shop", branch: "main",
+        repository: "demo-org/decora-shop", branch: "main",
         beforeScript: "", afterScript: "", healthCheckUrl: "https://shop.example.com/health",
         keepReleases: 5, environment: "production", status: "success",
         message: "Deployed release 20261214-180500-77cd to /var/www/laravel-shop/current",
@@ -1047,9 +1051,9 @@ function mockBackend({ theme, brandName, edition }) {
       },
       {
         id: "dep-laravel-3", serverId: "srv-1", projectId: "proj-laravel", source: "github",
-        sourceDetail: "AmadulHaque/decora-shop@main · c41a0f2", trigger: "manual", stack: "laravel",
+        sourceDetail: "demo-org/decora-shop@main · c41a0f2", trigger: "manual", stack: "laravel",
         mode: "managed", targetPath: "/var/www", rootFolder: "laravel-shop",
-        repository: "AmadulHaque/decora-shop", branch: "main",
+        repository: "demo-org/decora-shop", branch: "main",
         beforeScript: "", afterScript: "", healthCheckUrl: "https://shop.example.com/health",
         keepReleases: 5, environment: "production", status: "failed",
         message: "The build failed. The log shows the exact error.",
@@ -1060,16 +1064,16 @@ function mockBackend({ theme, brandName, edition }) {
           stepRow("build", "Building", "failed", 8400, "The build failed. The log shows the exact error.", "npm ERR! Missing script: build"),
           stepRow("switch", "Switching to the new version", "skipped", 0, "Not run because an earlier step failed."),
         ],
-        log: "Cloning AmadulHaque/decora-shop (main)…\n==> Building\n> shop@1.0.0 build\nnpm ERR! Missing script: build\nERROR: The build failed. The log shows the exact error.",
+        log: "Cloning demo-org/decora-shop (main)…\n==> Building\n> shop@1.0.0 build\nnpm ERR! Missing script: build\nERROR: The build failed. The log shows the exact error.",
         durationMs: 13000, createdAt: "2026-12-13T10:15:00Z", updatedAt: "2026-12-13T10:15:13Z",
       },
     ],
     "proj-next": [
       {
         id: "dep-next-1", serverId: "srv-1", projectId: "proj-next", source: "github",
-        sourceDetail: "AmadulHaque/storefront-next@main", trigger: "manual", stack: "nextjs",
+        sourceDetail: "demo-org/storefront-next@main", trigger: "manual", stack: "nextjs",
         mode: "simple", targetPath: "/var/www", rootFolder: "storefront-next",
-        repository: "AmadulHaque/storefront-next", branch: "main",
+        repository: "demo-org/storefront-next", branch: "main",
         beforeScript: "", afterScript: "", healthCheckUrl: "", keepReleases: 5, environment: "production",
         status: "failed", message: "The build failed. The log shows the exact error.",
         release: "", siteUrl: "",
@@ -1078,7 +1082,7 @@ function mockBackend({ theme, brandName, edition }) {
           stepRow("prepare", "Preparing the new version", "done", 1100),
           stepRow("build", "Building", "failed", 7200, "The build failed. The log shows the exact error.", "Error: Cannot find module 'next'"),
         ],
-        log: "Cloning AmadulHaque/storefront-next (main)…\n==> Building\nError: Cannot find module 'next'",
+        log: "Cloning demo-org/storefront-next (main)…\n==> Building\nError: Cannot find module 'next'",
         durationMs: 11100, createdAt: "2026-12-16T11:05:00Z", updatedAt: "2026-12-16T11:05:11Z",
       },
     ],
@@ -1087,9 +1091,9 @@ function mockBackend({ theme, brandName, edition }) {
     "proj-python": [
       {
         id: "dep-python-1", serverId: "srv-1", projectId: "proj-python", source: "github",
-        sourceDetail: "AmadulHaque/scraper-api@main · 4c1a2f9", trigger: "manual", stack: "python",
+        sourceDetail: "demo-org/scraper-api@main · 4c1a2f9", trigger: "manual", stack: "python",
         mode: "managed", targetPath: "/var/www", rootFolder: "scraper-api",
-        repository: "AmadulHaque/scraper-api", branch: "main",
+        repository: "demo-org/scraper-api", branch: "main",
         beforeScript: "", afterScript: "", healthCheckUrl: "",
         keepReleases: 5, environment: "production",
         status: "success",
@@ -1179,16 +1183,16 @@ function mockBackend({ theme, brandName, edition }) {
     };
   };
   let domainRecords = [
-    mkDomain("dom-1", "rongomonch.com", "Cloudflare", "2027-01-05", "on", "srv-1", "Production VPS", "rongomonch", "Primary shop domain", { notAfter: "2027-02-25T00:00:00Z" }),
-    mkDomain("dom-2", "decora.app", "Namecheap", "2026-12-24", "off", "srv-1", "Production VPS", "Decora site", "", { ok: false, notAfter: "2026-12-23T00:00:00Z" }),
-    mkDomain("dom-3", "shop.example.org", "Porkbun", "2026-12-15", "off", "srv-2", "Staging", "Staging shop", "", { notAfter: "2027-01-20T00:00:00Z" }),
-    mkDomain("dom-4", "api.example.org", "Cloudflare", "2027-08-19", "on", "srv-1", "Production VPS", "API", "", { notAfter: "2027-04-30T00:00:00Z", checkedAt: "2026-12-17T09:00:00Z" }),
+    mkDomain("dom-1", "demo-shop.com", "Cloudflare", "2027-01-05", "on", "srv-1", "demo-server", "demo-shop", "Primary shop domain", { notAfter: "2027-02-25T00:00:00Z" }),
+    mkDomain("dom-2", "decora.example.com", "Namecheap", "2026-12-24", "off", "srv-1", "demo-server", "Decora site", "", { ok: false, notAfter: "2026-12-23T00:00:00Z" }),
+    mkDomain("dom-3", "shop.example.org", "Porkbun", "2026-12-15", "off", "srv-2", "demo-staging", "demo-staging shop", "", { notAfter: "2027-01-20T00:00:00Z" }),
+    mkDomain("dom-4", "api.example.org", "Cloudflare", "2027-08-19", "on", "srv-1", "demo-server", "API", "", { notAfter: "2027-04-30T00:00:00Z", checkedAt: "2026-12-17T09:00:00Z" }),
     mkDomain("dom-5", "notes.example.net", "Dynadot", "", "unknown", "", "", "Notes wiki", "", null),
   ];
   let domainAlerts = [
-    { id: "alert-1", domainId: "dom-2", domainName: "decora.app", kind: "domain", thresholdDays: 7, expiryDate: "2026-12-24", firedAt: "2026-12-17T08:00:00Z" },
+    { id: "alert-1", domainId: "dom-2", domainName: "decora.example.com", kind: "domain", thresholdDays: 7, expiryDate: "2026-12-24", firedAt: "2026-12-17T08:00:00Z" },
     { id: "alert-2", domainId: "dom-3", domainName: "shop.example.org", kind: "domain", thresholdDays: 1, expiryDate: "2026-12-15", firedAt: "2026-12-16T08:05:00Z" },
-    { id: "alert-3", domainId: "dom-1", domainName: "rongomonch.com", kind: "domain", thresholdDays: 30, expiryDate: "2027-01-05", firedAt: "2026-12-06T08:00:00Z", dismissedAt: "2026-12-10T08:00:00Z" },
+    { id: "alert-3", domainId: "dom-1", domainName: "demo-shop.com", kind: "domain", thresholdDays: 30, expiryDate: "2027-01-05", firedAt: "2026-12-06T08:00:00Z", dismissedAt: "2026-12-10T08:00:00Z" },
   ];
   try {
     if (localStorage.getItem("__domainsEmpty") === "1") {
@@ -1216,7 +1220,7 @@ function mockBackend({ theme, brandName, edition }) {
     checkedAt: "2026-12-17T09:35:00Z",
     ok: true,
     records: {
-      A: ["103.42.5.212"],
+      A: ["203.0.113.20"],
       AAAA: ["2400:cb00:2048:1::681c:1"],
       CNAME: domain.id === "dom-1" ? ["proxy.example.net"] : [],
       MX: ["10 mail.example.com", "20 backup.example.com"],
@@ -1409,7 +1413,7 @@ function mockBackend({ theme, brandName, edition }) {
     },
     {
       id: "bj-mysql", name: "MySQL analytics", type: "database", serverId: "srv-1", destination: "local",
-      databaseRef: { databaseId: "db-3", engine: "mysql", database: "analytics", host: "10.0.0.24", port: 3306, username: "root" },
+      databaseRef: { databaseId: "db-3", engine: "mysql", database: "analytics", host: "203.0.113.11", port: 3306, username: "root" },
       scheduleKind: "daily", scheduleTime: "03:30", scheduleWeekday: 0,
       targetLocalDir: backupLocalDir, targetRemoteDir: "",
       keepLastN: 3, keepDays: 14, compression: true, enabled: true,
@@ -1417,8 +1421,8 @@ function mockBackend({ theme, brandName, edition }) {
       createdAt: "2026-12-01T09:00:00Z", updatedAt: backupNowIso,
     },
     {
-      id: "bj-staging", name: "Staging DB dump", type: "database", serverId: "srv-2", destination: "server",
-      databaseRef: { databaseId: "db-4", engine: "postgresql", database: "staging", host: "10.0.0.24", port: 5432, username: "deploy" },
+      id: "bj-staging", name: "demo-staging DB dump", type: "database", serverId: "srv-2", destination: "server",
+      databaseRef: { databaseId: "db-4", engine: "postgresql", database: "staging", host: "203.0.113.11", port: 5432, username: "deploy" },
       scheduleKind: "weekly", scheduleTime: "05:00", scheduleWeekday: 0,
       targetLocalDir: "", targetRemoteDir: "/var/backups/staging",
       keepLastN: 2, keepDays: 7, compression: true, enabled: true,
@@ -1427,7 +1431,7 @@ function mockBackend({ theme, brandName, edition }) {
     },
     {
       id: "bj-files", name: "Shop storage files", type: "files", serverId: "srv-1", destination: "s3", s3Endpoint: "https://s3.example.com", s3Region: "us-east-1", s3Bucket: "decora-backups", s3Prefix: "production", s3CredentialsStored: true,
-      sourcePath: "/var/www/rongomonch/current/storage", excludePatterns: ["*.log", "cache"],
+      sourcePath: "/var/www/demo-shop/current/storage", excludePatterns: ["*.log", "cache"],
       scheduleKind: "daily", scheduleTime: "04:00", scheduleWeekday: 0,
       targetLocalDir: "", targetRemoteDir: "",
       keepLastN: 2, keepDays: 0, compression: true, enabled: true,
@@ -1447,7 +1451,7 @@ function mockBackend({ theme, brandName, edition }) {
   ];
   let backupRuns = [
     {
-      id: "run-pg-2", jobId: "bj-pg", jobName: "PostgreSQL nightly", serverId: "srv-1", serverName: "Production VPS",
+      id: "run-pg-2", jobId: "bj-pg", jobName: "PostgreSQL nightly", serverId: "srv-1", serverName: "demo-server",
       trigger: "scheduled", status: "success", scheduledFor: "2026-12-17T02:00:00Z",
       startedAt: "2026-12-17T02:00:05Z", finishedAt: "2026-12-17T02:01:20Z", durationMs: 75000,
       sizeBytes: 52428800, checksumSha256: checksumOf("a"),
@@ -1457,7 +1461,7 @@ function mockBackend({ theme, brandName, edition }) {
       errorMessage: "", errorDetail: "", verified: true, createdByApp: true,
     },
     {
-      id: "run-pg-1", jobId: "bj-pg", jobName: "PostgreSQL nightly", serverId: "srv-1", serverName: "Production VPS",
+      id: "run-pg-1", jobId: "bj-pg", jobName: "PostgreSQL nightly", serverId: "srv-1", serverName: "demo-server",
       trigger: "scheduled", status: "success", scheduledFor: "2026-12-16T02:00:00Z",
       startedAt: "2026-12-16T02:00:04Z", finishedAt: "2026-12-16T02:01:15Z", durationMs: 71000,
       sizeBytes: 52100000, checksumSha256: checksumOf("b"),
@@ -1467,16 +1471,16 @@ function mockBackend({ theme, brandName, edition }) {
       errorMessage: "", errorDetail: "", verified: true, createdByApp: true,
     },
     {
-      id: "run-mysql-2", jobId: "bj-mysql", jobName: "MySQL analytics", serverId: "srv-1", serverName: "Production VPS",
+      id: "run-mysql-2", jobId: "bj-mysql", jobName: "MySQL analytics", serverId: "srv-1", serverName: "demo-server",
       trigger: "manual", status: "failed", scheduledFor: "",
       startedAt: "2026-12-17T08:15:02Z", finishedAt: "2026-12-17T08:15:04Z", durationMs: 2100,
       sizeBytes: 0, checksumSha256: "", localPath: "", remotePath: "", fileName: "",
       errorMessage: "Database password was refused.",
-      errorDetail: "mysqldump: Got error: 1045: Access denied for user 'root'@'10.0.0.24' (using password: YES) when trying to connect",
+      errorDetail: "mysqldump: Got error: 1045: Access denied for user 'root'@'203.0.113.11' (using password: YES) when trying to connect",
       verified: false, createdByApp: true,
     },
     {
-      id: "run-mysql-1", jobId: "bj-mysql", jobName: "MySQL analytics", serverId: "srv-1", serverName: "Production VPS",
+      id: "run-mysql-1", jobId: "bj-mysql", jobName: "MySQL analytics", serverId: "srv-1", serverName: "demo-server",
       trigger: "scheduled", status: "success", scheduledFor: "2026-12-14T03:30:00Z",
       startedAt: "2026-12-14T03:30:04Z", finishedAt: "2026-12-14T03:31:02Z", durationMs: 58000,
       sizeBytes: 134217728, checksumSha256: checksumOf("c"),
@@ -1486,7 +1490,7 @@ function mockBackend({ theme, brandName, edition }) {
       errorMessage: "", errorDetail: "", verified: true, createdByApp: true,
     },
     {
-      id: "run-files-1", jobId: "bj-files", jobName: "Shop storage files", serverId: "srv-1", serverName: "Production VPS",
+      id: "run-files-1", jobId: "bj-files", jobName: "Shop storage files", serverId: "srv-1", serverName: "demo-server",
       trigger: "scheduled", status: "success", scheduledFor: "2026-12-17T04:00:00Z",
       startedAt: "2026-12-17T04:00:02Z", finishedAt: "2026-12-17T04:00:43Z", durationMs: 41200,
       sizeBytes: 298844160, checksumSha256: checksumOf("d"),
@@ -1496,7 +1500,7 @@ function mockBackend({ theme, brandName, edition }) {
       errorMessage: "", errorDetail: "", verified: true, createdByApp: true,
     },
     {
-      id: "run-files-2", jobId: "bj-files", jobName: "Shop storage files", serverId: "srv-1", serverName: "Production VPS",
+      id: "run-files-2", jobId: "bj-files", jobName: "Shop storage files", serverId: "srv-1", serverName: "demo-server",
       trigger: "scheduled", status: "success", scheduledFor: "2026-12-16T04:00:00Z",
       startedAt: "2026-12-16T04:00:02Z", finishedAt: "2026-12-16T04:00:40Z", durationMs: 38100,
       sizeBytes: 296000000, checksumSha256: checksumOf("e"),
@@ -1506,7 +1510,7 @@ function mockBackend({ theme, brandName, edition }) {
       errorMessage: "", errorDetail: "", verified: true, createdByApp: true,
     },
     {
-      id: "run-files-3", jobId: "bj-files", jobName: "Shop storage files", serverId: "srv-1", serverName: "Production VPS",
+      id: "run-files-3", jobId: "bj-files", jobName: "Shop storage files", serverId: "srv-1", serverName: "demo-server",
       trigger: "scheduled", status: "success", scheduledFor: "2026-12-15T04:00:00Z",
       startedAt: "2026-12-15T04:00:03Z", finishedAt: "2026-12-15T04:00:39Z", durationMs: 36500,
       sizeBytes: 294000000, checksumSha256: checksumOf("f"),
@@ -1519,7 +1523,7 @@ function mockBackend({ theme, brandName, edition }) {
   let backupRestores = [];
   let backupMissed = [
     {
-      jobId: "bj-mysql", jobName: "MySQL analytics", serverId: "srv-1", serverName: "Production VPS",
+      jobId: "bj-mysql", jobName: "MySQL analytics", serverId: "srv-1", serverName: "demo-server",
       scheduledFor: "2026-12-17T03:30:00Z", scheduleKind: "daily", scheduleTime: "03:30", scheduleWeekday: 0,
     },
   ];
@@ -1615,7 +1619,7 @@ function mockBackend({ theme, brandName, edition }) {
         phase,
         bytesDone: phase === "download" ? 20971520 : 0,
         bytesTotal: phase === "download" ? 41943040 : 0,
-        message: phase === "dump" ? "Running backup on Production VPS" : phase,
+        message: phase === "dump" ? "Running backup on demo-server" : phase,
       });
       backupRunTimers[run.id] = window.setTimeout(step, 260);
     };
@@ -1950,7 +1954,7 @@ function mockBackend({ theme, brandName, edition }) {
     mockAgentAudit.unshift({ id: "aud-" + (mockAgentAudit.length + 1), serverId: "srv-1", conversationId: "conv-1", createdAt: new Date().toISOString(), ...event });
   }
   const httpGo = {
-    GetVersion: async () => "0.3.6",
+    GetVersion: async () => "0.3.13",
     GetSettings: async () => settings,
     SetSetting: async (k, v) => { settings[k] = v; },
     GetDashboard: async () => {
@@ -2625,7 +2629,7 @@ function mockBackend({ theme, brandName, edition }) {
     ServerSection: async (id, section) => {
       const outputs = {
         docker: "NAMES        IMAGE                 STATUS         PORTS\nweb-1        ghcr.io/acme/web:2    Up 3 days      0.0.0.0:443->443/tcp\ndb-1         postgres:16           Up 3 days      5432/tcp\n\nREPOSITORY           TAG       SIZE\nghcr.io/acme/web     2         184MB\npostgres             16        432MB",
-        web: "● nginx.service - A high performance web server\n   Active: active (running) since Mon 2026-12-08\n\n--- server_name / listen ---\nlisten 443 ssl;\nserver_name decora.app;\nlisten 80;\nserver_name decora.app;",
+        web: "● nginx.service - A high performance web server\n   Active: active (running) since Mon 2026-12-08\n\n--- server_name / listen ---\nlisten 443 ssl;\nserver_name decora.example.com;\nlisten 80;\nserver_name decora.example.com;",
         databases: "postgresql     active\nmysql          inactive\nmariadb        inactive\nredis-server   active\n\npsql (PostgreSQL) 16.4",
         runtimes: "node       v22.11.0\nnpm        10.9.0\ngo         go1.27.4\npython3    Python 3.12.3\nphp        not installed\nruby       not installed\njava       not installed\ndocker     Docker version 27.3.1",
         cron: "--- user crontab ---\n0 3 * * * /usr/local/bin/backup.sh\n\n--- system timers ---\nNEXT  LEFT  UNIT\nTue   3h    certbot.timer",
@@ -2859,9 +2863,9 @@ function mockBackend({ theme, brandName, edition }) {
       privateKey: "-----BEGIN OPENSSH PRIVATE KEY-----\nDecoraDemoPrivateKeyExampleOnly\n-----END OPENSSH PRIVATE KEY-----\n",
       fingerprint: "SHA256:decoraDemoDeployKeyFingerprint",
     }),
-    SaveDeployKey: async () => "/Users/amadulhaque/Downloads/owner-repo-deploy-key.pem",
+    SaveDeployKey: async () => "/Users/demo/Downloads/owner-repo-deploy-key.pem",
     ConnectGitHub: async () => {
-      deployState.github = { connected: true, login: "amadulhaque" };
+      deployState.github = { connected: true, login: "demo-user" };
       return { ...deployState.github };
     },
     DisconnectGitHub: async () => {
@@ -3007,9 +3011,9 @@ function mockBackend({ theme, brandName, edition }) {
       status: "running",
       message: "Docker containers are running.",
       port: 17000,
-      containers: "resova.app running Up 12 seconds",
+      containers: "demo-app running Up 12 seconds",
     }),
-    DeployDockerLogs: async () => "resova.app  | Server running on [http://0.0.0.0:8888]\nresova.app  | Migrations complete\nresova.app  | Octane + Horizon + scheduler started",
+    DeployDockerLogs: async () => "demo-app  | Server running on [http://0.0.0.0:8888]\ndemo-app  | Migrations complete\ndemo-app  | Octane + Horizon + scheduler started",
     DeployDockerStop: async () => {},
     DeployDockerRemove: async () => {},
     DeployPythonStatus: async (serverId, projectId) => ({
@@ -3180,7 +3184,7 @@ function mockBackend({ theme, brandName, edition }) {
     },
     LocalOverview: async () => ({
       ...overview,
-      hostname: "amaduls-macbook",
+      hostname: "demo-laptop",
       os: "macOS 15.2",
       kernel: "Darwin 24.2.0",
       arch: "arm64",
@@ -3195,7 +3199,7 @@ function mockBackend({ theme, brandName, edition }) {
       swapUsed: "0 B",
       swapPercent: 0,
       disks: [{ filesystem: "/dev/disk3s1", mount: "/", size: "460Gi", used: "212Gi", available: "230Gi", percent: "48%" }],
-      network: [{ name: "en0", address: "192.168.0.18/24" }],
+      network: [{ name: "en0", address: "192.0.2.12/24" }],
       services: [],
     }),
     GetDatabases: async () => databases.map((database) => ({ ...database, readOnly: database.id === "db-1" ? Boolean(window.__dbFixture?.readOnly) : Boolean(database.readOnly) })),
@@ -3271,7 +3275,7 @@ function mockBackend({ theme, brandName, edition }) {
     },
     TestDatabaseConnection: async (id) => {
       if (window.__dbFixture?.failTest) {
-        throw new Error("Could not reach the database at 10.0.0.24:3306 — the server refused the connection. Check the host, port and that the database service is running.");
+        throw new Error("Could not reach the database at 203.0.113.11:3306 — the server refused the connection. Check the host, port and that the database service is running.");
       }
       return { ok: true, message: "Connected successfully — the database answered SELECT 1 in 12 ms.", durationMs: 12 };
     },
@@ -3603,21 +3607,21 @@ function mockBackend({ theme, brandName, edition }) {
             logAccess: "/var/log/nginx/access.log",
             logError: "/var/log/nginx/error.log",
             sharedLogs: true,
-            serverIp: "103.42.5.212",
+            serverIp: "203.0.113.20",
           },
           {
-            name: "rongomonch",
-            domains: ["www.rongomonch.com", "rongomonch.com"],
+            name: "demo-shop",
+            domains: ["www.demo-shop.com", "demo-shop.com"],
             kind: "proxy",
             default: false,
             enabled: true,
-            folder: "/var/www/rongomonch/current/public",
-            configPath: "/etc/nginx/sites-available/rongomonch",
+            folder: "/var/www/demo-shop/current/public",
+            configPath: "/etc/nginx/sites-available/demo-shop",
             lines: "6-62, 65-77",
             proxyTarget: "http://127.0.0.1:8010",
             https: true,
             certificate: {
-              path: "/etc/nginx/ssl/rongomonch.pem",
+              path: "/etc/nginx/ssl/demo-shop.pem",
               subject:
                 'C=US, O="CloudFlare, Inc.", OU=CloudFlare Origin SSL Certificate Authority, L=San Francisco, ST=California',
               expires: "Dec 1 23:59:59 2041 GMT",
@@ -3626,7 +3630,7 @@ function mockBackend({ theme, brandName, edition }) {
             logAccess: "/var/log/nginx/access.log",
             logError: "/var/log/nginx/error.log",
             sharedLogs: true,
-            serverIp: "103.42.5.212",
+            serverIp: "203.0.113.20",
           },
         ],
         ports: [
@@ -3636,8 +3640,8 @@ function mockBackend({ theme, brandName, edition }) {
           { proto: "tcp", local: "[::]:80", process: "nginx", raw: 'LISTEN 0      511             [::]:80          [::]:*    users:(("nginx",pid=904,fd=8),("nginx",pid=903,fd=8))' },
         ],
         available,
-        configFiles: ["/etc/nginx/nginx.conf", "/etc/nginx/sites-available/default", "/etc/nginx/sites-available/rongomonch"],
-        serverIp: "103.42.5.212",
+        configFiles: ["/etc/nginx/nginx.conf", "/etc/nginx/sites-available/default", "/etc/nginx/sites-available/demo-shop"],
+        serverIp: "203.0.113.20",
         prerequisites: [
           {
             key: "sudo",
@@ -3778,7 +3782,7 @@ function mockBackend({ theme, brandName, edition }) {
         engines,
         databases: pg
           ? [
-              { name: "rongomonch_db", size: "98.7 MB", owner: "deploy", encoding: "UTF8", system: false },
+              { name: "demo-shop_db", size: "98.7 MB", owner: "deploy", encoding: "UTF8", system: false },
               { name: "postgres", size: "7.5 MB", owner: "postgres", encoding: "UTF8", system: true },
             ]
           : [],
@@ -3788,7 +3792,7 @@ function mockBackend({ theme, brandName, edition }) {
               { name: "postgres", role: "superuser", login: true, system: true },
             ]
           : [],
-        serverIp: "103.42.5.212",
+        serverIp: "203.0.113.20",
         message: "",
         logPaths: ["/var/log/postgresql/postgresql-16-main.log"],
         configFiles: ["/etc/postgresql/16/main/postgresql.conf", "/etc/postgresql/16/main/pg_hba.conf"],
@@ -3963,14 +3967,14 @@ function mockBackend({ theme, brandName, edition }) {
       processes: [
         { pid: 903, user: "root", cpu: 0.0, mem: 0.2, rss: "14.2 MB", uptime: "2d 4h", name: "nginx", command: "nginx: master process /usr/sbin/nginx -g daemon on; master_process on;", kernel: false },
         { pid: 904, user: "www-data", cpu: 0.0, mem: 0.3, rss: "18.4 MB", uptime: "2d 4h", name: "nginx", command: "nginx: worker process", kernel: false },
-        { pid: 108434, user: "deploy", cpu: 1.2, mem: 0.8, rss: "69.3 MB", uptime: "2h 13m", name: "php", command: "php /usr/bin/php /var/www/rongomonch/current/artisan octane:start --server=roadrunner", kernel: false },
+        { pid: 108434, user: "deploy", cpu: 1.2, mem: 0.8, rss: "69.3 MB", uptime: "2h 13m", name: "php", command: "php /usr/bin/php /var/www/demo-shop/current/artisan octane:start --server=roadrunner", kernel: false },
         { pid: 108514, user: "deploy", cpu: 1.2, mem: 1.3, rss: "102.8 MB", uptime: "2h 13m", name: "php8.3", command: "php8.3 /usr/bin/php8.3 artisan horizon:work redis --name=default --supervisor=adaptive", kernel: false },
-        { pid: 112843, user: "deploy", cpu: 0.7, mem: 1.4, rss: "115.9 MB", uptime: "1h 2m", name: "php8.3", command: "php8.3 /usr/bin/php8.3 /var/www/rongomonch/releases/20261212175147/vendor/bin/roadrunner", kernel: false },
+        { pid: 112843, user: "deploy", cpu: 0.7, mem: 1.4, rss: "115.9 MB", uptime: "1h 2m", name: "php8.3", command: "php8.3 /usr/bin/php8.3 /var/www/demo-shop/releases/20261212175147/vendor/bin/roadrunner", kernel: false },
         { pid: 119333, user: "root", cpu: 0.7, mem: 0.1, rss: "11.1 MB", uptime: "27s", name: "systemd", command: "/usr/lib/systemd/systemd --user", kernel: false },
         { pid: 845, user: "redis", cpu: 0.4, mem: 0.2, rss: "16.8 MB", uptime: "2d 0h", name: "redis-server", command: "/usr/bin/redis-server 127.0.0.1:6379", kernel: false },
-        { pid: 108624, user: "postgres", cpu: 0.4, mem: 0.6, rss: "50.7 MB", uptime: "2h 8m", name: "postgres", command: "postgres: 16/main: deploy rongomonch_db 127.0.0.1(56168) idle", kernel: false },
-        { pid: 108450, user: "deploy", cpu: 0.1, mem: 0.8, rss: "66.6 MB", uptime: "2h 13m", name: "rr", command: "/usr/local/bin/rr -c /var/www/rongomonch/releases/20261212175147/.rr.yaml -o version", kernel: false },
-        { pid: 108474, user: "deploy", cpu: 0.1, mem: 0.8, rss: "69.5 MB", uptime: "2h 13m", name: "php", command: "php /usr/bin/php /var/www/rongomonch/current/artisan horizon", kernel: false },
+        { pid: 108624, user: "postgres", cpu: 0.4, mem: 0.6, rss: "50.7 MB", uptime: "2h 8m", name: "postgres", command: "postgres: 16/main: deploy demo-shop_db 127.0.0.1(56168) idle", kernel: false },
+        { pid: 108450, user: "deploy", cpu: 0.1, mem: 0.8, rss: "66.6 MB", uptime: "2h 13m", name: "rr", command: "/usr/local/bin/rr -c /var/www/demo-shop/releases/20261212175147/.rr.yaml -o version", kernel: false },
+        { pid: 108474, user: "deploy", cpu: 0.1, mem: 0.8, rss: "69.5 MB", uptime: "2h 13m", name: "php", command: "php /usr/bin/php /var/www/demo-shop/current/artisan horizon", kernel: false },
         { pid: 5, user: "root", cpu: 0.0, mem: 0.0, rss: "0 KB", uptime: "3d 4h", name: "[kthreadd]", command: "[kthreadd]", kernel: true },
       ],
     };
@@ -4094,8 +4098,8 @@ function mockBackend({ theme, brandName, edition }) {
     },
     SudoRules: async () => `Defaults        env_reset\nDefaults        mail_badpass\nDefaults        secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"\n\nroot    ALL=(ALL:ALL) ALL\n%sudo   ALL=(ALL:ALL) ALL\n\n#includedir /etc/sudoers.d`,
     UserSessions: async () => [
-      { user: "root", tty: "pts/0", login: "2026-12-12 20:01", idle: "00:00", host: "103.42.5.212", pid: 886 },
-      { user: "deploy", tty: "pts/1", login: "2026-12-12 18:01", idle: "00:29", host: "10.0.0.5", pid: 1204 },
+      { user: "root", tty: "pts/0", login: "2026-12-12 20:01", idle: "00:00", host: "203.0.113.20", pid: 886 },
+      { user: "deploy", tty: "pts/1", login: "2026-12-12 18:01", idle: "00:29", host: "203.0.113.21", pid: 1204 },
     ],
     CreateUser: async (serverId, input) => {
       const { password, ...safe } = input;
@@ -4342,7 +4346,7 @@ function mockBackend({ theme, brandName, edition }) {
       };
     },
     GetDomainsSummary: async () => mockDomainSummary(),
-    ExportDomainsCSV: async () => "domain,registrar,expiry,auto_renew,server,ssl_expiry\nrongomonch.com,Cloudflare,2027-01-05,on,Production VPS,2027-02-25\n",
+    ExportDomainsCSV: async () => "domain,registrar,expiry,auto_renew,server,ssl_expiry\ndemo-shop.com,Cloudflare,2027-01-05,on,demo-server,2027-02-25\n",
     SaveDomainsCSV: async () => "/Users/me/Desktop/decora-domains.csv",
     GetDomainDetail: async (id) => mockDomainDetail(id),
     CheckDomainSSL: async (id) => {
@@ -5079,7 +5083,7 @@ async function capturePythonShots(page, theme) {
   };
   await page
     .locator(".service-row")
-    .filter({ hasText: "root@168.144.65.12" })
+    .filter({ hasText: "root@203.0.113.10" })
     .getByRole("button", { name: "Connect" })
     .click();
   await page.waitForTimeout(250);
@@ -5204,7 +5208,7 @@ async function capturePythonShots(page, theme) {
   if (!(await page.getByRole("button", { name: /GitHub repository/ }).getAttribute("class"))?.includes("selected")) {
     await page.getByRole("button", { name: /GitHub repository/ }).click();
   }
-  await page.getByLabel("GitHub repository").fill("AmadulHaque/scraper-api");
+  await page.getByLabel("GitHub repository").fill("demo-org/scraper-api");
   await page.getByRole("button", { name: "Read repository" }).click();
   await page.waitForSelector(".dep-detected-tag");
   await page.locator(".dep-footer-right").getByRole("button", { name: "Next" }).click();
@@ -5260,7 +5264,7 @@ async function captureDeploy(page, theme) {
   const openServerDeploy = async () => {
     await page
       .locator(".service-row")
-      .filter({ hasText: "root@168.144.65.12" })
+      .filter({ hasText: "root@203.0.113.10" })
       .getByRole("button", { name: "Connect" })
       .click();
     await page.waitForTimeout(250);
@@ -5309,7 +5313,7 @@ async function captureDeploy(page, theme) {
   await page.locator(".dep-icon-btn").first().click().catch(() => undefined);
   await page.waitForSelector(".dep-home");
 
-  await page.locator(".dep-project-card").filter({ hasText: "resova-docker" }).click();
+  await page.locator(".dep-project-card").filter({ hasText: "demo-app-docker" }).click();
   await page.waitForSelector(".dep-docker-card");
   await page.waitForTimeout(300);
   await shot(page, `deploy-docker-project-${theme}`);
@@ -5329,7 +5333,7 @@ async function captureDeploy(page, theme) {
     throw new Error("Deploy walk did not render all 8 stages");
   }
   await page.getByRole("button", { name: /GitHub repository/ }).click();
-  await page.getByLabel("GitHub repository").fill("AmadulHaque/decora-shop");
+  await page.getByLabel("GitHub repository").fill("demo-org/decora-shop");
   await page.getByRole("button", { name: "Read repository" }).click();
   await page.waitForSelector(".dep-detected-tag");
   await page.waitForTimeout(250);
@@ -5464,16 +5468,16 @@ async function captureDeploy(page, theme) {
     status: index === 0 ? "done" : index === 1 ? "running" : "waiting",
     startedAt: index <= 1 ? nowIso : "",
     durationMs: index === 0 ? 4200 : 0,
-    log: index === 0 ? "Cloning AmadulHaque/decora-shop (main)…\nPrepared /var/www/laravel-shop/releases/new\n" : "",
+    log: index === 0 ? "Cloning demo-org/decora-shop (main)…\nPrepared /var/www/laravel-shop/releases/new\n" : "",
   }));
   const runningJob = {
     ...baseJob,
     projectName: "laravel-shop",
-    sourceDetail: "AmadulHaque/decora-shop@main · 8f2a1c4",
+    sourceDetail: "demo-org/decora-shop@main · 8f2a1c4",
     status: "running",
     message: "Preparing the new version…",
     steps: runningSteps,
-    log: "Cloning AmadulHaque/decora-shop (main)…\nReceiving objects: 100% (128/128), done.\nPrepared /var/www/laravel-shop/releases/20261217-021000-aa\n==> Building\nInstalling dependencies…\n",
+    log: "Cloning demo-org/decora-shop (main)…\nReceiving objects: 100% (128/128), done.\nPrepared /var/www/laravel-shop/releases/20261217-021000-aa\n==> Building\nInstalling dependencies…\n",
     startedAt: nowIso,
     durationMs: 0,
   };
@@ -5558,7 +5562,7 @@ async function captureDeploy(page, theme) {
   if (!(await page.getByRole("button", { name: /GitHub repository/ }).getAttribute("class"))?.includes("selected")) {
     await page.getByRole("button", { name: /GitHub repository/ }).click();
   }
-  await page.getByLabel("GitHub repository").fill("AmadulHaque/decora-shop");
+  await page.getByLabel("GitHub repository").fill("demo-org/decora-shop");
   await page.getByRole("button", { name: "Read repository" }).click();
   await page.waitForSelector(".dep-detected-tag");
   await nextStage();
@@ -5627,7 +5631,7 @@ async function captureDesign(page, theme) {
 
   await page
     .locator(".service-row")
-    .filter({ hasText: "root@168.144.65.12" })
+    .filter({ hasText: "root@203.0.113.10" })
     .getByRole("button", { name: "Connect" })
     .click();
   await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
@@ -5724,7 +5728,7 @@ async function captureFirewall(page, theme) {
   const openFromHub = async () => {
     await page
       .locator(".service-row")
-      .filter({ hasText: "root@168.144.65.12" })
+      .filter({ hasText: "root@203.0.113.10" })
       .getByRole("button", { name: "Connect" })
       .click();
     await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
@@ -5959,7 +5963,7 @@ async function captureUsers(page, theme) {
   const openFromHub = async () => {
     await page
       .locator(".service-row")
-      .filter({ hasText: "root@168.144.65.12" })
+      .filter({ hasText: "root@203.0.113.10" })
       .getByRole("button", { name: "Connect" })
       .click();
     await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
@@ -6194,7 +6198,7 @@ async function captureProcesses(page, theme) {
   const openFromHub = async () => {
     await page
       .locator(".service-row")
-      .filter({ hasText: "root@168.144.65.12" })
+      .filter({ hasText: "root@203.0.113.10" })
       .getByRole("button", { name: "Connect" })
       .click();
     await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
@@ -6448,7 +6452,7 @@ async function captureCron(page, theme) {
   const openFromHub = async () => {
     await page
       .locator(".service-row")
-      .filter({ hasText: "root@168.144.65.12" })
+      .filter({ hasText: "root@203.0.113.10" })
       .getByRole("button", { name: "Connect" })
       .click();
     await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
@@ -6629,7 +6633,7 @@ async function captureRuntimes(page, theme) {
   const openFromHub = async () => {
     await page
       .locator(".service-row")
-      .filter({ hasText: "root@168.144.65.12" })
+      .filter({ hasText: "root@203.0.113.10" })
       .getByRole("button", { name: "Connect" })
       .click();
     await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
@@ -6782,7 +6786,7 @@ async function captureDocker(page, theme) {
 
   await page
     .locator(".service-row")
-    .filter({ hasText: "root@168.144.65.12" })
+    .filter({ hasText: "root@203.0.113.10" })
     .getByRole("button", { name: "Connect" })
     .click();
   await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
@@ -7058,7 +7062,7 @@ async function captureAgent(page, theme) {
 
   await page
     .locator(".service-row")
-    .filter({ hasText: "root@168.144.65.12" })
+    .filter({ hasText: "root@203.0.113.10" })
     .getByRole("button", { name: "Connect" })
     .click();
   await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
@@ -7774,36 +7778,36 @@ async function captureDatabasesFix(page, theme) {
   await shot(page, `db-grid-${theme}`);
 
   // Inline edit -> marked pending -> confirm dialog -> save -> reconnect persists.
-  const nameCell = page.locator(".db-grid td.editable").filter({ hasText: /^Amadul$/ }).first();
+  const nameCell = page.locator(".db-grid td.editable").filter({ hasText: /^Alex$/ }).first();
   await nameCell.click();
   await page.waitForSelector(".db-cell-input", { timeout: 3000 });
-  await page.locator(".db-cell-input").fill("Amadul Haque");
+  await page.locator(".db-cell-input").fill("Alex Rivera");
   await page.locator(".db-cell-input").press("Enter");
   await page.waitForSelector(".db-pending-bar", { timeout: 3000 });
-  if (!(await page.locator(".db-cell.changed").first().innerText()).includes("Amadul Haque")) {
+  if (!(await page.locator(".db-cell.changed").first().innerText()).includes("Alex Rivera")) {
     throw new Error("changed cell was not marked with the new value");
   }
   await page.getByRole("button", { name: "Review & save" }).click();
   await page.waitForSelector(".db-confirm", { timeout: 3000 });
   const confirmText = await page.locator(".db-confirm").innerText();
-  if (!/Table:.*public\.users/.test(confirmText) || !confirmText.includes("id = 1") || !confirmText.includes("Amadul Haque") || !confirmText.includes("Amadul")) {
+  if (!/Table:.*public\.users/.test(confirmText) || !confirmText.includes("id = 1") || !confirmText.includes("Alex Rivera") || !confirmText.includes("Alex")) {
     throw new Error(`update confirm missing details: ${confirmText}`);
   }
   await shot(page, `db-confirm-update-${theme}`);
   await page.locator(".modal").getByRole("button", { name: "Save changes", exact: true }).click();
   await page.waitForFunction(() => !document.querySelector(".mb-confirm, .modal"), null, { timeout: 5000 }).catch(() => undefined);
   await page.waitForFunction(
-    () => [...document.querySelectorAll(".db-grid td")].some((td) => td.textContent?.includes("Amadul Haque")),
+    () => [...document.querySelectorAll(".db-grid td")].some((td) => td.textContent?.includes("Alex Rivera")),
     null,
     { timeout: 5000 },
   );
   const saves = await page.evaluate(() => window.__dbRowSaves || []);
-  if (!saves.some((s) => s.kind === "update" && s.changes?.some((c) => c.column === "name" && c.value === "Amadul Haque"))) {
+  if (!saves.some((s) => s.kind === "update" && s.changes?.some((c) => c.column === "name" && c.value === "Alex Rivera"))) {
     throw new Error("update was not sent to backend");
   }
 
   // Discard leaves data unchanged.
-  const rafiqCell = page.locator(".db-grid td.editable").filter({ hasText: /^Rafiq$/ }).first();
+  const rafiqCell = page.locator(".db-grid td.editable").filter({ hasText: /^Sam$/ }).first();
   await rafiqCell.click();
   await page.waitForSelector(".db-cell-input", { timeout: 3000 });
   await page.locator(".db-cell-input").fill("Discard me");
@@ -7814,24 +7818,24 @@ async function captureDatabasesFix(page, theme) {
   if (await page.locator(".db-grid td").filter({ hasText: "Discard me" }).count()) {
     throw new Error("discarded edit remained visible");
   }
-  if (!(await page.locator(".db-grid").innerText()).includes("Rafiq")) throw new Error("discard changed original row");
+  if (!(await page.locator(".db-grid").innerText()).includes("Sam")) throw new Error("discard changed original row");
 
   // Insert row -> confirm -> visible after reconnect.
   await page.getByRole("button", { name: "Insert row", exact: true }).click();
   await page.waitForSelector("#insert-row-form", { timeout: 3000 });
   const insertInputs = page.locator("#insert-row-form input");
-  await insertInputs.nth(0).fill("Nadia");
-  await insertInputs.nth(1).fill("nadia@example.com");
+  await insertInputs.nth(0).fill("Taylor");
+  await insertInputs.nth(1).fill("taylor@example.com");
   await page.getByRole("button", { name: "Review row", exact: true }).click();
   await page.waitForSelector(".db-confirm", { timeout: 3000 });
   const insertConfirm = await page.locator(".db-confirm").innerText();
-  if (!insertConfirm.includes("public.users") || !insertConfirm.includes("Nadia") || !insertConfirm.includes("nadia@example.com")) {
+  if (!insertConfirm.includes("public.users") || !insertConfirm.includes("Taylor") || !insertConfirm.includes("taylor@example.com")) {
     throw new Error(`insert confirm missing row: ${insertConfirm}`);
   }
   await shot(page, `db-confirm-insert-${theme}`);
   await page.locator(".modal").getByRole("button", { name: "Insert row", exact: true }).click();
   await page.waitForFunction(
-    () => [...document.querySelectorAll(".db-grid td")].some((td) => td.textContent?.includes("Nadia")),
+    () => [...document.querySelectorAll(".db-grid td")].some((td) => td.textContent?.includes("Taylor")),
     null,
     { timeout: 5000 },
   );
@@ -7841,7 +7845,7 @@ async function captureDatabasesFix(page, theme) {
   await page.waitForTimeout(300);
   await openUsers();
   const afterReconnect = await page.locator(".db-grid").innerText();
-  if (!afterReconnect.includes("Amadul Haque") || !afterReconnect.includes("Nadia")) {
+  if (!afterReconnect.includes("Alex Rivera") || !afterReconnect.includes("Taylor")) {
     throw new Error("updated/inserted values did not persist after reconnect");
   }
   await shot(page, `db-after-save-${theme}`);
@@ -7918,9 +7922,9 @@ async function captureNotesFix(page, theme) {
   const projectsRow = page.locator(".notes-tree-row.folder").filter({ hasText: "Projects" }).first();
   const projectsChev = projectsRow.locator(".notes-tree-chevron");
   if ((await projectsChev.getAttribute("aria-label")) === "Expand folder") await projectsChev.click();
-  await page.locator(".notes-tree-row.page").filter({ hasText: "Runbook — production" }).first().click();
+  await page.locator(".notes-tree-row.page").filter({ hasText: "Runbook — demo-server" }).first().click();
   await page.waitForSelector(".note-textarea", { timeout: 4000 });
-  if (!(await page.locator(".note-textarea").inputValue()).includes("Runbook — production")) {
+  if (!(await page.locator(".note-textarea").inputValue()).includes("Runbook — demo-server")) {
     throw new Error("existing nested folder/page content did not open");
   }
 
@@ -8061,7 +8065,7 @@ async function captureChatAdvanced(page, theme) {
   };
   await page
     .locator(".service-row")
-    .filter({ hasText: "root@168.144.65.12" })
+    .filter({ hasText: "root@203.0.113.10" })
     .getByRole("button", { name: "Connect" })
     .click();
   await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
@@ -8259,7 +8263,7 @@ async function captureOverviewShots(page, theme) {
   };
   await page
     .locator(".service-row")
-    .filter({ hasText: "root@168.144.65.12" })
+    .filter({ hasText: "root@203.0.113.10" })
     .getByRole("button", { name: "Connect" })
     .click();
   await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
@@ -8391,7 +8395,7 @@ async function captureDatabases(page, theme) {
   };
   await page
     .locator(".service-row")
-    .filter({ hasText: "root@168.144.65.12" })
+    .filter({ hasText: "root@203.0.113.10" })
     .getByRole("button", { name: "Connect" })
     .click();
   await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
@@ -8535,7 +8539,7 @@ async function captureBackups(page, theme) {
     );
     if (overflow) throw new Error(`${label} has horizontal overflow`);
   };
-  const openServerBackups = async (ready = ".server-backups-embedded .bkp-job-list", rowText = "root@168.144.65.12") => {
+  const openServerBackups = async (ready = ".server-backups-embedded .bkp-job-list", rowText = "root@203.0.113.10") => {
     await page
       .locator(".service-row")
       .filter({ hasText: rowText })
@@ -8581,17 +8585,17 @@ async function captureBackups(page, theme) {
   await page.keyboard.press("Escape");
   await page.waitForTimeout(250);
 
-  // Each connected server has its own Backups list (Staging has 1 job).
-  await openServerBackups(".server-backups-embedded .bkp-job-list", "deploy@10.0.0.24");
+  // Each connected server has its own Backups list (demo-staging has 1 job).
+  await openServerBackups(".server-backups-embedded .bkp-job-list", "deploy@203.0.113.11");
   if ((await page.locator(".server-backups-embedded .bkp-job-card").count()) !== 1) {
-    throw new Error("Staging server Backups did not filter to its 1 job");
+    throw new Error("demo-staging server Backups did not filter to its 1 job");
   }
   const stagingText = await page.locator(".bkp-job-list").innerText();
-  if (!stagingText.includes("Staging DB dump") || stagingText.includes("PostgreSQL nightly")) {
-    throw new Error(`Staging Backups isolation failed: ${stagingText}`);
+  if (!stagingText.includes("demo-staging DB dump") || stagingText.includes("PostgreSQL nightly")) {
+    throw new Error(`demo-staging Backups isolation failed: ${stagingText}`);
   }
   await shot(page, `backups-staging-${theme}`);
-  await page.locator('.tab[title="Staging"] .tab-close').click();
+  await page.locator('.tab[title="demo-staging"] .tab-close').click();
   await page.waitForSelector(".service-hub-card", { timeout: 5000 });
   await page.waitForTimeout(250);
 
@@ -8644,7 +8648,7 @@ async function captureBackups(page, theme) {
   const formDialog = page.locator('[role="dialog"][aria-label="New backup job"]');
   await formDialog.waitFor({ timeout: 4000 });
   const lockedServer = await formDialog.getByLabel("Server", { exact: true }).inputValue();
-  if (!lockedServer.includes("Production VPS")) {
+  if (!lockedServer.includes("demo-server")) {
     throw new Error(`New backup job should be locked to the server, got "${lockedServer}"`);
   }
   await formDialog.getByLabel("Job name").fill("Database nightly");
@@ -8736,6 +8740,13 @@ async function captureBackups(page, theme) {
   const restoreDialog = page.locator('[role="dialog"][aria-label="Restore backup"]');
   await restoreDialog.waitFor({ timeout: 4000 });
   await page.waitForTimeout(250);
+  const productionToggle = restoreDialog.getByRole("checkbox", { name: "Production target" });
+  if (!(await productionToggle.isChecked())) {
+    const productionRow = restoreDialog.locator(".bkp-toggle-row").filter({ hasText: "Production target" });
+    await productionRow.scrollIntoViewIfNeeded();
+    await productionRow.locator("label.switch").click();
+    await page.waitForTimeout(150);
+  }
   const startBtn = restoreDialog.locator(".modal-footer").getByRole("button", { name: "Restore backup" });
   if (!(await startBtn.isDisabled())) {
     throw new Error("Restore should wait for the typed production confirmation");
@@ -8803,6 +8814,148 @@ async function captureBackups(page, theme) {
   });
 }
 
+async function captureDocs(page, theme) {
+  const clearToasts = async () => {
+    try {
+      await page.evaluate(() => {
+        document.querySelectorAll(".toast-close").forEach((button) => button.click());
+      });
+    } catch {}
+    await page.waitForTimeout(120);
+  };
+  const capture = async (name) => {
+    await clearToasts();
+    await page.waitForTimeout(220);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1,
+    );
+    if (overflow) throw new Error(`Docs page ${name} has horizontal overflow`);
+    await shot(page, `${name}-${theme}`);
+  };
+  const openSection = async (label, ready) => {
+    await page.locator(".service-sidebar").getByRole("button", { name: label, exact: true }).click();
+    if (ready) await page.waitForSelector(ready, { timeout: 6000 });
+    await page.waitForTimeout(350);
+  };
+  const home = async () => {
+    await page.locator(".topbar-grid").click();
+    await page.waitForSelector(".service-hub-card", { timeout: 5000 });
+    await page.waitForTimeout(300);
+  };
+
+  await capture("home");
+
+  await page
+    .locator(".service-row")
+    .filter({ hasText: "root@203.0.113.10" })
+    .getByRole("button", { name: "Connect" })
+    .click();
+  await page.waitForSelector(".connection-pill.ok", { timeout: 4000 });
+  await page.waitForSelector(".srv-dash", { timeout: 5000 });
+  await page.waitForTimeout(450);
+  if (await page.locator(".service-shell.is-sidebar-collapsed").count()) {
+    await page.getByRole("button", { name: "Toggle sidebar", exact: true }).click();
+    await page.waitForTimeout(220);
+  }
+  if (theme === "dark") await capture("server-overview");
+
+  await openSection("Quick actions", ".qa-hero");
+  if (theme === "dark") await capture("quick-actions");
+
+  await openSection("Terminal", ".terminal .xterm");
+  await page.waitForTimeout(300);
+  const docsXterm = page.locator(".terminal-pane.active .xterm");
+  await docsXterm.click();
+  for (const command of ["hostname", "uptime", "df -h", "docker ps"]) {
+    await page.keyboard.type(command);
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(140);
+  }
+  await page.waitForTimeout(350);
+  if (theme === "dark") await capture("terminal");
+
+  await openSection("Files", ".fm-table tbody tr");
+  await page.locator(".fm-crumbs").dblclick();
+  const remotePath = page.getByLabel("Remote path");
+  await remotePath.fill("/root/Documents");
+  await remotePath.press("Enter");
+  await page.waitForSelector(".fm-row", { timeout: 4000 });
+  await page.waitForTimeout(300);
+  if (theme === "dark") await capture("files-sftp");
+
+  await openSection("Docker", ".docker-tabs");
+  if (theme === "dark") await capture("docker");
+
+  await page.evaluate(() => {
+    window.__webGunicornInstalled = true;
+  });
+  await openSection("Web server", ".wsp-prereq-chip");
+  await page.waitForSelector(".wsp-server-card", { timeout: 5000 });
+  await page.waitForTimeout(300);
+  if (theme === "dark") await capture("web-server");
+
+  await openSection("Deploy", ".dep-page .dep-project-grid");
+  await page.waitForTimeout(250);
+  await page.locator(".dep-header .dep-primary-btn").click();
+  await page.waitForSelector(".dep-source-grid", { timeout: 5000 });
+  await page.getByRole("button", { name: /GitHub repository/ }).click();
+  await page.getByLabel("GitHub repository").fill("demo-org/decora-shop");
+  await page.getByRole("button", { name: "Read repository" }).click();
+  await page.waitForSelector(".dep-detected-tag", { timeout: 5000 });
+  await page.locator(".dep-footer-right").getByRole("button", { name: "Next" }).click();
+  await page.waitForSelector(".dep-stack-grid", { timeout: 5000 });
+  await page.waitForTimeout(250);
+  if (theme === "dark") await capture("deploy");
+
+  await openSection("Databases", ".svc-subbar");
+  await page.waitForSelector(".ws-loading", { state: "detached" }).catch(() => undefined);
+  await page.waitForTimeout(300);
+  if (theme === "dark") await capture("databases");
+
+  await openSection("Cron jobs", ".svc-row");
+  await page.waitForTimeout(250);
+  if (theme === "dark") await capture("cron");
+
+  await openSection("Backups", ".server-backups-embedded .bkp-job-list");
+  await page.waitForSelector(".bkp-job-card", { timeout: 5000 });
+  await page.waitForTimeout(250);
+  if (theme === "dark") await capture("backups");
+
+  if (theme === "dark") {
+    await clearToasts();
+    await page.locator(".topbar-actions").getByRole("button", { name: "Settings" }).click();
+    await page.waitForSelector(".settings-nav", { timeout: 4000 });
+    await page.locator(".settings-nav").getByRole("button", { name: "General", exact: true }).click();
+    await page.waitForTimeout(300);
+    await shot(page, `settings-${theme}`);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(250);
+  }
+
+  await home();
+  await page.locator(".service-hub-card").filter({ hasText: "Notes" }).click();
+  await page.waitForSelector(".notes-shell", { timeout: 5000 });
+  await page.waitForTimeout(300);
+  const expandFolder = async (label) => {
+    const row = page.locator(".notes-tree-row.folder").filter({ hasText: label }).first();
+    const chevron = row.locator(".notes-tree-chevron");
+    if ((await chevron.getAttribute("aria-label")) === "Expand folder") await chevron.click();
+    await page.waitForTimeout(180);
+  };
+  await expandFolder("Work");
+  await expandFolder("Projects");
+  await page
+    .locator(".notes-tree-row.page")
+    .filter({ hasText: "Runbook — demo-server" })
+    .first()
+    .click();
+  await page.waitForSelector(".note-textarea", { timeout: 4000 });
+  await page.locator(".note-editor-head .segmented").getByRole("button", { name: "Preview" }).click();
+  await page.waitForSelector(".note-preview h1", { timeout: 3000 });
+  await page.waitForTimeout(300);
+  if (theme === "dark") await capture("notes");
+}
+
 async function run(theme) {
   const context = await browser.newContext({
     viewport: { width: VIEW_W, height: VIEW_H },
@@ -8822,6 +8975,15 @@ async function run(theme) {
   const pageTitle = await page.title();
   if (pageTitle !== "Decora") {
     console.log(`[${theme}] unexpected page title: ${pageTitle}`);
+  }
+
+  if (DOCS_SHOTS) {
+    await captureDocs(page, theme);
+    if (errors.length) {
+      console.log(`[${theme}] console errors:`, errors.slice(0, 8));
+    }
+    await context.close();
+    return;
   }
 
   if (PYTHON_SHOTS) {
@@ -9186,7 +9348,7 @@ async function run(theme) {
 
   await page
     .locator(".service-row")
-    .filter({ hasText: "root@168.144.65.12" })
+    .filter({ hasText: "root@203.0.113.10" })
     .getByRole("button", { name: "Connect" })
     .click();
   await page.waitForTimeout(250);
@@ -9513,7 +9675,7 @@ async function run(theme) {
     throw new Error(`su did not switch to deploy: ${JSON.stringify(terminal)}`);
   }
   const activeTabTitle = (await page.locator(".term-tab.active .term-tab-select").getAttribute("title")) || "";
-  if (!activeTabTitle.includes("deploy@adaptiveproof")) {
+  if (!activeTabTitle.includes("deploy@demo-server")) {
     throw new Error(`sudo/su prompt did not update the terminal tab: ${activeTabTitle}`);
   }
   await shot(page, `server-terminal-deploy-${theme}`);
